@@ -43,9 +43,6 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
         <div class="middle">
           <SensorsView data={mockSensors} />
         </div>
-        <div class="status-bar">
-          <StatusView phase="done" disconnected={false} />
-        </div>
       </div>
     ),
   },
