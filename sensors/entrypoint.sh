@@ -1,6 +1,12 @@
 #!/bin/bash
 set -e
 
+# Wakeword listener (voice recognition) can be disabled with WAKEWORD_ENABLED=false
+if [ "${WAKEWORD_ENABLED:-true}" = "false" ]; then
+  echo "Wakeword listener disabled (WAKEWORD_ENABLED=false); starting sensor reader only"
+  exec python main.py
+fi
+
 # Start sensor reader in background
 python main.py &
 SENSOR_PID=$!
