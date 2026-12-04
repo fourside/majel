@@ -3,8 +3,8 @@ import { broadcast } from "../routes/ws.ts";
 
 const ALARM_FILE = new URL("../../static/alarm.mp3", import.meta.url).pathname;
 
-let timerId: number | null = null;
-let tickId: number | null = null;
+let timerId: ReturnType<typeof setTimeout> | null = null;
+let tickId: ReturnType<typeof setInterval> | null = null;
 let timerLabel = "";
 let timerEndsAt: number | null = null;
 
