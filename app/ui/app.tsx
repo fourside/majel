@@ -3,8 +3,6 @@ import { handleWsClose, handleWsMessage, handleWsOpen } from "./ws.ts";
 import { Clock } from "./components/Clock.tsx";
 import { Weather } from "./components/Weather.tsx";
 import { Sensors } from "./components/Sensors.tsx";
-import { Response } from "./components/Response.tsx";
-import { Timer } from "./components/Timer.tsx";
 import { Status } from "./components/Status.tsx";
 import { HourlyAnnounce } from "./components/HourlyAnnounce.tsx";
 
@@ -71,8 +69,6 @@ export function App() {
       <div class="middle">
         <Sensors />
       </div>
-      <Timer />
-      <Response />
       <div class="status-bar">
         <Status />
       </div>
