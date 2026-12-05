@@ -19,17 +19,32 @@ apiRoutes.get("/health", (c) => {
   return c.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
+const MAX_LOCATION_NAME = 50;
+
+/** 緯度・経度のクエリ値を検証。未指定は undefined、不正なら null */
+function parseCoordinate(
+  value: string | undefined,
+  limit: number,
+): number | undefined | null {
+  if (value === undefined || value === "") return undefined;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < -limit || n > limit) return null;
+  return n;
+}
+
 /** 天気取得 */
 apiRoutes.get("/weather", async (c) => {
-  const lat = c.req.query("lat");
-  const lon = c.req.query("lon");
+  const lat = parseCoordinate(c.req.query("lat"), 90);
+  const lon = parseCoordinate(c.req.query("lon"), 180);
   const name = c.req.query("name");
+  if (lat === null || lon === null) {
+    return c.json({ error: "lat must be -90..90 and lon -180..180" }, 400);
+  }
+  if (name !== undefined && name.length > MAX_LOCATION_NAME) {
+    return c.json({ error: "name is too long" }, 400);
+  }
 
-  const weather = await getWeather(
-    lat ? parseFloat(lat) : undefined,
-    lon ? parseFloat(lon) : undefined,
-    name ?? undefined,
-  );
+  const weather = await getWeather(lat, lon, name);
   return c.json(weather);
 });
 

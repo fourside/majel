@@ -23,6 +23,9 @@ export const config = {
   voicevoxUrl: Deno.env.get("VOICEVOX_URL") ?? "http://voicevox:50021",
   voicevoxSpeaker: parseInt(Deno.env.get("VOICEVOX_SPEAKER") ?? "1"),
 
+  /** 追加で許可するホスト名（カンマ区切り。localhost は常に許可） */
+  allowedHosts: Deno.env.get("ALLOWED_HOSTS") ?? "",
+
   /** STT 言語 */
   sttLanguage: "ja",
 
