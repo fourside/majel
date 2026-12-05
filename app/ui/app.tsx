@@ -3,6 +3,8 @@ import { handleWsClose, handleWsMessage, handleWsOpen } from "./ws.ts";
 import { Clock } from "./components/Clock.tsx";
 import { Weather } from "./components/Weather.tsx";
 import { Sensors } from "./components/Sensors.tsx";
+import { DateLabel } from "./components/DateLabel.tsx";
+import { Sprite } from "./components/Sprite.tsx";
 import { HourlyAnnounce } from "./components/HourlyAnnounce.tsx";
 
 const WS_RETRY_MAX = 60000;
@@ -56,13 +58,13 @@ export function App() {
 
   return (
     <>
-      <div class="top-bar">
+      <div class="left">
+        <DateLabel />
         <Clock />
-        <div class="weather">
-          <Weather />
-        </div>
+        <Sprite />
       </div>
-      <div class="middle">
+      <div class="right">
+        <Weather />
         <Sensors />
       </div>
       <HourlyAnnounce />
