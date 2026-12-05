@@ -7,3 +7,5 @@ data:
   PORT: "3000"
   TZ: "Asia/Tokyo"
   TTS_ENGINE: "openai"
+  # LAN から画面を見るときのホスト名（localhost は常に許可）
+  ALLOWED_HOSTS: "192.168.10.131,majel,majel.local"

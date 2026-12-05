@@ -25,7 +25,7 @@ const weatherLabels: Record<number, string> = {
 };
 
 // テスト用にexport
-export { weatherLabels as _weatherLabels };
+export { weatherCache as _weatherCache, weatherLabels as _weatherLabels };
 
 export interface WeatherData {
   location: string;
@@ -40,6 +40,8 @@ export interface WeatherData {
 
 /** インメモリキャッシュ（10分有効） */
 const CACHE_TTL_MS = 10 * 60 * 1000;
+/** キャッシュの最大件数（任意座標の指定でメモリが増え続けないように） */
+const MAX_CACHE_ENTRIES = 32;
 const weatherCache = new Map<
   string,
   { data: WeatherData; fetchedAt: number }
@@ -100,6 +102,11 @@ export async function getWeather(
     precipitation: current.precipitation,
   };
 
+  if (weatherCache.size >= MAX_CACHE_ENTRIES) {
+    // Map は挿入順なので先頭が最も古い
+    const oldest = weatherCache.keys().next().value;
+    if (oldest !== undefined) weatherCache.delete(oldest);
+  }
   weatherCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
   return result;
 }
