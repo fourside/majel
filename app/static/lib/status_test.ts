@@ -17,5 +17,11 @@ test("phaseToLabel > unknown phase returns phase string", () => {
 test("phaseLabels > has all 5 phases", () => {
   const keys = Object.keys(phaseLabels);
   assert.deepStrictEqual(keys.length, 5);
-  assert.deepStrictEqual(keys.sort(), ["done", "listening", "speaking", "thinking", "transcribing"]);
+  assert.deepStrictEqual(keys.sort(), [
+    "done",
+    "listening",
+    "speaking",
+    "thinking",
+    "transcribing",
+  ]);
 });

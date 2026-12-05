@@ -56,7 +56,8 @@ export function hostOriginGuard(allowed: Set<string>): MiddlewareHandler {
     const isWebSocket = c.req.header("Upgrade")?.toLowerCase() === "websocket";
     const isUnsafe = !SAFE_METHODS.has(c.req.method);
     if (
-      origin !== undefined && (isUnsafe || isWebSocket) &&
+      origin !== undefined &&
+      (isUnsafe || isWebSocket) &&
       !isAllowedOrigin(origin, allowed)
     ) {
       return c.text("Forbidden: origin not allowed", 403);
@@ -72,11 +73,13 @@ export function hostOriginGuard(allowed: Set<string>): MiddlewareHandler {
  */
 export const requireJsonBody: MiddlewareHandler = async (c, next) => {
   if (!SAFE_METHODS.has(c.req.method)) {
-    const hasBody = c.req.raw.body !== null &&
-      c.req.header("Content-Length") !== "0";
+    const hasBody =
+      c.req.raw.body !== null && c.req.header("Content-Length") !== "0";
     if (hasBody) {
       const type = (c.req.header("Content-Type") ?? "")
-        .split(";")[0].trim().toLowerCase();
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
       if (type !== "application/json") {
         return c.text("Unsupported Media Type: use application/json", 415);
       }

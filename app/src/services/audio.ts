@@ -52,19 +52,20 @@ export async function playAudio(wavPath: string): Promise<void> {
     "-NoProfile",
     "-Command",
     [
-        `Add-Type -AssemblyName PresentationCore`,
-        `$tmp = Join-Path $env:TEMP 'majel_response.wav'`,
-        `Copy-Item -LiteralPath '${
-          winSrc.replace(/'/g, "''")
-        }' -Destination $tmp -Force`,
-        `$p = New-Object System.Windows.Media.MediaPlayer`,
-        `$p.Open([Uri]::new($tmp))`,
-        `Start-Sleep -Milliseconds 200`,
-        `$p.Play()`,
-        `while ($p.NaturalDuration.HasTimeSpan -eq $false) { Start-Sleep -Milliseconds 100 }`,
-        `Start-Sleep -Milliseconds ([int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 200)`,
-        `$p.Close()`,
-        `Remove-Item $tmp -Force -ErrorAction SilentlyContinue`,
+      `Add-Type -AssemblyName PresentationCore`,
+      `$tmp = Join-Path $env:TEMP 'majel_response.wav'`,
+      `Copy-Item -LiteralPath '${winSrc.replace(
+        /'/g,
+        "''",
+      )}' -Destination $tmp -Force`,
+      `$p = New-Object System.Windows.Media.MediaPlayer`,
+      `$p.Open([Uri]::new($tmp))`,
+      `Start-Sleep -Milliseconds 200`,
+      `$p.Play()`,
+      `while ($p.NaturalDuration.HasTimeSpan -eq $false) { Start-Sleep -Milliseconds 100 }`,
+      `Start-Sleep -Milliseconds ([int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 200)`,
+      `$p.Close()`,
+      `Remove-Item $tmp -Force -ErrorAction SilentlyContinue`,
     ].join("; "),
   ]);
   if (code !== 0) {

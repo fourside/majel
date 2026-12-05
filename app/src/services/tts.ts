@@ -10,9 +10,9 @@ async function synthesizeVoicevox(text: string): Promise<Uint8Array> {
   const { voicevoxUrl, voicevoxSpeaker } = config;
 
   const queryRes = await fetch(
-    `${voicevoxUrl}/audio_query?text=${
-      encodeURIComponent(text)
-    }&speaker=${voicevoxSpeaker}`,
+    `${voicevoxUrl}/audio_query?text=${encodeURIComponent(
+      text,
+    )}&speaker=${voicevoxSpeaker}`,
     { method: "POST" },
   );
   if (!queryRes.ok) {

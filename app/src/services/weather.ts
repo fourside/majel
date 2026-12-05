@@ -78,9 +78,7 @@ export async function getWeather(
     timezone: "Asia/Tokyo",
   });
 
-  const res = await fetch(
-    `https://api.open-meteo.com/v1/jma?${params}`,
-  );
+  const res = await fetch(`https://api.open-meteo.com/v1/jma?${params}`);
   if (!res.ok) {
     throw new Error(
       `Open-Meteo API error (${res.status}): ${await res.text()}`,

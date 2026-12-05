@@ -29,7 +29,7 @@ export const config = {
 
   /** 天気 API デフォルト位置（川崎） */
   weatherLat: 35.5308,
-  weatherLon: 139.7030,
+  weatherLon: 139.703,
   weatherLocationName: "川崎",
 
   /** ディスプレイスケジュール（輝度は auto-brightness が制御） */

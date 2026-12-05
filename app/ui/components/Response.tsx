@@ -12,13 +12,15 @@ export function Response() {
   );
 }
 
-export function ResponseView(
-  { user, text, error }: {
-    user: string;
-    text: string | null;
-    error: string | null;
-  },
-) {
+export function ResponseView({
+  user,
+  text,
+  error,
+}: {
+  user: string;
+  text: string | null;
+  error: string | null;
+}) {
   return (
     <div class={styles.response}>
       {user && (

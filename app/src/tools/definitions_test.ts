@@ -71,5 +71,8 @@ test("executeTool > get_environment returns error when no sensor data", async ()
 
   // Assert
   const parsed = JSON.parse(result);
-  assert.deepStrictEqual(parsed.error, "環境センサーのデータが取得できませんでした。");
+  assert.deepStrictEqual(
+    parsed.error,
+    "環境センサーのデータが取得できませんでした。",
+  );
 });

@@ -21,9 +21,7 @@ test("_decompressGzip > roundtrip compress/decompress", async () => {
   for await (const chunk of cs.readable) {
     chunks.push(new Uint8Array(chunk));
   }
-  const compressed = new Uint8Array(
-    chunks.reduce((s, c) => s + c.length, 0),
-  );
+  const compressed = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
   let offset = 0;
   for (const chunk of chunks) {
     compressed.set(chunk, offset);
@@ -47,10 +45,7 @@ test("_decompressGzip > kuromoji dict file is loadable", async () => {
 
 // ── _replaceKanjiWithReading ──
 
-function token(
-  surface_form: string,
-  reading?: string,
-): IpadicFeatures {
+function token(surface_form: string, reading?: string): IpadicFeatures {
   return { surface_form, reading } as IpadicFeatures;
 }
 
@@ -76,7 +71,10 @@ test("_replaceKanjiWithReading > mixed sentence", () => {
     token("晴れ", "ハレ"),
     token("です"),
   ];
-  assert.deepStrictEqual(_replaceKanjiWithReading(tokens), "とうきょうははれです");
+  assert.deepStrictEqual(
+    _replaceKanjiWithReading(tokens),
+    "とうきょうははれです",
+  );
 });
 
 test("_replaceKanjiWithReading > kanji without reading → surface_form", () => {

@@ -49,9 +49,8 @@ export async function initTokenizer(): Promise<void> {
 }
 
 function katakanaToHiragana(str: string): string {
-  return str.replace(
-    /[\u30A1-\u30F6]/g,
-    (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60),
+  return str.replace(/[\u30A1-\u30F6]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0x60),
   );
 }
 
@@ -59,9 +58,7 @@ function katakanaToHiragana(str: string): string {
  * 漢字を含むトークンを読み（ひらがな）に置換する。
  * カタカナ・ひらがな・英数字・記号はそのまま。
  */
-export function _replaceKanjiWithReading(
-  tokens: IpadicFeatures[],
-): string {
+export function _replaceKanjiWithReading(tokens: IpadicFeatures[]): string {
   return tokens
     .map((t) => {
       if (KANJI_RE.test(t.surface_form) && t.reading) {

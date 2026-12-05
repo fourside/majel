@@ -27,52 +27,58 @@ test("server > rejects unknown Host", async () => {
 });
 
 test("server > rejects cross-site POST to voice API before handler", async () => {
-  const res = await app.request(req("/api/voice", {
-    method: "POST",
-    headers: {
-      Origin: "https://evil.example",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ wav_path: "/etc/passwd" }),
-  }));
+  const res = await app.request(
+    req("/api/voice", {
+      method: "POST",
+      headers: {
+        Origin: "https://evil.example",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ wav_path: "/etc/passwd" }),
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 test("server > rejects text/plain POST to voice API", async () => {
-  const res = await app.request(req("/api/voice", {
-    method: "POST",
-    headers: { "Content-Type": "text/plain" },
-    body: JSON.stringify({ wav_path: "/etc/passwd" }),
-  }));
+  const res = await app.request(
+    req("/api/voice", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ wav_path: "/etc/passwd" }),
+    }),
+  );
   assert.deepStrictEqual(res.status, 415);
 });
 
 test("server > rejects cross-site display power change", async () => {
-  const res = await app.request(req("/api/display/power", {
-    method: "POST",
-    headers: { Origin: "https://evil.example" },
-  }));
+  const res = await app.request(
+    req("/api/display/power", {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 test("server > rejects cross-site WebSocket", async () => {
-  const res = await app.request(req("/ws", {
-    headers: { Upgrade: "websocket", Origin: "https://evil.example" },
-  }));
+  const res = await app.request(
+    req("/ws", {
+      headers: { Upgrade: "websocket", Origin: "https://evil.example" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 // ── /api/weather の入力検証（外部 API 呼び出し前に弾く） ──
 
-for (
-  const [label, query] of [
-    ["lat out of range", "lat=91&lon=139"],
-    ["lon out of range", "lat=35&lon=-181"],
-    ["lat not a number", "lat=abc&lon=139"],
-    ["lat Infinity", "lat=Infinity&lon=139"],
-    ["name too long", `name=${"a".repeat(51)}`],
-  ]
-) {
+for (const [label, query] of [
+  ["lat out of range", "lat=91&lon=139"],
+  ["lon out of range", "lat=35&lon=-181"],
+  ["lat not a number", "lat=abc&lon=139"],
+  ["lat Infinity", "lat=Infinity&lon=139"],
+  ["name too long", `name=${"a".repeat(51)}`],
+]) {
   test(`server > weather rejects ${label}`, async () => {
     const res = await app.request(req(`/api/weather?${query}`));
     assert.deepStrictEqual(res.status, 400);

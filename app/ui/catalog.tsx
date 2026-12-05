@@ -100,9 +100,7 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
   {
     name: "Timer",
     render: () => (
-      <TimerView
-        timer={{ active: true, label: "パスタ", remainingSec: 142 }}
-      />
+      <TimerView timer={{ active: true, label: "パスタ", remainingSec: 142 }} />
     ),
   },
   {
@@ -222,12 +220,12 @@ function Catalog() {
               width: "100%",
               padding: "6px 12px",
               border: "none",
-              background: i === selected
-                ? "var(--color-bg-surface)"
-                : "transparent",
-              color: i === selected
-                ? "var(--color-accent)"
-                : "var(--color-text-muted)",
+              background:
+                i === selected ? "var(--color-bg-surface)" : "transparent",
+              color:
+                i === selected
+                  ? "var(--color-accent)"
+                  : "var(--color-text-muted)",
               fontSize: "0.75rem",
               textAlign: "left",
               cursor: "pointer",

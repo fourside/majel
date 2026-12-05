@@ -5,16 +5,17 @@ import styles from "./Status.module.css";
 
 export function Status() {
   return (
-    <StatusView
-      phase={statusPhase.value}
-      disconnected={isDisconnected.value}
-    />
+    <StatusView phase={statusPhase.value} disconnected={isDisconnected.value} />
   );
 }
 
-export function StatusView(
-  { phase, disconnected }: { phase: Phase; disconnected: boolean },
-) {
+export function StatusView({
+  phase,
+  disconnected,
+}: {
+  phase: Phase;
+  disconnected: boolean;
+}) {
   const [dots, setDots] = useState(0);
 
   useEffect(() => {
@@ -44,11 +45,14 @@ export function StatusView(
     isActive && styles[phase as keyof typeof styles]
       ? styles[phase as keyof typeof styles]
       : "",
-  ].filter(Boolean).join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
 
-  const label = phase === "thinking"
-    ? phaseToLabel(phase).replace(/\.+$/, "") + ".".repeat(dots)
-    : phaseToLabel(phase);
+  const label =
+    phase === "thinking"
+      ? phaseToLabel(phase).replace(/\.+$/, "") + ".".repeat(dots)
+      : phaseToLabel(phase);
 
   return (
     <>

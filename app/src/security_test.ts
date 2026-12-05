@@ -48,9 +48,18 @@ test("hostnameOf > strips port and handles IPv6", () => {
 });
 
 test("isAllowedOrigin > accepts allowed http origins only", () => {
-  assert.deepStrictEqual(isAllowedOrigin("http://localhost:30000", ALLOWED), true);
-  assert.deepStrictEqual(isAllowedOrigin("http://192.168.10.131:30000", ALLOWED), true);
-  assert.deepStrictEqual(isAllowedOrigin("https://evil.example", ALLOWED), false);
+  assert.deepStrictEqual(
+    isAllowedOrigin("http://localhost:30000", ALLOWED),
+    true,
+  );
+  assert.deepStrictEqual(
+    isAllowedOrigin("http://192.168.10.131:30000", ALLOWED),
+    true,
+  );
+  assert.deepStrictEqual(
+    isAllowedOrigin("https://evil.example", ALLOWED),
+    false,
+  );
   assert.deepStrictEqual(isAllowedOrigin("null", ALLOWED), false);
   assert.deepStrictEqual(isAllowedOrigin("file://localhost", ALLOWED), false);
 });
@@ -60,96 +69,116 @@ test("isAllowedOrigin > accepts allowed http origins only", () => {
 test("hostOriginGuard > allows same-origin GET and POST", async () => {
   const app = buildApp();
   assert.deepStrictEqual((await app.request(req("/api/read"))).status, 200);
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: {
-      Origin: "http://localhost:30000",
-      "Content-Type": "application/json",
-    },
-    body: "{}",
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: {
+        Origin: "http://localhost:30000",
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    }),
+  );
   assert.deepStrictEqual(res.status, 200);
 });
 
 test("hostOriginGuard > allows LAN host from config", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/read", {
-    headers: { Host: "192.168.10.131:30000" },
-  }));
+  const res = await app.request(
+    req("/api/read", {
+      headers: { Host: "192.168.10.131:30000" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 200);
 });
 
 test("hostOriginGuard > rejects unknown Host (DNS rebinding)", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/read", {
-    headers: { Host: "rebind.evil.example:30000" },
-  }));
+  const res = await app.request(
+    req("/api/read", {
+      headers: { Host: "rebind.evil.example:30000" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 test("hostOriginGuard > rejects cross-site POST", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: {
-      Origin: "https://evil.example",
-      "Content-Type": "application/json",
-    },
-    body: "{}",
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: {
+        Origin: "https://evil.example",
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 test("hostOriginGuard > rejects cross-site POST without body", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: { Origin: "https://evil.example" },
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { Origin: "https://evil.example" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 test("hostOriginGuard > rejects 'null' origin POST", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: { Origin: "null" },
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { Origin: "null" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 test("hostOriginGuard > rejects cross-site WebSocket upgrade", async () => {
   const app = buildApp();
-  const res = await app.request(req("/ws", {
-    headers: { Upgrade: "websocket", Origin: "https://evil.example" },
-  }));
+  const res = await app.request(
+    req("/ws", {
+      headers: { Upgrade: "websocket", Origin: "https://evil.example" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 403);
 });
 
 test("hostOriginGuard > allows same-origin WebSocket upgrade", async () => {
   const app = buildApp();
-  const res = await app.request(req("/ws", {
-    headers: { Upgrade: "websocket", Origin: "http://localhost:30000" },
-  }));
+  const res = await app.request(
+    req("/ws", {
+      headers: { Upgrade: "websocket", Origin: "http://localhost:30000" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 200);
 });
 
 test("hostOriginGuard > allows cross-site GET (response unreadable by SOP)", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/read", {
-    headers: { Origin: "https://evil.example" },
-  }));
+  const res = await app.request(
+    req("/api/read", {
+      headers: { Origin: "https://evil.example" },
+    }),
+  );
   assert.deepStrictEqual(res.status, 200);
   assert.deepStrictEqual(res.headers.get("Access-Control-Allow-Origin"), null);
 });
 
 test("hostOriginGuard > allows non-browser POST without Origin", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: "{}",
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }),
+  );
   assert.deepStrictEqual(res.status, 200);
 });
 
@@ -157,31 +186,37 @@ test("hostOriginGuard > allows non-browser POST without Origin", async () => {
 
 test("requireJsonBody > rejects text/plain body (simple-request CSRF)", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: { "Content-Type": "text/plain" },
-    body: '{"value":0}',
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: '{"value":0}',
+    }),
+  );
   assert.deepStrictEqual(res.status, 415);
 });
 
 test("requireJsonBody > rejects form body", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: "value=0",
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "value=0",
+    }),
+  );
   assert.deepStrictEqual(res.status, 415);
 });
 
 test("requireJsonBody > accepts json with charset", async () => {
   const app = buildApp();
-  const res = await app.request(req("/api/write", {
-    method: "POST",
-    headers: { "Content-Type": "application/json; charset=utf-8" },
-    body: "{}",
-  }));
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { "Content-Type": "application/json; charset=utf-8" },
+      body: "{}",
+    }),
+  );
   assert.deepStrictEqual(res.status, 200);
 });
 

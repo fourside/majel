@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { broadcast } from "../routes/ws.ts";
 
-const SENSORS_FILE = process.env.SENSORS_FILE ??
-  "/tmp/majel/majel_sensors.json";
+const SENSORS_FILE =
+  process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
 const HISTORY_SIZE = 120; // 直近120件 = 1時間分（30秒間隔）
 const POLL_INTERVAL = Number(process.env.SENSOR_POLL_INTERVAL ?? 30_000);
 

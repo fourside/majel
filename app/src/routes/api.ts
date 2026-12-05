@@ -117,7 +117,9 @@ apiRoutes.post("/display/brightness", async (c) => {
   const body = await c.req.json();
   const value = body.value;
   if (
-    typeof value !== "number" || !Number.isFinite(value) || value < 0 ||
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < 0 ||
     value > 100
   ) {
     return c.json({ error: "value must be a number between 0-100" }, 400);

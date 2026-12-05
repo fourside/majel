@@ -26,7 +26,10 @@ app.use("/api/*", requireJsonBody);
 app.route("/api", apiRoutes);
 
 // WebSocket
-app.get("/ws", upgradeWebSocket(() => wsEvents()));
+app.get(
+  "/ws",
+  upgradeWebSocket(() => wsEvents()),
+);
 
 // 静的ファイル配信
 app.use(

@@ -239,9 +239,8 @@ export async function executeTool(
       }
       const min = Math.floor(durationSec / 60);
       const sec = durationSec % 60;
-      const timeStr = min > 0
-        ? sec > 0 ? `${min}分${sec}秒` : `${min}分`
-        : `${sec}秒`;
+      const timeStr =
+        min > 0 ? (sec > 0 ? `${min}分${sec}秒` : `${min}分`) : `${sec}秒`;
       return JSON.stringify({
         result: `${label}のタイマーを${timeStr}にセットしました。`,
       });

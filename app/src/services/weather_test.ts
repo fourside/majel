@@ -26,16 +26,18 @@ test("getWeather > cache is capped and evicts oldest entry", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = () =>
     Promise.resolve(
-      new Response(JSON.stringify({
-        current: {
-          temperature_2m: 20,
-          apparent_temperature: 20,
-          relative_humidity_2m: 50,
-          weather_code: 0,
-          wind_speed_10m: 1,
-          precipitation: 0,
-        },
-      })),
+      new Response(
+        JSON.stringify({
+          current: {
+            temperature_2m: 20,
+            apparent_temperature: 20,
+            relative_humidity_2m: 50,
+            weather_code: 0,
+            wind_speed_10m: 1,
+            precipitation: 0,
+          },
+        }),
+      ),
     );
   try {
     _weatherCache.clear();

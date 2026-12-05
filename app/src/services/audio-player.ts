@@ -99,7 +99,9 @@ export async function stop(): Promise<void> {
   const timeout = setTimeout(() => {
     try {
       mpvProcess?.kill("SIGTERM");
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }, 2000);
   await mpvExited;
   clearTimeout(timeout);
