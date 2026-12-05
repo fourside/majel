@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import OpenAI from "openai";
 import { config } from "../config.ts";
 import { playAudio } from "./audio.ts";
@@ -9,9 +10,9 @@ async function synthesizeVoicevox(text: string): Promise<Uint8Array> {
   const { voicevoxUrl, voicevoxSpeaker } = config;
 
   const queryRes = await fetch(
-    `${voicevoxUrl}/audio_query?text=${
-      encodeURIComponent(text)
-    }&speaker=${voicevoxSpeaker}`,
+    `${voicevoxUrl}/audio_query?text=${encodeURIComponent(
+      text,
+    )}&speaker=${voicevoxSpeaker}`,
     { method: "POST" },
   );
   if (!queryRes.ok) {
@@ -65,7 +66,7 @@ export async function speak(text: string): Promise<void> {
   const wav = await synthesize(text);
 
   const tmpFile = "/tmp/majel/response.wav";
-  await Deno.writeFile(tmpFile, wav);
+  await writeFile(tmpFile, wav);
 
   const elapsed = Math.round(performance.now() - start);
   console.log(`Synthesized (${elapsed}ms), playing...`);

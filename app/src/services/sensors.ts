@@ -1,9 +1,10 @@
+import { readFile } from "node:fs/promises";
 import { broadcast } from "../routes/ws.ts";
 
-const SENSORS_FILE = Deno.env.get("SENSORS_FILE") ??
-  "/tmp/majel/majel_sensors.json";
+const SENSORS_FILE =
+  process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
 const HISTORY_SIZE = 120; // 直近120件 = 1時間分（30秒間隔）
-const POLL_INTERVAL = Number(Deno.env.get("SENSOR_POLL_INTERVAL") ?? 30_000);
+const POLL_INTERVAL = Number(process.env.SENSOR_POLL_INTERVAL ?? 30_000);
 
 interface SensorReading {
   temperature: number;
@@ -51,7 +52,7 @@ function addToLightHistory(
 
 async function readSensorFile(): Promise<SensorReading | null> {
   try {
-    const text = await Deno.readTextFile(SENSORS_FILE);
+    const text = await readFile(SENSORS_FILE, "utf8");
     return validateReading(JSON.parse(text));
   } catch {
     return null;

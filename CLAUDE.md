@@ -6,7 +6,8 @@
 3. ArgoCD auto-syncs after merge
 
 ## Gotchas
-- Hono JSR imports: use `@hono/hono` not `hono/` — Deno JSR prefix mapping breaks with version ranges
+- App runs on Node.js 26 with native TypeScript type stripping (no build step for the server): use only erasable TS syntax (no `enum`, no parameter properties) and keep `.ts` extensions in relative imports
+- App tooling (in `app/`): `npm test` (node:test), `npm run typecheck` (tsc), `npm run lint` (oxlint), `npm run fmt` (oxfmt)
 - Config `as const` makes literal types — service function params need explicit `number`/`string` annotations
 - KSOPS: `kustomize.config.k8s.io/behavior: merge` annotation goes on the Secret resource, not the generator YAML
 - esbuild SIGILL on QEMU ARM64: use `--platform=$BUILDPLATFORM` for builder stage in Dockerfile

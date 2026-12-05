@@ -1,30 +1,31 @@
-import { assertEquals } from "jsr:@std/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { wmoCodeToIcon, formatTemperature } from "./weather.ts";
 
 // ── wmoCodeToIcon ──
 
-Deno.test("wmoCodeToIcon > known code returns image path", () => {
-  assertEquals(wmoCodeToIcon(0), "/images/weather/sunny.gif");
+test("wmoCodeToIcon > known code returns image path", () => {
+  assert.deepStrictEqual(wmoCodeToIcon(0), "/images/weather/sunny.gif");
 });
 
-Deno.test("wmoCodeToIcon > thunderstorm code", () => {
-  assertEquals(wmoCodeToIcon(95), "/images/weather/thunder.gif");
+test("wmoCodeToIcon > thunderstorm code", () => {
+  assert.deepStrictEqual(wmoCodeToIcon(95), "/images/weather/thunder.gif");
 });
 
-Deno.test("wmoCodeToIcon > unknown code returns unknown", () => {
-  assertEquals(wmoCodeToIcon(999), "/images/weather/cloudy.gif");
+test("wmoCodeToIcon > unknown code returns unknown", () => {
+  assert.deepStrictEqual(wmoCodeToIcon(999), "/images/weather/cloudy.gif");
 });
 
 // ── formatTemperature ──
 
-Deno.test("formatTemperature > rounds to integer", () => {
-  assertEquals(formatTemperature(25.7), "26°C");
+test("formatTemperature > rounds to integer", () => {
+  assert.deepStrictEqual(formatTemperature(25.7), "26°C");
 });
 
-Deno.test("formatTemperature > negative temperature", () => {
-  assertEquals(formatTemperature(-3.2), "-3°C");
+test("formatTemperature > negative temperature", () => {
+  assert.deepStrictEqual(formatTemperature(-3.2), "-3°C");
 });
 
-Deno.test("formatTemperature > zero", () => {
-  assertEquals(formatTemperature(0), "0°C");
+test("formatTemperature > zero", () => {
+  assert.deepStrictEqual(formatTemperature(0), "0°C");
 });

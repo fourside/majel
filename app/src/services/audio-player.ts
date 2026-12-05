@@ -1,3 +1,6 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { createConnection } from "node:net";
+
 export type PlaybackState = "idle" | "playing" | "paused";
 
 const IPC_PATH = "/tmp/majel/mpv-ipc";
@@ -5,19 +8,29 @@ const AUDIO_DEVICE = "alsa/softvol";
 const DEFAULT_VOLUME = 80;
 const DUCK_VOLUME = 20;
 
-let mpvProcess: Deno.ChildProcess | null = null;
+let mpvProcess: ChildProcess | null = null;
+/** mpv プロセス終了時に resolve される */
+let mpvExited: Promise<void> | null = null;
 let currentState: PlaybackState = "idle";
 let currentLabel = "";
 
 async function sendCommand(command: unknown[]): Promise<void> {
   try {
-    const conn = await Deno.connect({ path: IPC_PATH, transport: "unix" });
     const msg = JSON.stringify({ command }) + "\n";
-    await conn.write(new TextEncoder().encode(msg));
-    // Read response to avoid broken pipe
-    const buf = new Uint8Array(4096);
-    await conn.read(buf);
-    conn.close();
+    await new Promise<void>((resolve, reject) => {
+      const conn = createConnection({ path: IPC_PATH });
+      conn.setTimeout(2000, () => {
+        conn.destroy();
+        reject(new Error("mpv IPC timeout"));
+      });
+      conn.once("error", reject);
+      conn.once("connect", () => conn.write(msg));
+      // Read response to avoid broken pipe
+      conn.once("data", () => {
+        conn.end();
+        resolve();
+      });
+    });
   } catch (e) {
     console.error("[audio-player] IPC command failed:", e);
   }
@@ -36,8 +49,9 @@ export async function play(filePath: string, label: string): Promise<void> {
     await stop();
   }
 
-  const cmd = new Deno.Command("mpv", {
-    args: [
+  const proc = spawn(
+    "mpv",
+    [
       `--input-ipc-server=${IPC_PATH}`,
       `--volume=${DEFAULT_VOLUME}`,
       `--audio-device=${AUDIO_DEVICE}`,
@@ -45,16 +59,22 @@ export async function play(filePath: string, label: string): Promise<void> {
       "--really-quiet",
       filePath,
     ],
-    stdout: "null",
-    stderr: "null",
+    { stdio: "ignore" },
+  );
+  mpvProcess = proc;
+  mpvExited = new Promise((resolve) => {
+    // "error"（起動失敗）でも "close" は発火する
+    proc.once("close", () => resolve());
   });
-  mpvProcess = cmd.spawn();
+  proc.once("error", (e) => console.error("[audio-player] mpv failed:", e));
   currentState = "playing";
   currentLabel = label;
   console.log(`[audio-player] Playing: ${label} (${filePath})`);
 
-  mpvProcess.status.then(() => {
+  mpvExited.then(() => {
+    if (mpvProcess !== proc) return; // 次の再生が始まっている
     mpvProcess = null;
+    mpvExited = null;
     currentState = "idle";
     currentLabel = "";
     console.log("[audio-player] Playback ended");
@@ -79,11 +99,14 @@ export async function stop(): Promise<void> {
   const timeout = setTimeout(() => {
     try {
       mpvProcess?.kill("SIGTERM");
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }, 2000);
-  await mpvProcess.status;
+  await mpvExited;
   clearTimeout(timeout);
   mpvProcess = null;
+  mpvExited = null;
   currentState = "idle";
   currentLabel = "";
 }

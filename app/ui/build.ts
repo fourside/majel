@@ -1,6 +1,6 @@
 import * as esbuild from "esbuild";
 
-const isWatch = Deno.args.includes("--watch");
+const isWatch = process.argv.includes("--watch");
 
 const entryPoints = ["./ui/main.tsx"];
 if (isWatch) {

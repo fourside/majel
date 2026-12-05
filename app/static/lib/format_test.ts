@@ -1,24 +1,25 @@
-import { assertEquals } from "jsr:@std/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { formatSensorValue } from "./format.ts";
 
 // ── formatSensorValue ──
 
-Deno.test("formatSensorValue > null returns placeholder", () => {
-  assertEquals(formatSensorValue(null, "°C"), "--°C");
+test("formatSensorValue > null returns placeholder", () => {
+  assert.deepStrictEqual(formatSensorValue(null, "°C"), "--°C");
 });
 
-Deno.test("formatSensorValue > undefined returns placeholder", () => {
-  assertEquals(formatSensorValue(undefined, "%"), "--%");
+test("formatSensorValue > undefined returns placeholder", () => {
+  assert.deepStrictEqual(formatSensorValue(undefined, "%"), "--%");
 });
 
-Deno.test("formatSensorValue > integer with 0 decimals", () => {
-  assertEquals(formatSensorValue(25, "°C"), "25°C");
+test("formatSensorValue > integer with 0 decimals", () => {
+  assert.deepStrictEqual(formatSensorValue(25, "°C"), "25°C");
 });
 
-Deno.test("formatSensorValue > float with 1 decimal", () => {
-  assertEquals(formatSensorValue(25.34, "°C", 1), "25.3°C");
+test("formatSensorValue > float with 1 decimal", () => {
+  assert.deepStrictEqual(formatSensorValue(25.34, "°C", 1), "25.3°C");
 });
 
-Deno.test("formatSensorValue > zero value is valid", () => {
-  assertEquals(formatSensorValue(0, "lx"), "0lx");
+test("formatSensorValue > zero value is valid", () => {
+  assert.deepStrictEqual(formatSensorValue(0, "lx"), "0lx");
 });

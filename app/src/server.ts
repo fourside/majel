@@ -1,8 +1,9 @@
-import { Hono } from "@hono/hono";
-import { logger } from "@hono/hono/logger";
-import { serveStatic } from "@hono/hono/deno";
+import { Hono } from "hono";
+import { logger } from "hono/logger";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { createNodeWebSocket } from "@hono/node-ws";
 import { apiRoutes } from "./routes/api.ts";
-import { wsRoute } from "./routes/ws.ts";
+import { wsEvents } from "./routes/ws.ts";
 import { config } from "./config.ts";
 import {
   hostOriginGuard,
@@ -10,6 +11,11 @@ import {
   requireJsonBody,
 } from "./security.ts";
 export const app = new Hono();
+
+/** main.ts で serve() 後に呼び、HTTP サーバーへ WebSocket を接続する */
+export const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({
+  app,
+});
 
 // ミドルウェア
 app.use("*", logger());
@@ -20,7 +26,10 @@ app.use("/api/*", requireJsonBody);
 app.route("/api", apiRoutes);
 
 // WebSocket
-app.route("/ws", wsRoute);
+app.get(
+  "/ws",
+  upgradeWebSocket(() => wsEvents()),
+);
 
 // 静的ファイル配信
 app.use(

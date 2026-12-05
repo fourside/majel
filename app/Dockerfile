@@ -1,30 +1,32 @@
-FROM --platform=$BUILDPLATFORM denoland/deno:2.7.4 AS builder
+FROM --platform=$BUILDPLATFORM node:26.14.0-slim AS builder
 
 WORKDIR /app
 
-COPY deno.json deno.lock ./
-RUN deno install
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
 COPY ui/ ui/
 COPY static/lib/ static/lib/
-RUN deno task build
+RUN npm run build
 
-FROM denoland/deno:2.7.4
+FROM node:26.14.0-slim
 
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends alsa-utils mpv \
     && rm -rf /var/lib/apt/lists/*
 
-COPY deno.json deno.lock ./
-RUN deno install
+ENV NODE_ENV=production
+
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY src/ src/
 COPY static/ static/
+COPY scripts/record.ps1 scripts/record.ps1
 COPY --from=builder /app/dist/ dist/
-RUN deno cache src/main.ts
 
-USER deno
+USER node
 EXPOSE 3000
 
-CMD ["deno", "task", "start"]
+CMD ["node", "src/main.ts"]

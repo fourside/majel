@@ -3,8 +3,7 @@ import { config } from "../config.ts";
 import { removeKanji } from "./kana.ts";
 import { executeTool, toolDefinitions } from "../tools/definitions.ts";
 
-const SYSTEM_PROMPT =
-  `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
+const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
 
 応答のルール:

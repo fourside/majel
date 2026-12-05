@@ -12,13 +12,15 @@ export function Response() {
   );
 }
 
-export function ResponseView(
-  { user, text, error }: {
-    user: string;
-    text: string | null;
-    error: string | null;
-  },
-) {
+export function ResponseView({
+  user,
+  text,
+  error,
+}: {
+  user: string;
+  text: string | null;
+  error: string | null;
+}) {
   return (
     <div class={styles.response}>
       {user && (
@@ -55,7 +57,7 @@ interface TypewriterState {
 
 function useTypewriter(text: string): TypewriterState {
   const [charIndex, setCharIndex] = useState(0);
-  const timerRef = useRef<number | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const prevTextRef = useRef(text);
 
   useEffect(() => {

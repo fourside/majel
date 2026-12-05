@@ -52,11 +52,9 @@ function getTimeDigits(): [string, string, string, string] {
 function flipDigit(el: HTMLSpanElement, value: string): void {
   el.textContent = value;
   el.classList.add(styles.flip);
-  el.addEventListener(
-    "animationend",
-    () => el.classList.remove(styles.flip),
-    { once: true },
-  );
+  el.addEventListener("animationend", () => el.classList.remove(styles.flip), {
+    once: true,
+  });
 }
 
 function updateDigits(

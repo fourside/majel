@@ -12,8 +12,7 @@ export function formatSensorParts(
   unit: string,
   decimals = 0,
 ): { num: string; unit: string } {
-  const num = value === null || value === undefined
-    ? "--"
-    : value.toFixed(decimals);
+  const num =
+    value === null || value === undefined ? "--" : value.toFixed(decimals);
   return { num, unit };
 }

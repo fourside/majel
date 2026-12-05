@@ -15,8 +15,8 @@ rel="${FILE_PATH#"$root/"}"
 case "$rel" in
   app/*)
     cd "$root/app"
-    deno fmt "$FILE_PATH" 2>/dev/null
-    deno lint "$FILE_PATH" 2>&1
+    npx --no-install oxfmt "$FILE_PATH" 2>/dev/null
+    npx --no-install oxlint "$FILE_PATH" 2>&1
     ;;
   sensors/*.py)
     cd "$root/sensors"
