@@ -1,3 +1,5 @@
+import { broadcast } from "../routes/ws.ts";
+
 export type PlaybackState = "idle" | "playing" | "paused";
 
 const IPC_PATH = "/tmp/majel/mpv-ipc";
@@ -21,6 +23,10 @@ async function sendCommand(command: unknown[]): Promise<void> {
   } catch (e) {
     console.error("[audio-player] IPC command failed:", e);
   }
+}
+
+function broadcastAudioState(): void {
+  broadcast("audio", { state: currentState, label: currentLabel });
 }
 
 export function getPlaybackState(): PlaybackState {
@@ -51,12 +57,14 @@ export async function play(filePath: string, label: string): Promise<void> {
   mpvProcess = cmd.spawn();
   currentState = "playing";
   currentLabel = label;
+  broadcastAudioState();
   console.log(`[audio-player] Playing: ${label} (${filePath})`);
 
   mpvProcess.status.then(() => {
     mpvProcess = null;
     currentState = "idle";
     currentLabel = "";
+    broadcastAudioState();
     console.log("[audio-player] Playback ended");
   });
 }
@@ -65,12 +73,14 @@ export async function pause(): Promise<void> {
   if (currentState !== "playing") return;
   await sendCommand(["set_property", "pause", true]);
   currentState = "paused";
+  broadcastAudioState();
 }
 
 export async function resume(): Promise<void> {
   if (currentState !== "paused") return;
   await sendCommand(["set_property", "pause", false]);
   currentState = "playing";
+  broadcastAudioState();
 }
 
 export async function stop(): Promise<void> {
@@ -86,6 +96,7 @@ export async function stop(): Promise<void> {
   mpvProcess = null;
   currentState = "idle";
   currentLabel = "";
+  broadcastAudioState();
 }
 
 export async function duck(): Promise<void> {

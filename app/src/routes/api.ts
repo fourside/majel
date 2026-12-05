@@ -136,6 +136,18 @@ apiRoutes.post("/audio/stop", async (c) => {
   return c.json({ ok: true });
 });
 
+/** オーディオ一時停止 */
+apiRoutes.post("/audio/pause", async (c) => {
+  await audioPlayer.pause();
+  return c.json({ ok: true });
+});
+
+/** オーディオ再開 */
+apiRoutes.post("/audio/resume", async (c) => {
+  await audioPlayer.resume();
+  return c.json({ ok: true });
+});
+
 /** オーディオ再生状態取得 */
 apiRoutes.get("/audio/status", (c) => {
   return c.json({

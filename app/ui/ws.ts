@@ -1,4 +1,6 @@
 import {
+  audioPlayback,
+  type AudioPlaybackData,
   isDisconnected,
   lastTranscription,
   type Phase,
@@ -27,12 +29,17 @@ interface StatusMessage {
   };
 }
 
+interface AudioMessage {
+  type: "audio";
+  data: AudioPlaybackData;
+}
+
 interface TimerMessage {
   type: "timer";
   data: TimerData;
 }
 
-type WsMessage = SensorsMessage | StatusMessage | TimerMessage;
+type WsMessage = SensorsMessage | StatusMessage | AudioMessage | TimerMessage;
 
 // ── Type guards ──
 
@@ -62,6 +69,12 @@ function isWsMessage(raw: unknown): raw is WsMessage {
     if (!isRecord(raw.data)) return false;
     return isPhase(raw.data.phase);
   }
+  if (raw.type === "audio") {
+    if (!isRecord(raw.data)) return false;
+    const AUDIO_STATES = new Set(["idle", "playing", "paused"]);
+    return typeof raw.data.state === "string" &&
+      AUDIO_STATES.has(raw.data.state);
+  }
   if (raw.type === "timer") {
     return isRecord(raw.data) && typeof raw.data.active === "boolean";
   }
@@ -76,6 +89,8 @@ export function handleWsMessage(raw: unknown): void {
 
   if (raw.type === "sensors") {
     sensorData.value = raw.data;
+  } else if (raw.type === "audio") {
+    audioPlayback.value = raw.data;
   } else if (raw.type === "timer") {
     timerData.value = raw.data;
   } else {

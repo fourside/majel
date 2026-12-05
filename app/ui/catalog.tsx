@@ -1,5 +1,6 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
+import { AudioControlsView } from "./components/AudioControls.tsx";
 import { Clock } from "./components/Clock.tsx";
 import { ResponseView } from "./components/Response.tsx";
 import { SensorsView } from "./components/Sensors.tsx";
@@ -45,6 +46,9 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
         </div>
         <TimerView
           timer={{ active: true, label: "パスタ", remainingSec: 142 }}
+        />
+        <AudioControlsView
+          audio={{ state: "playing", label: "NHKニュース (朝)" }}
         />
         <ResponseView
           user="きょうのてんきは？"
@@ -113,6 +117,22 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
     render: () => (
       <TimerView
         timer={{ active: true, label: "パスタ", remainingSec: 142 }}
+      />
+    ),
+  },
+  {
+    name: "AudioControls (playing)",
+    render: () => (
+      <AudioControlsView
+        audio={{ state: "playing", label: "NHKニュース (朝)" }}
+      />
+    ),
+  },
+  {
+    name: "AudioControls (paused)",
+    render: () => (
+      <AudioControlsView
+        audio={{ state: "paused", label: "NHKニュース (朝)" }}
       />
     ),
   },

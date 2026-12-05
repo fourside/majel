@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { lastTranscription, responseError, responseText } from "../signals.ts";
+import { AudioControls } from "./AudioControls.tsx";
 import styles from "./Response.module.css";
 
 export function Response() {
@@ -21,6 +22,7 @@ export function ResponseView(
 ) {
   return (
     <div class={styles.response}>
+      <AudioControls />
       {user && (
         <div class={styles.userRow}>
           <img class={styles.avatar} src="/images/ananuke.gif" alt="" />

@@ -22,6 +22,15 @@ export const lastTranscription = signal("");
 export const responseText = signal<string | null>(null);
 export const responseError = signal<string | null>(null);
 
+export interface AudioPlaybackData {
+  state: "idle" | "playing" | "paused";
+  label: string;
+}
+export const audioPlayback = signal<AudioPlaybackData>({
+  state: "idle",
+  label: "",
+});
+
 export interface TimerData {
   active: boolean;
   label: string;
@@ -36,5 +45,6 @@ export function resetSignals(): void {
   lastTranscription.value = "";
   responseText.value = null;
   responseError.value = null;
+  audioPlayback.value = { state: "idle", label: "" };
   timerData.value = null;
 }
