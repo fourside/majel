@@ -43,17 +43,6 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
         <div class="middle">
           <SensorsView data={mockSensors} />
         </div>
-        <TimerView
-          timer={{ active: true, label: "パスタ", remainingSec: 142 }}
-        />
-        <ResponseView
-          user="きょうのてんきは？"
-          text="きょうのかわさきのてんきは、くもりです。きおんは じゅうはちど、しつどは よんじゅうはちパーセントです。"
-          error={null}
-        />
-        <div class="status-bar">
-          <StatusView phase="done" disconnected={false} />
-        </div>
       </div>
     ),
   },

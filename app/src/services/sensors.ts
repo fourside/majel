@@ -26,7 +26,7 @@ export interface SensorData {
 
 const lightHistory: number[] = [];
 let current: SensorReading | null = null;
-let timerId: number | undefined;
+let timerId: ReturnType<typeof setInterval> | undefined;
 
 /** JSON パース結果を SensorReading として検証する */
 function validateReading(data: Record<string, unknown>): SensorReading | null {

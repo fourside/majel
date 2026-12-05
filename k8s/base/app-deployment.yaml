@@ -41,9 +41,6 @@ spec:
               mountPath: /etc/asound.conf
               subPath: asound.conf
               readOnly: true
-            - name: news-data
-              mountPath: /data/news
-              readOnly: true
           resources:
             requests:
               memory: "128Mi"
@@ -56,6 +53,9 @@ spec:
 
         - name: sensors
           image: ghcr.io/fourside/majel-sensors:latest
+          env:
+            - name: WAKEWORD_ENABLED
+              value: "false"
           volumeMounts:
             - name: shared
               mountPath: /tmp/majel
@@ -95,7 +95,3 @@ spec:
         - name: alsa-conf
           configMap:
             name: majel-alsa-conf
-        - name: news-data
-          hostPath:
-            path: /home/fourside/majel/data/news
-            type: DirectoryOrCreate

@@ -1,25 +1,26 @@
 [project]
 name = "majel-sensors"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
     "smbus2",
-    "openwakeword @ git+https://github.com/dscripka/openWakeWord.git",
-    "pyalsaaudio",
-    "httpx",
-    "numpy",
 ]
+# Wakeword listener (wakeword_listener.py) is disabled and its dependencies
+# are not installed: openwakeword depends on speexdsp-ns, which has no wheels
+# for Python > 3.12. To re-enable, add back (and use Python 3.12):
+#   "openwakeword @ git+https://github.com/dscripka/openWakeWord.git",
+#   "pyalsaaudio", "httpx", "numpy"
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 
 [tool.ty.environment]
-python-version = "3.12"
+python-version = "3.14"
 
 [tool.ty.rules]
 # Third-party packages (smbus2, alsaaudio, openwakeword) have no type stubs
 # and may not be installable in CI (e.g. pyalsaaudio needs ALSA headers)
-unresolved-import = "ignore"
+import-not-found = "ignore"

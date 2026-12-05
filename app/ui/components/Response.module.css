@@ -56,7 +56,8 @@
 }
 
 @keyframes blinkCaret {
-  0%, 100% {
+  0%,
+  100% {
     border-color: var(--color-assistant);
   }
   50% {

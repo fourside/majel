@@ -99,7 +99,7 @@ export async function getBrightness(): Promise<number | null> {
 
 // ── スケジューラー ──
 
-let schedulerTimerId: number | undefined;
+let schedulerTimerId: ReturnType<typeof setInterval> | undefined;
 let lastPower: boolean | null = null;
 
 /** 1分ごとにスケジュールを評価してディスプレイ電源を制御 */

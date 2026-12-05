@@ -17,7 +17,7 @@ export function luxToPercent(lux: number): number {
   return Math.round(25 + ratio * 75);
 }
 
-let timerId: number | undefined;
+let timerId: ReturnType<typeof setInterval> | undefined;
 let manualOverrideUntil: number = 0;
 
 /** 手動設定後に自動調光を一時的に抑制（5分間） */
