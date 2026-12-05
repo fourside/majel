@@ -6,4 +6,4 @@ uvx ruff format --check .
 echo "=== sensors: lint ==="
 uvx ruff check .
 echo "=== sensors: type ==="
-uvx ty check --python-version 3.12 .
+uvx ty check --python-version 3.14 .

@@ -37,4 +37,4 @@ jobs:
         run: uvx ruff check --output-format github .
 
       - name: Type check
-        run: uvx ty check --python-version 3.12 --output-format github .
+        run: uvx ty check --python-version 3.14 --output-format github .
