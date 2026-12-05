@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from "@hono/hono";
+import type { MiddlewareHandler } from "hono";
 
 /** 常に許可するホスト名（Pi 上のキオスクと Pod 内通信） */
 const DEFAULT_HOSTS = ["localhost", "127.0.0.1", "[::1]"];

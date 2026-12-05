@@ -1,27 +1,28 @@
-import { assertEquals } from "@std/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { _weatherCache, _weatherLabels, getWeather } from "./weather.ts";
 
 // ── weatherLabels ──
 
-Deno.test("weatherLabels > 0 → 快晴", () => {
-  assertEquals(_weatherLabels[0], "快晴");
+test("weatherLabels > 0 → 快晴", () => {
+  assert.deepStrictEqual(_weatherLabels[0], "快晴");
 });
 
-Deno.test("weatherLabels > 65 → 強い雨", () => {
-  assertEquals(_weatherLabels[65], "強い雨");
+test("weatherLabels > 65 → 強い雨", () => {
+  assert.deepStrictEqual(_weatherLabels[65], "強い雨");
 });
 
-Deno.test("weatherLabels > 95 → 雷雨", () => {
-  assertEquals(_weatherLabels[95], "雷雨");
+test("weatherLabels > 95 → 雷雨", () => {
+  assert.deepStrictEqual(_weatherLabels[95], "雷雨");
 });
 
-Deno.test("weatherLabels > undefined code → undefined", () => {
-  assertEquals(_weatherLabels[999], undefined);
+test("weatherLabels > undefined code → undefined", () => {
+  assert.deepStrictEqual(_weatherLabels[999], undefined);
 });
 
 // ── キャッシュ件数の上限 ──
 
-Deno.test("getWeather > cache is capped and evicts oldest entry", async () => {
+test("getWeather > cache is capped and evicts oldest entry", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = () =>
     Promise.resolve(
@@ -41,9 +42,9 @@ Deno.test("getWeather > cache is capped and evicts oldest entry", async () => {
     for (let i = 0; i < 40; i++) {
       await getWeather(i, i, "test");
     }
-    assertEquals(_weatherCache.size, 32);
-    assertEquals(_weatherCache.has("0,0"), false);
-    assertEquals(_weatherCache.has("39,39"), true);
+    assert.deepStrictEqual(_weatherCache.size, 32);
+    assert.deepStrictEqual(_weatherCache.has("0,0"), false);
+    assert.deepStrictEqual(_weatherCache.has("39,39"), true);
   } finally {
     globalThis.fetch = originalFetch;
     _weatherCache.clear();

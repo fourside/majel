@@ -1,9 +1,10 @@
-import { assertEquals } from "@std/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { _conversationHistory, _trimHistory, clearHistory } from "./llm.ts";
 
 // ── trimHistory ──
 
-Deno.test("trimHistory > does nothing when under max", () => {
+test("trimHistory > does nothing when under max", () => {
   // Arrange
   const arr = [1, 2, 3];
 
@@ -11,11 +12,11 @@ Deno.test("trimHistory > does nothing when under max", () => {
   _trimHistory(arr, 5);
 
   // Assert
-  assertEquals(arr.length, 3);
-  assertEquals(arr, [1, 2, 3]);
+  assert.deepStrictEqual(arr.length, 3);
+  assert.deepStrictEqual(arr, [1, 2, 3]);
 });
 
-Deno.test("trimHistory > does nothing at exactly max", () => {
+test("trimHistory > does nothing at exactly max", () => {
   // Arrange
   const arr = Array.from({ length: 20 }, (_, i) => i);
 
@@ -23,11 +24,11 @@ Deno.test("trimHistory > does nothing at exactly max", () => {
   _trimHistory(arr, 20);
 
   // Assert
-  assertEquals(arr.length, 20);
-  assertEquals(arr[0], 0);
+  assert.deepStrictEqual(arr.length, 20);
+  assert.deepStrictEqual(arr[0], 0);
 });
 
-Deno.test("trimHistory > trims oldest when over max", () => {
+test("trimHistory > trims oldest when over max", () => {
   // Arrange
   const arr = Array.from({ length: 25 }, (_, i) => i);
 
@@ -35,12 +36,12 @@ Deno.test("trimHistory > trims oldest when over max", () => {
   _trimHistory(arr, 20);
 
   // Assert
-  assertEquals(arr.length, 20);
-  assertEquals(arr[0], 5);
-  assertEquals(arr[19], 24);
+  assert.deepStrictEqual(arr.length, 20);
+  assert.deepStrictEqual(arr[0], 5);
+  assert.deepStrictEqual(arr[19], 24);
 });
 
-Deno.test("trimHistory > trims to max when just one over", () => {
+test("trimHistory > trims to max when just one over", () => {
   // Arrange
   const arr = Array.from({ length: 21 }, (_, i) => i);
 
@@ -48,13 +49,13 @@ Deno.test("trimHistory > trims to max when just one over", () => {
   _trimHistory(arr, 20);
 
   // Assert
-  assertEquals(arr.length, 20);
-  assertEquals(arr[0], 1);
+  assert.deepStrictEqual(arr.length, 20);
+  assert.deepStrictEqual(arr[0], 1);
 });
 
 // ── clearHistory ──
 
-Deno.test("clearHistory > empties conversation history", () => {
+test("clearHistory > empties conversation history", () => {
   // Arrange
   _conversationHistory.push({ role: "user", content: "test1" });
   _conversationHistory.push({ role: "assistant", content: "test2" });
@@ -63,10 +64,10 @@ Deno.test("clearHistory > empties conversation history", () => {
   clearHistory();
 
   // Assert
-  assertEquals(_conversationHistory.length, 0);
+  assert.deepStrictEqual(_conversationHistory.length, 0);
 });
 
-Deno.test("clearHistory > is idempotent on empty history", () => {
+test("clearHistory > is idempotent on empty history", () => {
   // Arrange — ensure empty
   clearHistory();
 
@@ -74,5 +75,5 @@ Deno.test("clearHistory > is idempotent on empty history", () => {
   clearHistory();
 
   // Assert
-  assertEquals(_conversationHistory.length, 0);
+  assert.deepStrictEqual(_conversationHistory.length, 0);
 });

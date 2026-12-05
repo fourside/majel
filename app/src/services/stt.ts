@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import OpenAI from "openai";
 import { config } from "../config.ts";
 
@@ -5,7 +6,7 @@ const client = new OpenAI();
 
 /** WAV ファイルを OpenAI Whisper API でテキストに変換 */
 export async function transcribe(wavPath: string): Promise<string> {
-  const wavData = await Deno.readFile(wavPath);
+  const wavData = await readFile(wavPath);
   const file = new File([wavData], "recording.wav", { type: "audio/wav" });
 
   console.log("Transcribing...");

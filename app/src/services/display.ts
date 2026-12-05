@@ -1,3 +1,4 @@
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { config } from "../config.ts";
 
 const schedule = config.displaySchedule;
@@ -38,8 +39,8 @@ let backlightPath: string | null | undefined; // undefined = 未検出
 
 async function detectBacklightPath(): Promise<string | null> {
   try {
-    for await (const entry of Deno.readDir(BACKLIGHT_DIR)) {
-      if (entry.isDirectory || entry.isSymlink) {
+    for (const entry of await readdir(BACKLIGHT_DIR, { withFileTypes: true })) {
+      if (entry.isDirectory() || entry.isSymbolicLink()) {
         return `${BACKLIGHT_DIR}/${entry.name}/brightness`;
       }
     }
@@ -67,7 +68,7 @@ async function writeBacklight(rawValue: number, label: string): Promise<void> {
     console.log(`[display] ${label} — stub`);
     return;
   }
-  await Deno.writeTextFile(path, String(rawValue));
+  await writeFile(path, String(rawValue));
 }
 
 /** ディスプレイの明るさを設定（0〜100%） */
@@ -89,7 +90,7 @@ export async function getBrightness(): Promise<number | null> {
   const path = await getBacklightPath();
   if (!path) return null;
   try {
-    const raw = await Deno.readTextFile(path);
+    const raw = await readFile(path, "utf8");
     const value = parseInt(raw.trim(), 10);
     return Math.round((value / MAX_BRIGHTNESS) * 100);
   } catch {

@@ -1,30 +1,28 @@
-import "@std/dotenv/load";
-
 export type TtsEngine = "voicevox" | "openai";
 
 export const config = {
   /** OpenAI API キー */
-  openaiApiKey: Deno.env.get("OPENAI_API_KEY") ?? "",
+  openaiApiKey: process.env.OPENAI_API_KEY ?? "",
 
   /** サーバーポート */
-  port: parseInt(Deno.env.get("PORT") ?? "3000"),
+  port: parseInt(process.env.PORT ?? "3000"),
 
   /** LLM モデル */
   llmModel: "gpt-5.4-nano",
 
   /** TTS エンジン */
-  ttsEngine: (Deno.env.get("TTS_ENGINE") ?? "voicevox") as TtsEngine,
+  ttsEngine: (process.env.TTS_ENGINE ?? "voicevox") as TtsEngine,
 
   /** OpenAI TTS モデル・ボイス */
   ttsModel: "tts-1",
   ttsVoice: "nova",
 
   /** VOICEVOX 設定 */
-  voicevoxUrl: Deno.env.get("VOICEVOX_URL") ?? "http://voicevox:50021",
-  voicevoxSpeaker: parseInt(Deno.env.get("VOICEVOX_SPEAKER") ?? "1"),
+  voicevoxUrl: process.env.VOICEVOX_URL ?? "http://voicevox:50021",
+  voicevoxSpeaker: parseInt(process.env.VOICEVOX_SPEAKER ?? "1"),
 
   /** 追加で許可するホスト名（カンマ区切り。localhost は常に許可） */
-  allowedHosts: Deno.env.get("ALLOWED_HOSTS") ?? "",
+  allowedHosts: process.env.ALLOWED_HOSTS ?? "",
 
   /** STT 言語 */
   sttLanguage: "ja",

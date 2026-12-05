@@ -2,10 +2,12 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)/app"
 echo "=== app: build ==="
-deno task build
+npm run -s build
 echo "=== app: fmt ==="
-deno fmt --check
+npm run -s fmt:check
 echo "=== app: lint ==="
-deno lint
+npm run -s lint
+echo "=== app: typecheck ==="
+npm run -s typecheck
 echo "=== app: test ==="
-deno test --allow-read --allow-env src/ static/lib/ ui/
+npm test

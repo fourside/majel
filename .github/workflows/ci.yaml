@@ -15,10 +15,7 @@ jobs:
         with:
           filters: |
             app:
-              - 'app/**'
-
-  app:
-    name: App (Deno)
+    name: App (Node)
     needs: changes
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-latest
@@ -28,18 +25,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: denoland/setup-deno@v2
+      - uses: actions/setup-node@v4
         with:
-          deno-version: v2.x
+          node-version: "26.14.0"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
 
       - name: Build
-        run: deno task build
+        run: npm run build
 
       - name: Format check
-        run: deno fmt --check
+        run: npm run fmt:check
 
       - name: Lint
-        run: deno lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
 
       - name: Test
-        run: deno test --allow-read --allow-env src/ static/lib/ ui/
+        run: npm test

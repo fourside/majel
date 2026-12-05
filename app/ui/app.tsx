@@ -13,7 +13,7 @@ export function App() {
 
   useEffect(() => {
     let ws: WebSocket | null = null;
-    let retryTimer: number | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let disposed = false;
 
     function connect() {
@@ -37,10 +37,7 @@ export function App() {
       ws.onclose = () => {
         handleWsClose();
         if (!disposed) {
-          retryTimer = setTimeout(
-            connect,
-            retryDelay.current,
-          ) as unknown as number;
+          retryTimer = setTimeout(connect, retryDelay.current);
           retryDelay.current = Math.min(retryDelay.current * 2, WS_RETRY_MAX);
         }
       };

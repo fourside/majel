@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { type IpadicFeatures, TokenizerBuilder } from "@patdx/kuromoji";
 
 const KANJI_RE = /[\u4E00-\u9FFF]/;
@@ -39,7 +40,7 @@ export async function initTokenizer(): Promise<void> {
     loader: {
       async loadArrayBuffer(url: string): Promise<ArrayBufferLike> {
         const filePath = new URL(url, dicDir);
-        const compressed = await Deno.readFile(filePath);
+        const compressed = new Uint8Array(await readFile(filePath));
         return _decompressGzip(compressed);
       },
     },

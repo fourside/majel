@@ -1,7 +1,10 @@
-import { Hono } from "@hono/hono";
+import type { WSContext, WSEvents } from "hono/ws";
 
 /** 接続中の WebSocket クライアント */
-const clients = new Set<WebSocket>();
+const clients = new Set<WSContext>();
+
+/** WebSocket の readyState: OPEN */
+const OPEN = 1;
 
 /** 全クライアントにメッセージを送信 */
 export function broadcast(type: string, data: unknown): void {
@@ -12,41 +15,30 @@ export function broadcast(type: string, data: unknown): void {
     timestamp: new Date().toISOString(),
   });
   for (const ws of clients) {
-    if (ws.readyState === WebSocket.OPEN) {
+    if (ws.readyState === OPEN) {
       ws.send(message);
     }
   }
 }
 
-export const wsRoute = new Hono();
-
-wsRoute.get("/", (c) => {
-  const upgradeHeader = c.req.header("Upgrade");
-  if (upgradeHeader !== "websocket") {
-    return c.text("Expected WebSocket", 426);
-  }
-
-  const { socket, response } = Deno.upgradeWebSocket(c.req.raw);
-
-  socket.onopen = () => {
-    clients.add(socket);
-    console.log(`WebSocket connected (${clients.size} clients)`);
-    broadcast("connected", { message: "MAJEL WebSocket connected" });
+/** /ws のイベントハンドラ（upgradeWebSocket に渡す） */
+export function wsEvents(): WSEvents {
+  return {
+    onOpen(_event, ws) {
+      clients.add(ws);
+      console.log(`WebSocket connected (${clients.size} clients)`);
+      broadcast("connected", { message: "MAJEL WebSocket connected" });
+    },
+    onMessage(event) {
+      console.log("WebSocket message:", event.data);
+    },
+    onClose(_event, ws) {
+      clients.delete(ws);
+      console.log(`WebSocket disconnected (${clients.size} clients)`);
+    },
+    onError(event, ws) {
+      console.error("WebSocket error:", event);
+      clients.delete(ws);
+    },
   };
-
-  socket.onmessage = (event) => {
-    console.log("WebSocket message:", event.data);
-  };
-
-  socket.onclose = () => {
-    clients.delete(socket);
-    console.log(`WebSocket disconnected (${clients.size} clients)`);
-  };
-
-  socket.onerror = (e) => {
-    console.error("WebSocket error:", e);
-    clients.delete(socket);
-  };
-
-  return response;
-});
+}

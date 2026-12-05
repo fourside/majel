@@ -55,7 +55,7 @@ interface TypewriterState {
 
 function useTypewriter(text: string): TypewriterState {
   const [charIndex, setCharIndex] = useState(0);
-  const timerRef = useRef<number | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const prevTextRef = useRef(text);
 
   useEffect(() => {

@@ -41,7 +41,7 @@ function useHourlyAnnounce(): HourlyAnnounceState {
   const [time, setTime] = useState("");
 
   useEffect(() => {
-    let hideTimer: number | null = null;
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
     let lastTriggeredHour = -1;
 
     function check() {

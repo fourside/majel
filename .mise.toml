@@ -1,5 +1,5 @@
 [tools]
-deno = "2.7"
+node = "26"
 python = "3.14"
 uv = "latest"
 sops = "3.12.1"

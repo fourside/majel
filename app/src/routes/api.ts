@@ -1,5 +1,4 @@
-import { Hono } from "@hono/hono";
-import { encodeBase64 } from "@std/encoding/base64";
+import { Hono } from "hono";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory } from "../services/llm.ts";
@@ -97,7 +96,7 @@ apiRoutes.post("/voice", async (c) => {
       `[voice] transcribe: ${transcribeMs}ms, chat: ${chatMs}ms, synthesize: ${synthesizeMs}ms, total: ${totalMs}ms`,
     );
 
-    const audioBase64 = encodeBase64(audioBytes);
+    const audioBase64 = Buffer.from(audioBytes).toString("base64");
     const skipFollowup = audioPlayer.getPlaybackState() === "playing";
     return c.json({
       transcription: text,

@@ -1,11 +1,12 @@
+import { writeFile } from "node:fs/promises";
 /**
  * モック環境センサーデータ生成スクリプト
  * 30秒ごとにランダムなセンサー値を /tmp/majel_sensors.json に書き出す。
  *
- * Usage: deno task mock:sensors
+ * Usage: npm run mock:sensors
  */
 
-const SENSORS_FILE = Deno.env.get("SENSORS_FILE") ?? "/tmp/majel/majel_sensors.json";
+const SENSORS_FILE = process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
 const INTERVAL = 30_000;
 
 let baseTemp = 22 + Math.random() * 6; // 22〜28°C
@@ -31,7 +32,7 @@ async function write(): Promise<void> {
     light: Math.round(baseLight),
     timestamp: new Date().toISOString(),
   };
-  await Deno.writeTextFile(SENSORS_FILE, JSON.stringify(data));
+  await writeFile(SENSORS_FILE, JSON.stringify(data));
   console.log(
     `${data.timestamp} → ${data.temperature}°C, ${data.humidity}%, ${data.pressure}hPa, ${data.light}lx`,
   );

@@ -1,5 +1,6 @@
 import { assertApiKey, config } from "./config.ts";
-import { app } from "./server.ts";
+import { serve } from "@hono/node-server";
+import { app, injectWebSocket } from "./server.ts";
 import { initTokenizer } from "./services/kana.ts";
 import { startSensorService } from "./services/sensors.ts";
 import { startScheduler } from "./services/display.ts";
@@ -13,4 +14,5 @@ startAutoBrightness();
 
 console.log(`MAJEL server starting on port ${config.port}...`);
 
-Deno.serve({ port: config.port }, app.fetch);
+const server = serve({ fetch: app.fetch, port: config.port });
+injectWebSocket(server);

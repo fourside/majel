@@ -1,4 +1,5 @@
-import { assertEquals } from "@std/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { handleWsClose, handleWsMessage, handleWsOpen } from "./ws.ts";
 import {
   isDisconnected,
@@ -14,71 +15,71 @@ function setup() {
   resetSignals();
 }
 
-Deno.test("handleWsMessage > sensors message updates sensorData", () => {
+test("handleWsMessage > sensors message updates sensorData", () => {
   setup();
   const data = { temperature: 22.5, humidity: 60 };
   handleWsMessage({ type: "sensors", data });
-  assertEquals(sensorData.value, data);
+  assert.deepStrictEqual(sensorData.value, data);
 });
 
-Deno.test("handleWsMessage > status message updates phase", () => {
+test("handleWsMessage > status message updates phase", () => {
   setup();
   handleWsMessage({ type: "status", data: { phase: "thinking" } });
-  assertEquals(statusPhase.value, "thinking");
+  assert.deepStrictEqual(statusPhase.value, "thinking");
 });
 
-Deno.test("handleWsMessage > status with transcription updates signals", () => {
+test("handleWsMessage > status with transcription updates signals", () => {
   setup();
   handleWsMessage({
     type: "status",
     data: { phase: "transcribing", transcription: "hello" },
   });
-  assertEquals(lastTranscription.value, "hello");
-  assertEquals(responseText.value, null);
+  assert.deepStrictEqual(lastTranscription.value, "hello");
+  assert.deepStrictEqual(responseText.value, null);
 });
 
-Deno.test("handleWsMessage > status with response updates responseText", () => {
+test("handleWsMessage > status with response updates responseText", () => {
   setup();
   handleWsMessage({
     type: "status",
     data: { phase: "speaking", response: "world" },
   });
-  assertEquals(responseText.value, "world");
+  assert.deepStrictEqual(responseText.value, "world");
 });
 
-Deno.test("handleWsMessage > done phase keeps lastTranscription", () => {
+test("handleWsMessage > done phase keeps lastTranscription", () => {
   setup();
   lastTranscription.value = "hello";
   handleWsMessage({ type: "status", data: { phase: "done" } });
-  assertEquals(lastTranscription.value, "hello");
-  assertEquals(statusPhase.value, "done");
+  assert.deepStrictEqual(lastTranscription.value, "hello");
+  assert.deepStrictEqual(statusPhase.value, "done");
 });
 
-Deno.test("handleWsMessage > invalid message is ignored", () => {
+test("handleWsMessage > invalid message is ignored", () => {
   setup();
   handleWsMessage(null);
   handleWsMessage("not an object");
   handleWsMessage({ type: "unknown" });
-  assertEquals(statusPhase.value, "done");
-  assertEquals(sensorData.value, null);
+  assert.deepStrictEqual(statusPhase.value, "done");
+  assert.deepStrictEqual(sensorData.value, null);
 });
 
-Deno.test("handleWsOpen > sets connected state", () => {
+test("handleWsOpen > sets connected state", () => {
   setup();
   isDisconnected.value = true;
   statusPhase.value = "thinking";
   handleWsOpen();
-  assertEquals(isDisconnected.value, false);
-  assertEquals(statusPhase.value, "done");
+  assert.deepStrictEqual(isDisconnected.value, false);
+  assert.deepStrictEqual(statusPhase.value, "done");
 });
 
-Deno.test("handleWsClose > sets disconnected", () => {
+test("handleWsClose > sets disconnected", () => {
   setup();
   handleWsClose();
-  assertEquals(isDisconnected.value, true);
+  assert.deepStrictEqual(isDisconnected.value, true);
 });
 
-Deno.test("handleWsMessage > transcription clears previous response", () => {
+test("handleWsMessage > transcription clears previous response", () => {
   setup();
   responseText.value = "old response";
   responseError.value = "old error";
@@ -86,6 +87,6 @@ Deno.test("handleWsMessage > transcription clears previous response", () => {
     type: "status",
     data: { phase: "transcribing", transcription: "new question" },
   });
-  assertEquals(responseText.value, null);
-  assertEquals(responseError.value, null);
+  assert.deepStrictEqual(responseText.value, null);
+  assert.deepStrictEqual(responseError.value, null);
 });

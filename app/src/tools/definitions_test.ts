@@ -1,17 +1,18 @@
-import { assertEquals } from "@std/assert";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { executeTool, toolDefinitions } from "./definitions.ts";
 
 // ── toolDefinitions structure ──
 
-Deno.test("toolDefinitions > all tools have type, name, and description", () => {
+test("toolDefinitions > all tools have type, name, and description", () => {
   for (const tool of toolDefinitions) {
-    assertEquals(tool.type, "function");
-    assertEquals(typeof tool.function.name, "string");
-    assertEquals(typeof tool.function.description, "string");
+    assert.deepStrictEqual(tool.type, "function");
+    assert.deepStrictEqual(typeof tool.function.name, "string");
+    assert.deepStrictEqual(typeof tool.function.description, "string");
   }
 });
 
-Deno.test("toolDefinitions > contains all expected tool names", () => {
+test("toolDefinitions > contains all expected tool names", () => {
   // Arrange
   const names = toolDefinitions.map((t) => t.function.name);
   const expected = [
@@ -24,51 +25,51 @@ Deno.test("toolDefinitions > contains all expected tool names", () => {
 
   // Assert
   for (const name of expected) {
-    assertEquals(names.includes(name), true, `Missing tool: ${name}`);
+    assert.deepStrictEqual(names.includes(name), true, `Missing tool: ${name}`);
   }
 });
 
 // ── executeTool ──
 
-Deno.test("executeTool > unknown tool returns error", async () => {
+test("executeTool > unknown tool returns error", async () => {
   // Act
   const result = await executeTool("nonexistent_tool", {});
 
   // Assert
   const parsed = JSON.parse(result);
-  assertEquals(parsed.error, "Unknown tool: nonexistent_tool");
+  assert.deepStrictEqual(parsed.error, "Unknown tool: nonexistent_tool");
 });
 
-Deno.test("executeTool > get_current_time returns datetime string", async () => {
+test("executeTool > get_current_time returns datetime string", async () => {
   // Act
   const result = await executeTool("get_current_time", {});
 
   // Assert
   const parsed = JSON.parse(result);
-  assertEquals(typeof parsed.datetime, "string");
+  assert.deepStrictEqual(typeof parsed.datetime, "string");
 });
 
-Deno.test("executeTool > set_display_brightness returns ok", async () => {
+test("executeTool > set_display_brightness returns ok", async () => {
   // Act
   const result = await executeTool("set_display_brightness", { value: 50 });
 
   // Assert
-  assertEquals(JSON.parse(result), { ok: true, brightness: 50 });
+  assert.deepStrictEqual(JSON.parse(result), { ok: true, brightness: 50 });
 });
 
-Deno.test("executeTool > set_display_power returns ok", async () => {
+test("executeTool > set_display_power returns ok", async () => {
   // Act
   const result = await executeTool("set_display_power", { on: false });
 
   // Assert
-  assertEquals(JSON.parse(result), { ok: true, power: false });
+  assert.deepStrictEqual(JSON.parse(result), { ok: true, power: false });
 });
 
-Deno.test("executeTool > get_environment returns error when no sensor data", async () => {
+test("executeTool > get_environment returns error when no sensor data", async () => {
   // Act (no sensor data has been polled)
   const result = await executeTool("get_environment", {});
 
   // Assert
   const parsed = JSON.parse(result);
-  assertEquals(parsed.error, "環境センサーのデータが取得できませんでした。");
+  assert.deepStrictEqual(parsed.error, "環境センサーのデータが取得できませんでした。");
 });
