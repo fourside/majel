@@ -9,6 +9,7 @@ import * as audioPlayer from "../services/audio-player.ts";
 import { getBrightness, setBrightness, setPower } from "../services/display.ts";
 import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import { removeKanji } from "../services/kana.ts";
+import { listSprites } from "../services/sprites.ts";
 import { broadcast } from "./ws.ts";
 
 export const apiRoutes = new Hono();
@@ -45,6 +46,11 @@ apiRoutes.get("/weather", async (c) => {
 
   const weather = await getWeather(lat, lon, name);
   return c.json(weather);
+});
+
+/** スプライト画像の一覧（/sprites/<name> で取得できる） */
+apiRoutes.get("/sprites", async (c) => {
+  return c.json({ sprites: await listSprites() });
 });
 
 /** センサー現在値 + 照度履歴 */

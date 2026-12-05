@@ -5,6 +5,7 @@ import { createNodeWebSocket } from "@hono/node-ws";
 import { apiRoutes } from "./routes/api.ts";
 import { wsEvents } from "./routes/ws.ts";
 import { config } from "./config.ts";
+import { SPRITES_DIR } from "./services/sprites.ts";
 import {
   hostOriginGuard,
   parseAllowedHosts,
@@ -37,6 +38,13 @@ app.use(
   serveStatic({
     root: "./dist",
     rewriteRequestPath: (p) => p.replace(/^\/dist/, ""),
+  }),
+);
+app.use(
+  "/sprites/*",
+  serveStatic({
+    root: SPRITES_DIR,
+    rewriteRequestPath: (p) => p.replace(/^\/sprites/, ""),
   }),
 );
 app.use("/*", serveStatic({ root: "./static" }));
