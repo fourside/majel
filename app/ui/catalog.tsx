@@ -171,8 +171,11 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
           border: "1px solid var(--color-border)",
         }}
       >
-        <div class={hourlyStyles.date}>03/21 FRI</div>
+        <div class={hourlyStyles.date}>3/21 FRI</div>
         <div class={hourlyStyles.time}>13:00</div>
+        <div class={hourlyStyles.sprite}>
+          <SpriteView src={null} />
+        </div>
       </div>
     ),
   },

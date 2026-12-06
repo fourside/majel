@@ -1,34 +1,40 @@
 import { useEffect, useState } from "preact/hooks";
+import { currentSprite } from "../signals.ts";
 import { pickRandom } from "../sprite.ts";
 import styles from "./Sprite.module.css";
 
 /** ドット絵の拡大倍率（整数倍でにじませない） */
 const SCALE = 2;
 
-/** 1時間ごとにランダムなスプライトを表示する */
+/** 1時間ごとにランダムなスプライトを選んで表示する */
 export function Sprite() {
-  const [name, setName] = useState<string | null>(null);
-
   useEffect(() => {
     let sprites: string[] = [];
+    let current: string | null = null;
     let lastHour = new Date().getHours();
+
+    const rotate = () => {
+      current = pickRandom(sprites, current);
+      currentSprite.value = current ? `/sprites/${current}` : null;
+    };
 
     fetchSprites().then((list) => {
       sprites = list;
-      setName((cur) => pickRandom(sprites, cur));
+      rotate();
     });
 
+    // 正時画面と同じタイミングで切り替わるよう毎秒チェックする
     const timer = setInterval(() => {
       const hour = new Date().getHours();
       if (hour !== lastHour) {
         lastHour = hour;
-        setName((cur) => pickRandom(sprites, cur));
+        rotate();
       }
-    }, 30_000);
+    }, 1000);
     return () => clearInterval(timer);
   }, []);
 
-  const src = name ? `/sprites/${name}` : null;
+  const src = currentSprite.value;
   return <SpriteView key={src ?? "none"} src={src} />;
 }
 
