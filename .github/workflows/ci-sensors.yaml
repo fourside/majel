@@ -4,13 +4,18 @@ on:
   pull_request:
     branches: [main]
 
+# Read-only token: CI only checks code
+permissions:
+  contents: read
+  pull-requests: read # dorny/paths-filter lists PR files via the API
+
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
       sensors: ${{ steps.filter.outputs.sensors }}
     steps:
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v3.0.4
         id: filter
         with:
           filters: |
@@ -26,9 +31,9 @@ jobs:
       run:
         working-directory: sensors
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4.4.0
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7.6.0
 
       - name: Ruff format check
         run: uvx ruff format --check .
