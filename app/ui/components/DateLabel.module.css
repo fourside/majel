@@ -1,5 +1,9 @@
 .date {
   align-self: start;
+  /* same row height as the weather icon so both texts share a centre line */
+  height: 44px;
+  display: flex;
+  align-items: center;
   font-size: 22px;
   line-height: 1;
   color: var(--color-text-muted);
