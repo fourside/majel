@@ -38,3 +38,6 @@ export function resetSignals(): void {
   responseError.value = null;
   timerData.value = null;
 }
+
+/** 今表示中のドット絵のURL（毎時切り替え。正時画面でも同じものを出す） */
+export const currentSprite = signal<string | null>(null);

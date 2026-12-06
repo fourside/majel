@@ -6,6 +6,8 @@ import { SensorsView } from "./components/Sensors.tsx";
 import { StatusView } from "./components/Status.tsx";
 import { TimerView } from "./components/Timer.tsx";
 import { WeatherView } from "./components/Weather.tsx";
+import { DateLabelView } from "./components/DateLabel.tsx";
+import { SpriteView } from "./components/Sprite.tsx";
 import type { Phase, SensorData } from "./signals.ts";
 import hourlyStyles from "./components/HourlyAnnounce.module.css";
 
@@ -31,16 +33,13 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
           borderRadius: "8px",
         }}
       >
-        <div class="top-bar">
+        <div class="left">
+          <DateLabelView date="12/5 SAT" />
           <Clock />
-          <div class="weather">
-            <WeatherView
-              date="3/21 Fri"
-              weather={{ weatherCode: 3, temperature: 18 }}
-            />
-          </div>
+          <SpriteView src={null} />
         </div>
-        <div class="middle">
+        <div class="right">
+          <WeatherView weather={{ weatherCode: 3, temperature: 18 }} />
           <SensorsView data={mockSensors} />
         </div>
       </div>
@@ -53,11 +52,8 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
   {
     name: "Weather",
     render: () => (
-      <div class="weather">
-        <WeatherView
-          date="3/21 Fri"
-          weather={{ weatherCode: 0, temperature: 22 }}
-        />
+      <div>
+        <WeatherView weather={{ weatherCode: 0, temperature: 22 }} />
       </div>
     ),
   },
@@ -65,7 +61,7 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
     name: "Weather (loading)",
     render: () => (
       <div class="weather">
-        <WeatherView date="3/21 Fri" weather={null} />
+        <WeatherView weather={null} />
       </div>
     ),
   },
@@ -175,8 +171,11 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
           border: "1px solid var(--color-border)",
         }}
       >
-        <div class={hourlyStyles.date}>03/21 FRI</div>
+        <div class={hourlyStyles.date}>3/21 FRI</div>
         <div class={hourlyStyles.time}>13:00</div>
+        <div class={hourlyStyles.sprite}>
+          <SpriteView src={null} />
+        </div>
       </div>
     ),
   },

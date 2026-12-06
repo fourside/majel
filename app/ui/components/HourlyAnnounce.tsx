@@ -1,4 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
+import { currentSprite } from "../signals.ts";
+import { formatDate } from "./DateLabel.tsx";
+import { SpriteView } from "./Sprite.tsx";
 import styles from "./HourlyAnnounce.module.css";
 
 const DISPLAY_DURATION = 15_000;
@@ -10,17 +13,14 @@ export function HourlyAnnounce() {
     <div class={`${styles.overlay} ${visible ? styles.visible : ""}`}>
       <div class={styles.date}>{date}</div>
       <div class={styles.time}>{time}</div>
+      <div class={styles.sprite}>
+        <SpriteView
+          key={currentSprite.value ?? "none"}
+          src={currentSprite.value}
+        />
+      </div>
     </div>
   );
-}
-
-const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-
-function formatDate(d: Date): string {
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const wday = WEEKDAYS[d.getDay()];
-  return `${mm}/${dd} ${wday}`;
 }
 
 function formatTime(d: Date): string {

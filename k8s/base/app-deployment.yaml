@@ -41,6 +41,9 @@ spec:
               mountPath: /etc/asound.conf
               subPath: asound.conf
               readOnly: true
+            - name: sprites
+              mountPath: /data/sprites
+              readOnly: true
           resources:
             requests:
               memory: "128Mi"
@@ -95,3 +98,8 @@ spec:
         - name: alsa-conf
           configMap:
             name: majel-alsa-conf
+        # ドット絵 GIF（著作物のためリポジトリに含めず、ホストに置く）
+        - name: sprites
+          hostPath:
+            path: /home/fourside/majel/data/sprites
+            type: DirectoryOrCreate
