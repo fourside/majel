@@ -15,7 +15,7 @@ jobs:
     outputs:
       sensors: ${{ steps.filter.outputs.sensors }}
     steps:
-      - uses: dorny/paths-filter@v3.0.4
+      - uses: dorny/paths-filter@v4.0.3
         id: filter
         with:
           filters: |
@@ -31,9 +31,9 @@ jobs:
       run:
         working-directory: sensors
     steps:
-      - uses: actions/checkout@v4.4.0
+      - uses: actions/checkout@v7.0.1
 
-      - uses: astral-sh/setup-uv@v7.6.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Ruff format check
         run: uvx ruff format --check .

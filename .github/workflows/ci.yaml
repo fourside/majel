@@ -15,7 +15,7 @@ jobs:
     outputs:
       app: ${{ steps.filter.outputs.app }}
     steps:
-      - uses: dorny/paths-filter@v3.0.4
+      - uses: dorny/paths-filter@v4.0.3
         id: filter
         with:
           filters: |
@@ -31,9 +31,9 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4.4.0
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v4.4.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "26.14.0"
           cache: npm
