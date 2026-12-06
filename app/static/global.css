@@ -91,10 +91,8 @@ body::after {
 }
 
 .left {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 10px;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
   padding: 24px 24px 24px 40px;
   min-height: 0;
 }

@@ -1,7 +1,6 @@
 .clock {
   font-size: 60px;
   line-height: 1;
-  margin-top: 20px;
   perspective: 400px;
   display: flex;
   align-items: center;
