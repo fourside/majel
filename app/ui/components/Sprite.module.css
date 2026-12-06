@@ -1,5 +1,7 @@
 .sprite {
-  flex: 1;
+  flex: none;
+  height: 140px;
+  margin-top: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
