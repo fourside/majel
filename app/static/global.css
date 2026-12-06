@@ -45,6 +45,12 @@
   box-sizing: border-box;
 }
 
+/* The dashboard is display-only: hide the mouse pointer on the kiosk page */
+.kiosk,
+.kiosk * {
+  cursor: none;
+}
+
 body {
   font-family:
     "MOTHER PIXEL", "PixelMplus12", "Helvetica Neue", Arial, "Hiragino Sans",
