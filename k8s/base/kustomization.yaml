@@ -14,6 +14,7 @@ resources:
   - otel-clusterrolebinding.yaml
   - otel-configmap.yaml
   - otel-daemonset.yaml
+  - network-policy.yaml
 
 generators:
   - secret-generator.yaml
