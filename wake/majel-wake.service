@@ -1,0 +1,14 @@
+[Unit]
+Description=MAJEL wake-word field test (hey_majel_v4, detection log only)
+After=sound.target
+
+[Service]
+User=fourside
+WorkingDirectory=/home/fourside/majel-wake
+ExecStart=/home/fourside/majel-wake/venv/bin/python majel_wake.py --models models --wake models/hey_majel_v4.onnx --out /home/fourside/majel-wake/out --threshold 0.5 --near 0.2 --mic plughw:CARD=Mic,DEV=0 --beep /home/fourside/majel-wake/beep.wav --speaker softvol
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
