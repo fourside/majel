@@ -1,41 +1,49 @@
-model_name: "hey_majel"
+# v3: fixes v2's data problems (no RIRs, white-noise-only background) and targets /meɪdʒɛl/.
+model_name: "hey_majel_v3"
 
+# Pronunciation variants all phonemize to /heɪ meɪdʒɛl|meɪ dʒɛl|meɪdʒəl/ (checked with piper_phonemize)
 target_phrase:
   - "hey mayjell"
+  - "hey may jell"
+  - "hey meijel"
 
 custom_negative_phrases:
+  - "hey major"
+  - "hey mail"
+  - "hey angel"
   - "hey michael"
   - "hey rachel"
-  - "hey angel"
+  - "hey nigel"
+  - "hey mabel"
   - "hey model"
-  - "hey marble"
-  - "hey mattel"
   - "hey label"
+  - "hey jelly"
+  - "hey may"
+  - "may jell"
   - "mayjell"
   - "hey"
+  - "make a deal"
+  - "hey jarvis"
 
 n_samples: 100000
-n_samples_val: 10000
-tts_batch_size: 25
+n_samples_val: 5000
+tts_batch_size: 140
 augmentation_batch_size: 16
 augmentation_rounds: 1
 
 piper_sample_generator_path: "data/piper-sample-generator"
 output_dir: "output"
 
-rir_paths: []
-
+rir_paths:
+  - "data/mit_rirs"
 background_paths:
   - "data/audioset_16k"
-
 background_paths_duplication_rate:
   - 1
 
 false_positive_validation_data_path: "data/validation_set_features.npy"
-
 feature_data_files:
   "ACAV100M_sample": "data/openwakeword_features_ACAV100M_2000_hrs_16bit.npy"
-
 batch_n_per_class:
   "ACAV100M_sample": 1024
   "adversarial_negative": 50
@@ -43,7 +51,6 @@ batch_n_per_class:
 
 model_type: "dnn"
 layer_size: 64
-
 steps: 50000
 max_negative_weight: 1500
 target_false_positives_per_hour: 0.2
