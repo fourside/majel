@@ -1,13 +1,13 @@
-import { readFile } from "node:fs/promises";
 import OpenAI from "openai";
 import { config } from "../config.ts";
 
 const client = new OpenAI();
 
-/** WAV ファイルを OpenAI Whisper API でテキストに変換 */
-export async function transcribe(wavPath: string): Promise<string> {
-  const wavData = await readFile(wavPath);
-  const file = new File([wavData], "recording.wav", { type: "audio/wav" });
+/** WAV 音声を OpenAI Whisper API でテキストに変換 */
+export async function transcribe(
+  wav: Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  const file = new File([wav], "recording.wav", { type: "audio/wav" });
 
   console.log("Transcribing...");
   const start = performance.now();

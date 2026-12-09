@@ -7,17 +7,20 @@ RPi 上で動作するセンサー読み取り＋ウェイクワード検出コ�
 | ファイル | 役割 |
 |---------|------|
 | `main.py` | I2C センサー読み取り (HTU21D, BMP180, BH1750) → `/tmp/majel/majel_sensors.json` に書き出し |
-| `wakeword_listener.py` | ALSA マイクからウェイクワード ("hey majel") を検出 → 録音 → app の `/api/voice` へ POST |
-| `entrypoint.sh` | センサー読み取りを起動（`WAKEWORD_ENABLED=true` のときのみウェイクワードも並行起動。デフォルト無効） |
+| `wakeword_listener.py` | マイクで "Hey Majel" を検出 → ビープ → 依頼を録音 → app の `/api/voice` に WAV で POST → 返答を再生 |
+| `wake.py` | ウェイクワードのスコア計算（openwakeword 互換、numpy + onnxruntime のみ） |
+| `models/hey_majel_v4.onnx` | ウェイクワードモデル（学習は `training/`）。特徴量モデル 2 つは Dockerfile で取得 |
+| `host/majel-audio.conf` | Pi ホストの `/etc/modprobe.d/` に置く。USB スピーカー = `Device`、マイク = `Mic` に固定 |
+| `entrypoint.sh` | センサー読み取りを起動（`WAKEWORD_ENABLED=true` のときウェイクワードも並行起動） |
 | `Dockerfile` | マルチステージビルド (uv + python:3.14-slim) |
 
 ## Python バージョン: 3.14
 
 `Dockerfile` で `python:3.14-slim` を使用している。
 
-ウェイクワードリスナーは無効化しており、その依存 (openwakeword, pyalsaaudio, httpx, numpy) はインストールしていない。
-openwakeword が依存する `speexdsp-ns` に Python 3.13 以降の wheel がないため、ウェイクワードを再度有効にするには
-依存を `pyproject.toml` に戻し、Python 3.12 に下げる必要がある（`WAKEWORD_ENABLED=true` で起動）。
+ウェイクワードは openwakeword パッケージを使わず、`wake.py` で同じ特徴量計算を再現している
+（openwakeword は `speexdsp-ns` / `tflite-runtime` が Python 3.13 以降で入らないため）。
+スコアは `openwakeword.Model` と一致する（起動直後の数フレームを除く）。
 
 ### uv.lock とローカル Python バージョンの不一致に注意
 
@@ -35,27 +38,19 @@ uv export --frozen --no-dev --no-hashes --no-emit-project > /tmp/req.txt
 uvx pip-audit --no-deps --disable-pip -r /tmp/req.txt
 ```
 
-## openwakeword のバージョン（現在は未インストール）
-
-PyPI 版 (v0.4.0) は Python 3.12 で動作しないため、GitHub main ブランチ (v0.6.0 相当) を直接参照している。
-
-```toml
-"openwakeword @ git+https://github.com/dscripka/openWakeWord.git"
-```
-
-v0.6.0 での主な変更点:
-
-- `tflite-runtime` → `ai-edge-litert` に移行 (Python 3.12 対応)
-- デフォルトの推論フレームワークが `tflite` のため、ONNX モデルを使う場合は明示指定が必要:
-
-```python
-Model(wakeword_models=[...], inference_framework="onnx")
-```
-
 ## RPi オーディオデバイス
 
-- スピーカー: `plughw:2,0` (card 2)
-- マイク: `plughw:3,0` (card 3)
+USB 機器のカード番号・名前は認識順で変わるため、`host/majel-audio.conf` で名前を固定している。
+
+- スピーカー: `Device`（app の `asound.conf` の `softvol` が出力先にしている）
+- マイク: `Mic`（`ALSA_CAPTURE_DEVICE`、デフォルト `plughw:CARD=Mic,DEV=0`）
 
 `hw:` ではなく `plughw:` を使うこと（フォーマット変換を自動で行う）。
-環境変数 `ALSA_CAPTURE_DEVICE` で変更可能。
+
+## ウェイクワードの環境変数
+
+| 変数 | デフォルト | |
+|---|---|---|
+| `WAKEWORD_THRESHOLD` | `0.5` | 検出しきい値 |
+| `WAKEWORD_FOLLOWUP_TURNS` | `1` | 返答後、ウェイクワードなしで続けて聞ける回数（音量だけで判定するので TV の声でも始まる） |
+| `ALSA_CAPTURE_DEVICE` / `ALSA_PLAYBACK_DEVICE` | `plughw:CARD=Mic,DEV=0` / `softvol` | |

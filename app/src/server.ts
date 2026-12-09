@@ -9,7 +9,7 @@ import { SPRITES_DIR } from "./services/sprites.ts";
 import {
   hostOriginGuard,
   parseAllowedHosts,
-  requireJsonBody,
+  requirePreflightedBody,
 } from "./security.ts";
 export const app = new Hono();
 
@@ -21,7 +21,7 @@ export const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({
 // ミドルウェア
 app.use("*", logger());
 app.use("*", hostOriginGuard(parseAllowedHosts(config.allowedHosts)));
-app.use("/api/*", requireJsonBody);
+app.use("/api/*", requirePreflightedBody);
 
 // API ルート
 app.route("/api", apiRoutes);

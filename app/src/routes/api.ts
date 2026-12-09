@@ -1,15 +1,16 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory } from "../services/llm.ts";
 import { transcribe } from "../services/stt.ts";
 import { synthesize } from "../services/tts.ts";
-import { record } from "../services/audio.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { getBrightness, setBrightness, setPower } from "../services/display.ts";
 import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import { removeKanji } from "../services/kana.ts";
 import { listSprites } from "../services/sprites.ts";
+import { isWav } from "../services/wav.ts";
 import { broadcast } from "./ws.ts";
 
 export const apiRoutes = new Hono();
@@ -58,65 +59,71 @@ apiRoutes.get("/sensors", (c) => {
   return c.json(getSensorData());
 });
 
+/** 音声リクエストの上限（16 kHz mono 16-bit で約 30 秒） */
+const MAX_VOICE_BYTES = 1_000_000;
+
 /** 音声で質問 → 音声応答の完全パイプライン
- *  - wakeword listener からの呼び出し: { wav_path: "/tmp/majel/wakeword_input.wav" }
- *  - ブラウザ / 手動: 従来どおり PowerShell 録音 */
-apiRoutes.post("/voice", async (c) => {
-  const pipelineStart = performance.now();
-  try {
-    const body = await c.req.json().catch(() => ({}));
-    const externalWav = body.wav_path as string | undefined;
-
-    let wavPath: string;
-    if (externalWav) {
-      wavPath = externalWav;
-    } else {
-      broadcast("status", { phase: "listening" });
-      wavPath = await record({ duration: 5, output: "/tmp/majel_input.wav" });
+ *  wakeword listener が録音した WAV を本文（Content-Type: audio/wav）で受け取る */
+apiRoutes.post(
+  "/voice",
+  bodyLimit({
+    maxSize: MAX_VOICE_BYTES,
+    onError: (c) => c.json({ error: "audio too large" }, 413),
+  }),
+  async (c) => {
+    if (!c.req.header("content-type")?.startsWith("audio/wav")) {
+      return c.json({ error: "Content-Type must be audio/wav" }, 415);
+    }
+    const wav = new Uint8Array(await c.req.arrayBuffer());
+    if (!isWav(wav)) {
+      return c.json({ error: "body is not a WAV file" }, 400);
     }
 
-    // 2. 文字起こし → 漢字除去
-    broadcast("status", { phase: "transcribing" });
-    let t0 = performance.now();
-    let text = await transcribe(wavPath);
-    if (!text) {
-      return c.json({ error: "No speech detected", transcription: "" }, 400);
+    const pipelineStart = performance.now();
+    try {
+      // 1. 文字起こし → 漢字除去
+      broadcast("status", { phase: "transcribing" });
+      let t0 = performance.now();
+      let text = await transcribe(wav);
+      if (!text) {
+        return c.json({ error: "No speech detected", transcription: "" }, 400);
+      }
+      text = removeKanji(text);
+      const transcribeMs = Math.round(performance.now() - t0);
+
+      // 2. LLM 応答
+      broadcast("status", { phase: "thinking", transcription: text });
+      t0 = performance.now();
+      const response = await chat(text);
+      const chatMs = Math.round(performance.now() - t0);
+
+      // 3. 音声合成
+      broadcast("status", { phase: "speaking", response });
+      t0 = performance.now();
+      const audioBytes = await synthesize(response);
+      const synthesizeMs = Math.round(performance.now() - t0);
+
+      const totalMs = Math.round(performance.now() - pipelineStart);
+      console.log(
+        `[voice] transcribe: ${transcribeMs}ms, chat: ${chatMs}ms, synthesize: ${synthesizeMs}ms, total: ${totalMs}ms`,
+      );
+
+      const audioBase64 = Buffer.from(audioBytes).toString("base64");
+      const skipFollowup = audioPlayer.getPlaybackState() === "playing";
+      return c.json({
+        transcription: text,
+        response,
+        audio: audioBase64,
+        skipFollowup,
+      });
+    } catch (e) {
+      console.error("voice error:", e);
+      return c.json({ error: "すみません、接続に問題があるようです。" }, 500);
+    } finally {
+      broadcast("status", { phase: "done" });
     }
-    text = removeKanji(text);
-    const transcribeMs = Math.round(performance.now() - t0);
-
-    // 3. LLM 応答
-    broadcast("status", { phase: "thinking", transcription: text });
-    t0 = performance.now();
-    const response = await chat(text);
-    const chatMs = Math.round(performance.now() - t0);
-
-    // 4. 音声合成 → 再生
-    broadcast("status", { phase: "speaking", response });
-    t0 = performance.now();
-    const audioBytes = await synthesize(response);
-    const synthesizeMs = Math.round(performance.now() - t0);
-
-    const totalMs = Math.round(performance.now() - pipelineStart);
-    console.log(
-      `[voice] transcribe: ${transcribeMs}ms, chat: ${chatMs}ms, synthesize: ${synthesizeMs}ms, total: ${totalMs}ms`,
-    );
-
-    const audioBase64 = Buffer.from(audioBytes).toString("base64");
-    const skipFollowup = audioPlayer.getPlaybackState() === "playing";
-    return c.json({
-      transcription: text,
-      response,
-      audio: audioBase64,
-      skipFollowup,
-    });
-  } catch (e) {
-    console.error("voice error:", e);
-    return c.json({ error: "すみません、接続に問題があるようです。" }, 500);
-  } finally {
-    broadcast("status", { phase: "done" });
-  }
-});
+  },
+);
 
 /** ディスプレイ明るさ設定 */
 apiRoutes.post("/display/brightness", async (c) => {

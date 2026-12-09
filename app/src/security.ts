@@ -67,11 +67,15 @@ export function hostOriginGuard(allowed: Set<string>): MiddlewareHandler {
   };
 }
 
+/** ボディとして受け付ける Content-Type。どれもブラウザがプリフライトなしでは送れない形式 */
+const BODY_TYPES = new Set(["application/json", "audio/wav"]);
+
 /**
- * ボディ付きの状態変更リクエストに Content-Type: application/json を要求する。
+ * ボディ付きの状態変更リクエストに BODY_TYPES の Content-Type を要求する。
  * フォームや text/plain による CSRF（プリフライトなしで送れる形式）を防ぐ。
+ * audio/wav は wakeword listener が /api/voice に録音を送るため。
  */
-export const requireJsonBody: MiddlewareHandler = async (c, next) => {
+export const requirePreflightedBody: MiddlewareHandler = async (c, next) => {
   if (!SAFE_METHODS.has(c.req.method)) {
     const hasBody =
       c.req.raw.body !== null && c.req.header("Content-Length") !== "0";
@@ -80,7 +84,7 @@ export const requireJsonBody: MiddlewareHandler = async (c, next) => {
         .split(";")[0]
         .trim()
         .toLowerCase();
-      if (type !== "application/json") {
+      if (!BODY_TYPES.has(type)) {
         return c.text("Unsupported Media Type: use application/json", 415);
       }
     }

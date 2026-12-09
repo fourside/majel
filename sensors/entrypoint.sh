@@ -1,8 +1,7 @@
 #!/bin/bash
 set -e
 
-# Wakeword listener (voice recognition) is off by default; its dependencies are
-# not installed in the image (see pyproject.toml). WAKEWORD_ENABLED=true to run it.
+# Wake-word listener ("Hey Majel" voice requests) runs only with WAKEWORD_ENABLED=true.
 if [ "${WAKEWORD_ENABLED:-false}" = "false" ]; then
   echo "Wakeword listener disabled (WAKEWORD_ENABLED=false); starting sensor reader only"
   exec python main.py

@@ -6,7 +6,7 @@ import {
   hostOriginGuard,
   isAllowedOrigin,
   parseAllowedHosts,
-  requireJsonBody,
+  requirePreflightedBody,
 } from "./security.ts";
 
 const ALLOWED = parseAllowedHosts("192.168.10.131, Majel ,");
@@ -14,7 +14,7 @@ const ALLOWED = parseAllowedHosts("192.168.10.131, Majel ,");
 function buildApp(): Hono {
   const app = new Hono();
   app.use("*", hostOriginGuard(ALLOWED));
-  app.use("/api/*", requireJsonBody);
+  app.use("/api/*", requirePreflightedBody);
   app.get("/api/read", (c) => c.json({ ok: true }));
   app.post("/api/write", (c) => c.json({ ok: true }));
   app.get("/ws", (c) => c.text("upgrade"));
@@ -182,9 +182,9 @@ test("hostOriginGuard > allows non-browser POST without Origin", async () => {
   assert.deepStrictEqual(res.status, 200);
 });
 
-// ── requireJsonBody ──
+// ── requirePreflightedBody ──
 
-test("requireJsonBody > rejects text/plain body (simple-request CSRF)", async () => {
+test("requirePreflightedBody > rejects text/plain body (simple-request CSRF)", async () => {
   const app = buildApp();
   const res = await app.request(
     req("/api/write", {
@@ -196,7 +196,7 @@ test("requireJsonBody > rejects text/plain body (simple-request CSRF)", async ()
   assert.deepStrictEqual(res.status, 415);
 });
 
-test("requireJsonBody > rejects form body", async () => {
+test("requirePreflightedBody > rejects form body", async () => {
   const app = buildApp();
   const res = await app.request(
     req("/api/write", {
@@ -208,7 +208,31 @@ test("requireJsonBody > rejects form body", async () => {
   assert.deepStrictEqual(res.status, 415);
 });
 
-test("requireJsonBody > accepts json with charset", async () => {
+test("requirePreflightedBody > rejects multipart body (simple-request CSRF)", async () => {
+  const app = buildApp();
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { "Content-Type": "multipart/form-data; boundary=x" },
+      body: "--x--",
+    }),
+  );
+  assert.deepStrictEqual(res.status, 415);
+});
+
+test("requirePreflightedBody > accepts audio/wav (wakeword listener)", async () => {
+  const app = buildApp();
+  const res = await app.request(
+    req("/api/write", {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: new Uint8Array(44),
+    }),
+  );
+  assert.deepStrictEqual(res.status, 200);
+});
+
+test("requirePreflightedBody > accepts json with charset", async () => {
   const app = buildApp();
   const res = await app.request(
     req("/api/write", {
@@ -220,7 +244,7 @@ test("requireJsonBody > accepts json with charset", async () => {
   assert.deepStrictEqual(res.status, 200);
 });
 
-test("requireJsonBody > allows POST without body", async () => {
+test("requirePreflightedBody > allows POST without body", async () => {
   const app = buildApp();
   const res = await app.request(req("/api/write", { method: "POST" }));
   assert.deepStrictEqual(res.status, 200);

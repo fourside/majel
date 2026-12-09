@@ -1,260 +1,227 @@
-"""MAJEL wakeword listener — detects wakeword and triggers voice pipeline."""
+"""MAJEL wake-word listener.
+
+"Hey Majel" -> record the request -> app /api/voice -> play the reply.
+"""
 
 from __future__ import annotations
 
 import base64
+import io
+import json
 import os
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 import wave
+from collections import deque
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-import httpx
 import numpy as np
-from openwakeword.model import Model
 
-if TYPE_CHECKING:
-    import alsaaudio
+from wake import CHUNK, Detector
 
 # ── Settings ──
-WAKEWORD_MODEL = "hey_jarvis_v0.1"
-THRESHOLD = 0.5
-SAMPLE_RATE = 16000
-FRAME_SIZE = 1280  # 80ms at 16kHz
-RECORD_SILENCE_TIMEOUT = 2.0  # seconds of silence to stop recording
-RECORD_MAX_DURATION = 10.0  # max recording duration in seconds
-VAD_ENERGY_THRESHOLD = 500  # RMS threshold for voice activity
-PLAYBACK_COOLDOWN = 1.0  # seconds to discard mic input after TTS playback
-FOLLOWUP_TIMEOUT = 5.0  # seconds to wait for follow-up speech after response
-FOLLOWUP_MAX_TURNS = 5  # max follow-up turns before requiring wakeword again
-APP_URL = os.environ.get("APP_URL", "http://localhost:3000")
-WAV_OUTPUT = Path("/tmp/majel/wakeword_input.wav")
-AUDIO_DEVICE = os.environ.get("ALSA_CAPTURE_DEVICE", "plughw:Device_1,0")
-
-
-def open_mic_stream() -> alsaaudio.PCM:
-    """Open ALSA mic stream for continuous monitoring."""
-    import alsaaudio
-
-    inp = alsaaudio.PCM(
-        alsaaudio.PCM_CAPTURE,
-        alsaaudio.PCM_NORMAL,
-        device=AUDIO_DEVICE,
-        channels=1,
-        rate=SAMPLE_RATE,
-        format=alsaaudio.PCM_FORMAT_S16_LE,
-        periodsize=FRAME_SIZE,
-    )
-    return inp
-
-
-def rms(data: bytes) -> float:
-    """Calculate RMS energy of audio frame."""
-    if len(data) < 2:
-        return 0.0
-    samples = np.frombuffer(data, dtype=np.int16)
-    return float(np.sqrt(np.mean(samples.astype(np.float64) ** 2)))
-
-
-def record_utterance(mic: alsaaudio.PCM, initial_frame: bytes | None = None) -> Path:
-    """Record audio until silence is detected (VAD-based endpoint).
-
-    If initial_frame is provided, it is prepended to the recording so that
-    the first voiced frame (detected by the caller) is not lost.
-    """
-    print("[wakeword] Recording utterance...")
-    frames: list[bytes] = []
-    if initial_frame is not None:
-        frames.append(initial_frame)
-    silence_start = None
-    start_time = time.monotonic()
-
-    while True:
-        elapsed = time.monotonic() - start_time
-        if elapsed > RECORD_MAX_DURATION:
-            print(f"[wakeword] Max duration reached ({RECORD_MAX_DURATION}s)")
-            break
-
-        length, data = mic.read()
-        if length <= 0:
-            continue
-
-        frames.append(data)
-        energy = rms(data)
-
-        if energy < VAD_ENERGY_THRESHOLD:
-            if silence_start is None:
-                silence_start = time.monotonic()
-            elif time.monotonic() - silence_start > RECORD_SILENCE_TIMEOUT:
-                print(f"[wakeword] Silence detected, stopping ({elapsed:.1f}s)")
-                break
-        else:
-            silence_start = None
-
-    # Write WAV
-    WAV_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    with wave.open(str(WAV_OUTPUT), "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)  # 16-bit
-        wf.setframerate(SAMPLE_RATE)
-        wf.writeframes(b"".join(frames))
-
-    print(f"[wakeword] Saved {WAV_OUTPUT} ({len(frames)} frames)")
-    return WAV_OUTPUT
-
-
+MODEL_DIR = Path(os.environ.get("WAKEWORD_MODEL_DIR", "/app/models"))
+WAKEWORD_MODEL = MODEL_DIR / os.environ.get("WAKEWORD_MODEL", "hey_majel_v4.onnx")
+THRESHOLD = float(os.environ.get("WAKEWORD_THRESHOLD", "0.5"))
+CAPTURE_DEVICE = os.environ.get("ALSA_CAPTURE_DEVICE", "plughw:CARD=Mic,DEV=0")
 PLAYBACK_DEVICE = os.environ.get("ALSA_PLAYBACK_DEVICE", "softvol")
+APP_URL = os.environ.get("APP_URL", "http://localhost:3000")
+SAMPLE_RATE = 16000
+CHUNK_SEC = CHUNK / SAMPLE_RATE
+
+SPEECH_ONSET_TIMEOUT = (
+    5.0  # seconds to wait for the request to start after the wake word / a reply
+)
+END_SILENCE = 1.2  # seconds of silence that end the request
+MAX_UTTERANCE = 10.0  # seconds
+MIN_SPEECH_RMS = (
+    400.0  # floor for the speech threshold (mic noise floor is ~200-330 RMS)
+)
+PLAYBACK_COOLDOWN = 0.3  # seconds of mic input discarded after a reply (room echo)
+# Follow-ups are detected by loudness only, so TV speech can start one; keep it to 1
+FOLLOWUP_MAX_TURNS = int(os.environ.get("WAKEWORD_FOLLOWUP_TURNS", "1"))
 RESPONSE_WAV = Path("/tmp/majel/response.wav")
+BEEP_WAV = Path("/tmp/majel/beep.wav")
 
 
-def play_wav(wav_path: Path) -> None:
-    """Play WAV file through ALSA speaker."""
-    try:
-        subprocess.run(
-            ["aplay", "-D", PLAYBACK_DEVICE, str(wav_path)],
-            check=True,
-            capture_output=True,
-        )
-        print("[wakeword] Played response audio")
-    except subprocess.CalledProcessError as e:
-        print(f"[wakeword] aplay error: {e.stderr.decode()}", file=sys.stderr)
-    except FileNotFoundError:
-        print("[wakeword] aplay not found, skipping playback", file=sys.stderr)
+def log(msg: str) -> None:
+    print(f"[wakeword] {msg}", flush=True)
 
 
-def drain_mic_buffer(mic: alsaaudio.PCM, model: Model, duration: float = 0) -> None:
-    """Discard buffered audio and reset wakeword model.
+def rms(x: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) if len(x) else 0.0
 
-    If duration > 0, keep draining for that many seconds to let speaker
-    echo / reverb die out before resuming detection.
-    """
-    model.reset()
-    deadline = time.monotonic() + duration
+
+def wav_bytes(audio: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(audio.astype(np.int16).tobytes())
+    return buf.getvalue()
+
+
+class Mic:
+    """16 kHz mono int16 stream from `arecord`, restarted if it dies."""
+
+    def __init__(self, device: str) -> None:
+        self.device = device
+        self.proc: subprocess.Popen[bytes] | None = None
+
+    def _start(self) -> None:
+        cmd = [
+            "arecord",
+            "-q",
+            "-D",
+            self.device,
+            "-f",
+            "S16_LE",
+            "-r",
+            str(SAMPLE_RATE),
+            "-c",
+            "1",
+            "-t",
+            "raw",
+        ]
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+
+    def read(self) -> np.ndarray:
+        while True:
+            if self.proc is None or self.proc.poll() is not None:
+                if self.proc is not None:
+                    log(f"arecord exited ({self.proc.returncode}); retrying in 2s")
+                    time.sleep(2)
+                self._start()
+            assert self.proc is not None and self.proc.stdout is not None
+            buf = self.proc.stdout.read(CHUNK * 2)
+            if len(buf) == CHUNK * 2:
+                return np.frombuffer(buf, np.int16)
+            self.proc.kill()
+            self.proc.wait()
+
+    def restart(self) -> None:
+        """Drop audio buffered in the pipe (e.g. our own reply while busy)."""
+        if self.proc is not None:
+            self.proc.kill()
+            self.proc.wait()
+            self.proc = None
+
+    def discard(self, seconds: float) -> None:
+        for _ in range(int(seconds / CHUNK_SEC)):
+            self.read()
+
+
+def play(path: Path) -> None:
+    r = subprocess.run(
+        ["aplay", "-q", "-D", PLAYBACK_DEVICE, str(path)], capture_output=True
+    )
+    if r.returncode != 0:
+        log(f"aplay error: {r.stderr.decode().strip()}")
+
+
+def write_beep(path: Path) -> None:
+    t = np.arange(int(SAMPLE_RATE * 0.15)) / SAMPLE_RATE
+    env = np.minimum(1.0, np.minimum(t, 0.15 - t) / 0.01)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(wav_bytes(0.3 * np.sin(2 * np.pi * 1320 * t) * env * 32767))
+
+
+def record_request(mic: Mic, speech_rms: float) -> np.ndarray | None:
+    """Wait for speech, record until END_SILENCE of quiet. None if nobody spoke."""
+    pre: deque[np.ndarray] = deque(
+        maxlen=4
+    )  # keep ~0.3 s before onset so the first syllable isn't clipped
+    deadline = time.monotonic() + SPEECH_ONSET_TIMEOUT
     while True:
-        mic.read()
-        if time.monotonic() >= deadline:
+        chunk = mic.read()
+        if rms(chunk) >= speech_rms:
             break
+        pre.append(chunk)
+        if time.monotonic() > deadline:
+            return None
+    frames = [*pre, chunk]
+    quiet = 0.0
+    while len(frames) * CHUNK_SEC < MAX_UTTERANCE and quiet < END_SILENCE:
+        chunk = mic.read()
+        frames.append(chunk)
+        quiet = quiet + CHUNK_SEC if rms(chunk) < speech_rms else 0.0
+    return np.concatenate(frames)
 
 
-def wait_for_followup(mic: alsaaudio.PCM) -> bytes | None:
-    """Wait up to FOLLOWUP_TIMEOUT seconds for follow-up speech.
-
-    Returns the first voiced audio frame if speech is detected within the
-    timeout window, or None if no speech is detected.  The caller should
-    pass the returned frame to record_utterance() so that the beginning of
-    the utterance is not lost.
-    """
-    print(f"[wakeword] Waiting {FOLLOWUP_TIMEOUT}s for follow-up...")
-    deadline = time.monotonic() + FOLLOWUP_TIMEOUT
-
-    while time.monotonic() < deadline:
-        length, data = mic.read()
-        if length <= 0:
-            continue
-        if rms(data) >= VAD_ENERGY_THRESHOLD:
-            print("[wakeword] Follow-up speech detected!")
-            return data
-
-    print("[wakeword] No follow-up detected")
-    return None
-
-
-def trigger_voice_pipeline(wav_path: Path) -> bool:
-    """Send recorded WAV to app's voice endpoint and play response.
-
-    Returns True if follow-up should be skipped (e.g. news playback started).
-    """
+def ask_app(audio: np.ndarray) -> bool:
+    """POST the request to /api/voice and play the reply. True = skip follow-ups."""
+    req = urllib.request.Request(
+        f"{APP_URL}/api/voice",
+        data=wav_bytes(audio),
+        headers={"Content-Type": "audio/wav"},
+        method="POST",
+    )
     try:
-        print(f"[wakeword] Triggering voice pipeline: {wav_path}")
-        resp = httpx.post(
-            f"{APP_URL}/api/voice",
-            json={"wav_path": str(wav_path)},
-            timeout=30,
-        )
-        if resp.is_success:
-            data = resp.json()
-            print(f"[wakeword] Response: {data.get('response', '')[:80]}")
+        with urllib.request.urlopen(req, timeout=60) as res:
+            data = json.load(res)
+    except urllib.error.HTTPError as e:
+        log(f"voice API {e.code}: {e.read()[:200]!r}")
+        return True
+    except (urllib.error.URLError, TimeoutError) as e:
+        log(f"voice API unreachable: {e}")
+        return True
+    log(
+        f"heard: {data.get('transcription', '')!r} -> {data.get('response', '')[:80]!r}"
+    )
+    if data.get("audio"):
+        RESPONSE_WAV.write_bytes(base64.b64decode(data["audio"]))
+        play(RESPONSE_WAV)
+    return bool(data.get("skipFollowup", False))
 
-            # Play TTS audio response
-            audio_b64 = data.get("audio")
-            if audio_b64:
-                RESPONSE_WAV.parent.mkdir(parents=True, exist_ok=True)
-                RESPONSE_WAV.write_bytes(base64.b64decode(audio_b64))
-                play_wav(RESPONSE_WAV)
 
-            return bool(data.get("skipFollowup", False))
-        else:
-            print(f"[wakeword] Voice API error: {resp.status_code}", file=sys.stderr)
-    except httpx.HTTPError as e:
-        print(f"[wakeword] Connection error: {e}", file=sys.stderr)
-    return False
+def conversation(mic: Mic, speech_rms: float) -> None:
+    play(BEEP_WAV)
+    mic.discard(0.2)  # the beep's echo
+    for turn in range(1 + FOLLOWUP_MAX_TURNS):
+        audio = record_request(mic, speech_rms)
+        if audio is None:
+            log("no request" if turn == 0 else "no follow-up")
+            return
+        log(f"request {len(audio) / SAMPLE_RATE:.1f}s (turn {turn + 1})")
+        skip = ask_app(audio)
+        mic.restart()  # audio buffered while waiting/playing includes our own reply
+        mic.discard(PLAYBACK_COOLDOWN)
+        if skip:
+            return
 
 
 def main() -> None:
-    print(f"[wakeword] Loading model: {WAKEWORD_MODEL}")
-    model = Model(wakeword_models=[WAKEWORD_MODEL], inference_framework="onnx")
-    model_name = list(model.models.keys())[0]
-    print(f"[wakeword] Model loaded: {model_name}")
-
-    mic = None
-    for attempt in range(30):
-        try:
-            mic = open_mic_stream()
-            break
-        except Exception as e:
-            print(
-                f"[wakeword] Mic not available (attempt {attempt + 1}/30): {e}",
-                file=sys.stderr,
-            )
-            time.sleep(2)
-    if mic is None:
-        print("[wakeword] Mic unavailable after retries, exiting", file=sys.stderr)
-        sys.exit(1)
-
-    print(f"[wakeword] Listening on {AUDIO_DEVICE} (threshold={THRESHOLD})...")
-
+    detector = Detector(MODEL_DIR, WAKEWORD_MODEL)
+    write_beep(BEEP_WAV)
+    RESPONSE_WAV.parent.mkdir(parents=True, exist_ok=True)
+    mic = Mic(CAPTURE_DEVICE)
+    recent_rms: deque[float] = deque(
+        maxlen=int(10 / CHUNK_SEC)
+    )  # ~10 s for the noise floor
+    log(f"listening on {CAPTURE_DEVICE}: {WAKEWORD_MODEL.name} threshold={THRESHOLD}")
     while True:
+        chunk = mic.read()
+        recent_rms.append(rms(chunk))
+        score = detector.process(chunk)
+        if score < THRESHOLD:
+            continue
+        floor = float(np.percentile(recent_rms, 20))
+        speech_rms = max(MIN_SPEECH_RMS, 2.0 * floor)
+        log(f"detected score={score:.3f} floor={floor:.0f} speech_rms={speech_rms:.0f}")
         try:
-            length, data = mic.read()
-            if length <= 0:
-                continue
-
-            audio_array = np.frombuffer(data, dtype=np.int16)
-            prediction = model.predict(audio_array)
-
-            score = prediction[model_name]
-            if score > THRESHOLD:
-                print(f"[wakeword] Detected! (score={score:.3f})")
-
-                # Conversation loop: process initial utterance, then
-                # allow follow-up turns without requiring wakeword
-                first_frame: bytes | None = None
-                for turn in range(1 + FOLLOWUP_MAX_TURNS):
-                    wav_path = record_utterance(mic, initial_frame=first_frame)
-                    skip = trigger_voice_pipeline(wav_path)
-                    drain_mic_buffer(mic, model, duration=PLAYBACK_COOLDOWN)
-
-                    if skip:
-                        print("[wakeword] Skipping follow-up (audio playback active)")
-                        break
-                    if turn >= FOLLOWUP_MAX_TURNS:
-                        print("[wakeword] Max follow-up turns reached")
-                        break
-                    first_frame = wait_for_followup(mic)
-                    if first_frame is None:
-                        break
-
-                print("[wakeword] Resuming listening...")
-
-        except KeyboardInterrupt:
-            print("[wakeword] Shutting down")
-            break
-        except Exception as e:
-            print(f"[wakeword] Error: {e}", file=sys.stderr)
-            time.sleep(1)
+            conversation(mic, speech_rms)
+        except Exception as e:  # keep listening whatever happens downstream
+            log(f"conversation error: {e!r}")
+        detector.reset()
+        log("listening")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(0)
