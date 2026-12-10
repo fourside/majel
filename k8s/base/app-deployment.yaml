@@ -27,6 +27,11 @@ spec:
                 secretKeyRef:
                   name: majel-secrets
                   key: openai-api-key
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: majel-secrets
+                  key: gemini-api-key
           envFrom:
             - configMapRef:
                 name: majel-config

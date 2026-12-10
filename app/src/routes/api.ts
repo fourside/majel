@@ -2,14 +2,11 @@ import { Hono } from "hono";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory } from "../services/llm.ts";
-import { transcribe } from "../services/stt.ts";
-import { synthesize } from "../services/tts.ts";
-import { record } from "../services/audio.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { getBrightness, setBrightness, setPower } from "../services/display.ts";
 import { suppressAutoBrightness } from "../services/auto-brightness.ts";
-import { removeKanji } from "../services/kana.ts";
 import { listSprites } from "../services/sprites.ts";
+import { config } from "../config.ts";
 import { broadcast } from "./ws.ts";
 
 export const apiRoutes = new Hono();
@@ -58,61 +55,36 @@ apiRoutes.get("/sensors", (c) => {
   return c.json(getSensorData());
 });
 
-/** 音声で質問 → 音声応答の完全パイプライン
- *  - wakeword listener からの呼び出し: { wav_path: "/tmp/majel/wakeword_input.wav" }
- *  - ブラウザ / 手動: 従来どおり PowerShell 録音 */
+/** 音声アシスタントへの依頼文の上限（文字数） */
+const MAX_VOICE_TEXT = 500;
+
+/** 音声アシスタント: voice コンテナが文字起こしした依頼文 → LLM の応答文
+ *  音声の録音・文字起こし・読み上げは voice コンテナ（Pi 上）で行う */
 apiRoutes.post("/voice", async (c) => {
-  const pipelineStart = performance.now();
+  if (!config.geminiApiKey) {
+    return c.json({ error: "GEMINI_API_KEY is not set" }, 503);
+  }
+  const body = await c.req.json().catch(() => null);
+  const text: unknown = body?.text;
+  if (
+    typeof text !== "string" ||
+    !text.trim() ||
+    text.length > MAX_VOICE_TEXT
+  ) {
+    return c.json({ error: `text must be 1-${MAX_VOICE_TEXT} chars` }, 400);
+  }
+
   try {
-    const body = await c.req.json().catch(() => ({}));
-    const externalWav = body.wav_path as string | undefined;
-
-    let wavPath: string;
-    if (externalWav) {
-      wavPath = externalWav;
-    } else {
-      broadcast("status", { phase: "listening" });
-      wavPath = await record({ duration: 5, output: "/tmp/majel_input.wav" });
-    }
-
-    // 2. 文字起こし → 漢字除去
-    broadcast("status", { phase: "transcribing" });
-    let t0 = performance.now();
-    let text = await transcribe(wavPath);
-    if (!text) {
-      return c.json({ error: "No speech detected", transcription: "" }, 400);
-    }
-    text = removeKanji(text);
-    const transcribeMs = Math.round(performance.now() - t0);
-
-    // 3. LLM 応答
     broadcast("status", { phase: "thinking", transcription: text });
-    t0 = performance.now();
+    const t0 = performance.now();
     const response = await chat(text);
-    const chatMs = Math.round(performance.now() - t0);
-
-    // 4. 音声合成 → 再生
+    console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
     broadcast("status", { phase: "speaking", response });
-    t0 = performance.now();
-    const audioBytes = await synthesize(response);
-    const synthesizeMs = Math.round(performance.now() - t0);
-
-    const totalMs = Math.round(performance.now() - pipelineStart);
-    console.log(
-      `[voice] transcribe: ${transcribeMs}ms, chat: ${chatMs}ms, synthesize: ${synthesizeMs}ms, total: ${totalMs}ms`,
-    );
-
-    const audioBase64 = Buffer.from(audioBytes).toString("base64");
     const skipFollowup = audioPlayer.getPlaybackState() === "playing";
-    return c.json({
-      transcription: text,
-      response,
-      audio: audioBase64,
-      skipFollowup,
-    });
+    return c.json({ transcription: text, response, skipFollowup });
   } catch (e) {
     console.error("voice error:", e);
-    return c.json({ error: "すみません、接続に問題があるようです。" }, 500);
+    return c.json({ error: "LLM request failed" }, 502);
   } finally {
     broadcast("status", { phase: "done" });
   }

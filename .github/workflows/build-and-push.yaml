@@ -6,11 +6,13 @@ on:
     paths:
       - "app/**"
       - "sensors/**"
+      - "voice/**"
 
 env:
   REGISTRY: ghcr.io
   APP_IMAGE: ghcr.io/fourside/majel-app
   SENSORS_IMAGE: ghcr.io/fourside/majel-sensors
+  VOICE_IMAGE: ghcr.io/fourside/majel-voice
 
 jobs:
   build:
@@ -56,6 +58,18 @@ jobs:
           tags: |
             ${{ env.SENSORS_IMAGE }}:${{ github.sha }}
             ${{ env.SENSORS_IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push voice
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./voice
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ env.VOICE_IMAGE }}:${{ github.sha }}
+            ${{ env.VOICE_IMAGE }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

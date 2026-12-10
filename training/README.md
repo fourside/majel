@@ -1,7 +1,7 @@
 # hey_majel wake-word training
 
 Trains the "Hey Majel" ([heɪ ˈmeɪdʒɛl]) openWakeWord model on a local NVIDIA GPU (developed on a GTX 1650 4 GB under WSL2).
-The deployed artifact is `wake/hey_majel_v4.onnx`; see `wake/README.md` for running it on the Pi.
+The deployed artifact is `voice/models/hey_majel_v4.onnx` (used by `voice/listener.py`).
 
 ## Results (held-out real takes recorded with the Pi's USB mic, threshold 0.5)
 

@@ -1,9 +1,8 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 
-// 一部サービスがモジュール読み込み時に OpenAI クライアントを生成するため、
-// import 前にダミーのキーを設定する（外部 API は呼ばない）
-process.env.OPENAI_API_KEY ??= "test-key";
+// /api/voice はキーがないと 503 を返すので、import 前にダミーを設定する（外部 API は mock）
+process.env.GEMINI_API_KEY ??= "test-key";
 const { app } = await import("./server.ts");
 
 function req(path: string, init: RequestInit = {}): Request {
@@ -84,3 +83,42 @@ for (const [label, query] of [
     assert.deepStrictEqual(res.status, 400);
   });
 }
+
+// ── /api/voice ──
+
+function postVoice(body: unknown): Request {
+  return req("/api/voice", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+test("voice > rejects a request without text (old wav_path form)", async () => {
+  const res = await app.request(postVoice({ wav_path: "/etc/passwd" }));
+  assert.deepStrictEqual(res.status, 400);
+});
+
+test("voice > rejects empty and overlong text", async () => {
+  for (const text of ["  ", "あ".repeat(501)]) {
+    const res = await app.request(postVoice({ text }));
+    assert.deepStrictEqual(res.status, 400);
+  }
+});
+
+test("voice > returns the LLM reply for the transcript", async () => {
+  const fetchMock = mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      candidates: [
+        { content: { role: "model", parts: [{ text: "はれです" }] } },
+      ],
+    }),
+  );
+  const res = await app.request(postVoice({ text: "きょうのてんきは" }));
+  const body = await res.json();
+  assert.deepStrictEqual(res.status, 200);
+  assert.deepStrictEqual(body.transcription, "きょうのてんきは");
+  assert.deepStrictEqual(body.response, "はれです");
+  assert.deepStrictEqual(fetchMock.mock.callCount(), 1);
+  mock.restoreAll();
+});

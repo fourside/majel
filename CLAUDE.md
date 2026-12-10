@@ -10,4 +10,5 @@
 - App tooling (in `app/`): `npm test` (node:test), `npm run typecheck` (tsc), `npm run lint` (oxlint), `npm run fmt` (oxfmt)
 - Config `as const` makes literal types — service function params need explicit `number`/`string` annotations
 - KSOPS: `kustomize.config.k8s.io/behavior: merge` annotation goes on the Secret resource, not the generator YAML
+- Voice assistant runs in `voice/` (Python): wake word, Kanaria STT, VOICEVOX TTS on the Pi; the app only does the LLM (Gemini) via `/api/voice` `{text}`. Kanaria/VOICEVOX files live on the Pi host (`/opt/majel/voice-models`), not in images (VOICEVOX terms are accepted interactively)
 - esbuild SIGILL on QEMU ARM64: use `--platform=$BUILDPLATFORM` for builder stage in Dockerfile
