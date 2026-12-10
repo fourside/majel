@@ -4,17 +4,17 @@ import { executeTool, toolDefinitions } from "./definitions.ts";
 
 // ── toolDefinitions structure ──
 
-test("toolDefinitions > all tools have type, name, and description", () => {
+test("toolDefinitions > all tools have name, description, and an object schema", () => {
   for (const tool of toolDefinitions) {
-    assert.deepStrictEqual(tool.type, "function");
-    assert.deepStrictEqual(typeof tool.function.name, "string");
-    assert.deepStrictEqual(typeof tool.function.description, "string");
+    assert.deepStrictEqual(typeof tool.name, "string");
+    assert.deepStrictEqual(typeof tool.description, "string");
+    assert.deepStrictEqual(tool.parameters.type, "object");
   }
 });
 
 test("toolDefinitions > contains all expected tool names", () => {
   // Arrange
-  const names = toolDefinitions.map((t) => t.function.name);
+  const names = toolDefinitions.map((t) => t.name);
   const expected = [
     "get_weather",
     "get_current_time",

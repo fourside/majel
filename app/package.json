@@ -16,10 +16,8 @@
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@hono/node-ws": "^1.3.2",
-    "@patdx/kuromoji": "^1.0.4",
     "@preact/signals": "^2.8.2",
     "hono": "^4.13.23",
-    "openai": "^4.104.0",
     "preact": "^10.29.0"
   },
   "devDependencies": {

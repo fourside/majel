@@ -1,4 +1,3 @@
-import type OpenAI from "openai";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { setBrightness, setPower } from "../services/display.ts";
@@ -6,150 +5,129 @@ import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
 
-/** GPT-4o-mini function calling 用ツール定義 */
-export const toolDefinitions: OpenAI.Chat.Completions.ChatCompletionTool[] = [
+/** LLM の function calling 用ツール定義（parameters は JSON Schema） */
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export const toolDefinitions: ToolDefinition[] = [
   {
-    type: "function",
-    function: {
-      name: "get_weather",
-      description:
-        "指定した場所の現在の天気を取得する。場所が指定されない場合はデフォルト（東京）を使用する。",
-      parameters: {
-        type: "object",
-        properties: {
-          latitude: {
-            type: "number",
-            description: "緯度（例: 35.6895）",
-          },
-          longitude: {
-            type: "number",
-            description: "経度（例: 139.6917）",
-          },
-          location_name: {
-            type: "string",
-            description: "場所の名前（例: 東京）",
-          },
+    name: "get_weather",
+    description:
+      "天気を取得する。場所を指定しなければ自宅（川崎）の天気。ユーザーが別の場所を言ったときだけ緯度・経度・場所名を指定する。",
+    parameters: {
+      type: "object",
+      properties: {
+        latitude: {
+          type: "number",
+          description: "緯度（例: 35.6895）",
         },
-        required: [],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "get_current_time",
-      description: "現在の日時を取得する。",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "get_environment",
-      description: "現在の室内環境データ（温度・湿度・気圧・照度）を取得する。",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "set_display_brightness",
-      description:
-        "ディスプレイの明るさを設定する。0〜100のパーセント値で指定する。",
-      parameters: {
-        type: "object",
-        properties: {
-          value: {
-            type: "number",
-            description: "明るさ（0〜100%）",
-          },
+        longitude: {
+          type: "number",
+          description: "経度（例: 139.6917）",
         },
-        required: ["value"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "set_display_power",
-      description: "ディスプレイの電源をオンまたはオフにする。",
-      parameters: {
-        type: "object",
-        properties: {
-          on: {
-            type: "boolean",
-            description: "trueでオン、falseでオフ",
-          },
+        location_name: {
+          type: "string",
+          description: "場所の名前（例: 東京）",
         },
-        required: ["on"],
       },
+      required: [],
     },
   },
   {
-    type: "function",
-    function: {
-      name: "stop_audio",
-      description: "再生中のオーディオを停止する",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      },
+    name: "get_current_time",
+    description: "現在の日時を取得する。",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
     },
   },
   {
-    type: "function",
-    function: {
-      name: "pause_audio",
-      description:
-        "再生中のオーディオを一時停止する。既に一時停止中なら再開する。",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
-      },
+    name: "get_environment",
+    description: "現在の室内環境データ（温度・湿度・気圧・照度）を取得する。",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
     },
   },
   {
-    type: "function",
-    function: {
-      name: "set_timer",
-      description:
-        "指定した秒数のタイマーをセットする。時間が来たらアラーム音を鳴らす。",
-      parameters: {
-        type: "object",
-        properties: {
-          duration_sec: {
-            type: "number",
-            description: "タイマーの秒数",
-          },
-          label: {
-            type: "string",
-            description: "タイマーのラベル（例: パスタ、卵）",
-          },
+    name: "set_display_brightness",
+    description:
+      "ディスプレイの明るさを設定する。0〜100のパーセント値で指定する。",
+    parameters: {
+      type: "object",
+      properties: {
+        value: {
+          type: "number",
+          description: "明るさ（0〜100%）",
         },
-        required: ["duration_sec"],
       },
+      required: ["value"],
     },
   },
   {
-    type: "function",
-    function: {
-      name: "cancel_timer",
-      description: "セット中のタイマーをキャンセルする。",
-      parameters: {
-        type: "object",
-        properties: {},
-        required: [],
+    name: "set_display_power",
+    description: "ディスプレイの電源をオンまたはオフにする。",
+    parameters: {
+      type: "object",
+      properties: {
+        on: {
+          type: "boolean",
+          description: "trueでオン、falseでオフ",
+        },
       },
+      required: ["on"],
+    },
+  },
+  {
+    name: "stop_audio",
+    description: "再生中のオーディオを停止する",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    name: "pause_audio",
+    description:
+      "再生中のオーディオを一時停止する。既に一時停止中なら再開する。",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    name: "set_timer",
+    description:
+      "指定した秒数のタイマーをセットする。時間が来たらアラーム音を鳴らす。",
+    parameters: {
+      type: "object",
+      properties: {
+        duration_sec: {
+          type: "number",
+          description: "タイマーの秒数",
+        },
+        label: {
+          type: "string",
+          description: "タイマーのラベル（例: パスタ、卵）",
+        },
+      },
+      required: ["duration_sec"],
+    },
+  },
+  {
+    name: "cancel_timer",
+    description: "セット中のタイマーをキャンセルする。",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
     },
   },
 ];

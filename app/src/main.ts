@@ -1,13 +1,13 @@
-import { assertApiKey, config } from "./config.ts";
+import { config } from "./config.ts";
 import { serve } from "@hono/node-server";
 import { app, injectWebSocket } from "./server.ts";
-import { initTokenizer } from "./services/kana.ts";
 import { startSensorService } from "./services/sensors.ts";
 import { startScheduler } from "./services/display.ts";
 import { startAutoBrightness } from "./services/auto-brightness.ts";
 
-assertApiKey();
-await initTokenizer();
+if (!config.geminiApiKey) {
+  console.warn("GEMINI_API_KEY is not set: voice requests will return 503");
+}
 startSensorService();
 startScheduler();
 startAutoBrightness();

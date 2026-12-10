@@ -22,11 +22,13 @@ done
 
 has_app=false
 has_sensors=false
+has_voice=false
 
 while IFS= read -r f; do
   case "$f" in
     app/*) has_app=true ;;
     sensors/*) has_sensors=true ;;
+    voice/*) has_voice=true ;;
   esac
 done <<< "$changed_files"
 
@@ -39,7 +41,12 @@ fi
 
 if $has_sensors; then
   echo "▶ Checking sensors..."
-  "$root/scripts/check-sensors.sh" || exit_code=1
+  "$root/scripts/check-python.sh" sensors || exit_code=1
+fi
+
+if $has_voice; then
+  echo "▶ Checking voice..."
+  "$root/scripts/check-python.sh" voice || exit_code=1
 fi
 
 if [ $exit_code -ne 0 ]; then

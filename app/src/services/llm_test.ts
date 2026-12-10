@@ -57,8 +57,8 @@ test("trimHistory > trims to max when just one over", () => {
 
 test("clearHistory > empties conversation history", () => {
   // Arrange
-  _conversationHistory.push({ role: "user", content: "test1" });
-  _conversationHistory.push({ role: "assistant", content: "test2" });
+  _conversationHistory.push({ role: "user", parts: [{ text: "test1" }] });
+  _conversationHistory.push({ role: "model", parts: [{ text: "test2" }] });
 
   // Act
   clearHistory();

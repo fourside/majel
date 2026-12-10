@@ -1,4 +1,4 @@
-name: CI Sensors
+name: CI Python
 
 on:
   pull_request:
@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       sensors: ${{ steps.filter.outputs.sensors }}
+      voice: ${{ steps.filter.outputs.voice }}
     steps:
       - uses: dorny/paths-filter@v4.0.3
         id: filter
@@ -21,25 +22,26 @@ jobs:
           filters: |
             sensors:
               - 'sensors/**'
+            voice:
+              - 'voice/**'
 
+  # Job names are required status checks in the branch ruleset: keep them stable.
   sensors:
     name: Sensors (Python)
     needs: changes
     if: needs.changes.outputs.sensors == 'true'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: sensors
     steps:
       - uses: actions/checkout@v7.0.1
-
       - uses: astral-sh/setup-uv@v10.4.2
+      - run: scripts/check-python.sh sensors
 
-      - name: Ruff format check
-        run: uvx ruff format --check .
-
-      - name: Ruff lint
-        run: uvx ruff check --output-format github .
-
-      - name: Type check
-        run: uvx ty check --python-version 3.14 --output-format github .
+  voice:
+    name: Voice (Python)
+    needs: changes
+    if: needs.changes.outputs.voice == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: scripts/check-python.sh voice

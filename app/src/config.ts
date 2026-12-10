@@ -1,31 +1,16 @@
-export type TtsEngine = "voicevox" | "openai";
-
 export const config = {
-  /** OpenAI API キー */
-  openaiApiKey: process.env.OPENAI_API_KEY ?? "",
+  /** Gemini API キー（音声アシスタントの応答）。未設定なら /api/voice は 503 */
+  geminiApiKey: process.env.GEMINI_API_KEY ?? "",
 
   /** サーバーポート */
   port: parseInt(process.env.PORT ?? "3000"),
 
-  /** LLM モデル */
-  llmModel: "gpt-5.4-nano",
-
-  /** TTS エンジン */
-  ttsEngine: (process.env.TTS_ENGINE ?? "voicevox") as TtsEngine,
-
-  /** OpenAI TTS モデル・ボイス */
-  ttsModel: "tts-1",
-  ttsVoice: "nova",
-
-  /** VOICEVOX 設定 */
-  voicevoxUrl: process.env.VOICEVOX_URL ?? "http://voicevox:50021",
-  voicevoxSpeaker: parseInt(process.env.VOICEVOX_SPEAKER ?? "1"),
+  /** LLM モデル。先頭が混雑（503/429）していたら次を使う */
+  llmModels: ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+  llmGenerationConfig: { thinkingConfig: { thinkingLevel: "low" } },
 
   /** 追加で許可するホスト名（カンマ区切り。localhost は常に許可） */
   allowedHosts: process.env.ALLOWED_HOSTS ?? "",
-
-  /** STT 言語 */
-  sttLanguage: "ja",
 
   /** 天気 API デフォルト位置（川崎） */
   weatherLat: 35.5308,
@@ -38,9 +23,3 @@ export const config = {
     onTime: "06:00",
   },
 } as const;
-
-export function assertApiKey(): void {
-  if (!config.openaiApiKey) {
-    throw new Error("OPENAI_API_KEY is not set");
-  }
-}
