@@ -4,7 +4,7 @@ The files come from VOICEVOX's downloader (it asks to accept the VOICEVOX model 
 ONNX Runtime terms) and live on the Pi host, not in the image:
   <dir>/onnxruntime/lib/libvoicevox_onnxruntime.so.*  <dir>/dict/open_jtalk_dic_utf_8-*
   <dir>/models/vvms/*.vvm
-Using a voice requires crediting it, e.g. "VOICEVOX:ずんだもん".
+Using a voice requires crediting it, e.g. "VOICEVOX:四国めたん".
 
 On a Pi 5 (4 threads) synthesis runs at RTF ~0.9, so replies are synthesized one
 sentence at a time and each sentence plays while the next one is synthesized.

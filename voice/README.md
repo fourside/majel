@@ -27,13 +27,13 @@ Mounted read-only at `/models` (`VOICE_MODEL_DIR`):
   [voicevox_core releases](https://github.com/VOICEVOX/voicevox_core/releases)
   (`--exclude c-api additional-libraries --models-pattern "0.vvm"`). It asks you to accept the
   VOICEVOX model and ONNX Runtime terms, which is why these files stay on the host.
-  Each voice must be credited (e.g. "VOICEVOX:ずんだもん").
+  Each voice must be credited (e.g. "VOICEVOX:四国めたん").
 
 ## Environment
 
 | Variable | Default | |
 |---|---|---|
-| `VOICEVOX_STYLE` | `3` | Voice style id (3 = ずんだもん ノーマル; see the VVM list in voicevox_vvm) |
+| `VOICEVOX_STYLE` | `2` | Voice style id (2 = 四国めたん ノーマル; 0 あまあま, 6 ツンツン, 4 セクシー; see the VVM list in voicevox_vvm) |
 | `WAKEWORD_THRESHOLD` | `0.5` | |
 | `WAKEWORD_FOLLOWUP_TURNS` | `1` | Turns without the wake word after a reply (loudness-triggered, so TV speech can start one) |
 | `ALSA_CAPTURE_DEVICE` / `ALSA_PLAYBACK_DEVICE` | `plughw:CARD=Mic,DEV=0` / `softvol` | |

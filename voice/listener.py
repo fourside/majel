@@ -32,7 +32,7 @@ THRESHOLD = float(os.environ.get("WAKEWORD_THRESHOLD", "0.5"))
 VOICE_MODEL_DIR = Path(os.environ.get("VOICE_MODEL_DIR", "/models"))
 KANARIA_DIR = VOICE_MODEL_DIR / "kanaria" / "onnx" / "v1_0"
 VOICEVOX_DIR = VOICE_MODEL_DIR / "voicevox"
-VOICEVOX_STYLE = int(os.environ.get("VOICEVOX_STYLE", "3"))  # ずんだもん ノーマル
+VOICEVOX_STYLE = int(os.environ.get("VOICEVOX_STYLE", "2"))  # 四国めたん ノーマル
 CAPTURE_DEVICE = os.environ.get("ALSA_CAPTURE_DEVICE", "plughw:CARD=Mic,DEV=0")
 PLAYBACK_DEVICE = os.environ.get("ALSA_PLAYBACK_DEVICE", "softvol")
 APP_URL = os.environ.get("APP_URL", "http://localhost:3000")
@@ -46,7 +46,7 @@ MIN_SPEECH_RMS = 400.0  # speech threshold floor (mic noise floor is ~200-330 RM
 PLAYBACK_COOLDOWN = 0.3  # s of mic input discarded after a reply (room echo)
 # Follow-ups are detected by loudness only, so TV speech can start one; keep it low
 FOLLOWUP_MAX_TURNS = int(os.environ.get("WAKEWORD_FOLLOWUP_TURNS", "1"))
-APP_ERROR_REPLY = "ごめんなさい、いまはこたえられないのだ。"
+APP_ERROR_REPLY = "ごめんなさい、いまはお答えできません。"
 
 
 def log(msg: str) -> None:
