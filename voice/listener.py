@@ -32,7 +32,7 @@ THRESHOLD = float(os.environ.get("WAKEWORD_THRESHOLD", "0.5"))
 VOICE_MODEL_DIR = Path(os.environ.get("VOICE_MODEL_DIR", "/models"))
 KANARIA_DIR = VOICE_MODEL_DIR / "kanaria" / "onnx" / "v1_0"
 VOICEVOX_DIR = VOICE_MODEL_DIR / "voicevox"
-VOICEVOX_STYLE = int(os.environ.get("VOICEVOX_STYLE", "2"))  # 四国めたん ノーマル
+VOICEVOX_STYLE = int(os.environ.get("VOICEVOX_STYLE", "6"))  # 四国めたん ツンツン
 CAPTURE_DEVICE = os.environ.get("ALSA_CAPTURE_DEVICE", "plughw:CARD=Mic,DEV=0")
 PLAYBACK_DEVICE = os.environ.get("ALSA_PLAYBACK_DEVICE", "softvol")
 APP_URL = os.environ.get("APP_URL", "http://localhost:3000")

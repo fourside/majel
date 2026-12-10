@@ -33,7 +33,7 @@ Mounted read-only at `/models` (`VOICE_MODEL_DIR`):
 
 | Variable | Default | |
 |---|---|---|
-| `VOICEVOX_STYLE` | `2` | Voice style id (2 = 四国めたん ノーマル; 0 あまあま, 6 ツンツン, 4 セクシー; see the VVM list in voicevox_vvm) |
+| `VOICEVOX_STYLE` | `6` | Voice style id (6 = 四国めたん ツンツン; 2 ノーマル, 0 あまあま, 4 セクシー; see the VVM list in voicevox_vvm) |
 | `WAKEWORD_THRESHOLD` | `0.5` | |
 | `WAKEWORD_FOLLOWUP_TURNS` | `1` | Turns without the wake word after a reply (loudness-triggered, so TV speech can start one) |
 | `ALSA_CAPTURE_DEVICE` / `ALSA_PLAYBACK_DEVICE` | `plughw:CARD=Mic,DEV=0` / `softvol` | |
