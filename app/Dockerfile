@@ -23,7 +23,6 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY src/ src/
 COPY static/ static/
-COPY scripts/record.ps1 scripts/record.ps1
 COPY --from=builder /app/dist/ dist/
 
 USER node
