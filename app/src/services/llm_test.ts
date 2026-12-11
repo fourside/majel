@@ -464,3 +464,29 @@ test("chat > records how the turn ended: an empty model reply is an error, not a
     [{ type: "outcome", kind: "error" }],
   );
 });
+
+test("chat > the same action proposed twice in one turn runs once", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const runTool = async (name: string) => {
+    ran.push(name);
+    return JSON.stringify({
+      ok: true,
+      brightness: 50,
+      result: "明るさを50%にしました。",
+    });
+  };
+  const call = {
+    id: "a",
+    name: "set_display",
+    args: { brightness_change: "down" },
+  };
+  const { start } = fakeProvider([
+    { text: "", calls: [call, { ...call, id: "b" }] },
+  ]);
+
+  const reply = await chat("暗くして", runTool, start);
+
+  assert.deepEqual(ran, ["set_display"]);
+  assert.equal(reply, "明るさを50%にしました。");
+});

@@ -13,13 +13,21 @@ test("intent > clear requests route to their own tools only", () => {
     "cancel_timer",
     "set_timer",
   ]);
-  assert.deepEqual(allowedOf("音楽止めて"), ["pause_audio", "stop_audio"]);
+  assert.deepEqual(allowedOf("音楽止めて"), [
+    "pause_audio",
+    "resume_audio",
+    "stop_audio",
+  ]);
   assert.deepEqual(allowedOf("部屋の湿度は？"), ["get_environment"]);
   assert.deepEqual(allowedOf("いま何時"), ["get_current_time"]);
 });
 
 test("intent > a bare 'stop' is about audio", () => {
-  assert.deepEqual(allowedOf("止めて"), ["pause_audio", "stop_audio"]);
+  assert.deepEqual(allowedOf("止めて"), [
+    "pause_audio",
+    "resume_audio",
+    "stop_audio",
+  ]);
 });
 
 test("intent > a timer word wins over the weak 'stop'", () => {
@@ -54,6 +62,7 @@ test("intent > negation and hypotheticals allow no action", () => {
 test("intent > 'leave the screen, stop only the sound' is not a negation", () => {
   assert.deepEqual(allowedOf("画面はそのままで音だけ止めて"), [
     "pause_audio",
+    "resume_audio",
     "set_display",
     "stop_audio",
   ]);
@@ -86,6 +95,10 @@ test("intent > two domains in one request are both allowed", () => {
 
 test("intent > ASR-style hiragana still routes", () => {
   assert.deepEqual(allowedOf("がめんけして"), ["set_display"]);
-  assert.deepEqual(allowedOf("おんがく とめて"), ["pause_audio", "stop_audio"]);
+  assert.deepEqual(allowedOf("おんがく とめて"), [
+    "pause_audio",
+    "resume_audio",
+    "stop_audio",
+  ]);
   assert.deepEqual(allowedOf("タイマー 3ぷん"), ["cancel_timer", "set_timer"]);
 });

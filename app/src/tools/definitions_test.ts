@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  steppedBrightness,
   displayMessage,
   executeTool,
   toolDefinitions,
@@ -125,6 +126,7 @@ test("executeTool > every action tool reports a spoken result on success", () =>
   assert.deepStrictEqual(actions.sort(), [
     "cancel_timer",
     "pause_audio",
+    "resume_audio",
     "set_display",
     "set_timer",
     "stop_audio",
@@ -206,4 +208,31 @@ test("displayMessage > reads naturally for every combination", () => {
     "画面をつけて、明るさを80%にしました。",
   );
   assert.equal(displayMessage(false, 80), "画面を消しました。");
+});
+
+test("validateArgs > rejects a value outside the enum, retryable", async () => {
+  const result = await executeTool("set_display", {
+    brightness_change: "brighter",
+  });
+  assert.deepStrictEqual(JSON.parse(result), {
+    error: "brightness_change は up か down で指定してください。",
+    retry: true,
+  });
+});
+
+test("executeTool > set_display refuses an absolute and a relative brightness together", async () => {
+  const result = await executeTool("set_display", {
+    brightness: 50,
+    brightness_change: "down",
+  });
+  assert.equal(JSON.parse(result).retry, true);
+});
+
+test("steppedBrightness > moves one step and stops at the ends", () => {
+  assert.equal(steppedBrightness(70, "down"), 50);
+  assert.equal(steppedBrightness(70, "up"), 90);
+  assert.equal(steppedBrightness(90, "up"), 100);
+  assert.equal(steppedBrightness(100, "up"), 100);
+  assert.equal(steppedBrightness(20, "down"), 10);
+  assert.equal(steppedBrightness(10, "down"), 10);
 });

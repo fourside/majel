@@ -1,6 +1,6 @@
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
-import { setBrightness, setPower } from "../services/display.ts";
+import { getBrightness, setBrightness, setPower } from "../services/display.ts";
 import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
@@ -12,6 +12,7 @@ interface ParamSchema {
   description: string;
   minimum?: number;
   maximum?: number;
+  enum?: string[];
 }
 
 export type Domain =
@@ -93,7 +94,7 @@ export const toolDefinitions: ToolDefinition[] = [
     kind: "action",
     domain: "display",
     description:
-      "画面（ディスプレイ）の電源のオン・オフや明るさを変える。「画面消して」「画面つけて」「明るくして」など。音の再生には関係しない。",
+      "画面（ディスプレイ）の電源のオン・オフや明るさを変える。「画面消して」「画面つけて」「明るくして」「暗くして」など。音の再生には関係しない。",
     parameters: {
       type: "object",
       properties: {
@@ -105,7 +106,13 @@ export const toolDefinitions: ToolDefinition[] = [
           type: "number",
           minimum: 0,
           maximum: 100,
-          description: "明るさ（0〜100%）",
+          description: "明るさ（0〜100%）。ユーザーが数値を言ったときだけ使う",
+        },
+        brightness_change: {
+          type: "string",
+          enum: ["up", "down"],
+          description:
+            "数値を言わずに「明るくして」「もっと明るく」なら up、「暗くして」「少し暗く」なら down",
         },
       },
       required: [],
@@ -128,7 +135,19 @@ export const toolDefinitions: ToolDefinition[] = [
     kind: "action",
     domain: "audio",
     description:
-      "再生中のオーディオを一時停止する。既に一時停止中なら再開する。",
+      "再生中の音を一時停止する（あとで続きから再開できる）。「一時停止」「ちょっと止めて」など。",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    name: "resume_audio",
+    kind: "action",
+    domain: "audio",
+    description:
+      "一時停止した音を続きから再生する。「再開して」「続きを流して」など。",
     parameters: {
       type: "object",
       properties: {},
@@ -139,7 +158,8 @@ export const toolDefinitions: ToolDefinition[] = [
     name: "set_timer",
     kind: "action",
     domain: "timer",
-    description: "タイマーをセットする。時間が来たらアラーム音を鳴らす。",
+    description:
+      "タイマーをセットする。時間が来たらアラーム音を鳴らす。セット中のタイマーがあれば新しい時間に置き換える（「やっぱり10分で」もこれだけを使い、先にキャンセルしない）。",
     parameters: {
       type: "object",
       properties: {
@@ -160,7 +180,8 @@ export const toolDefinitions: ToolDefinition[] = [
     name: "cancel_timer",
     kind: "action",
     domain: "timer",
-    description: "セット中のタイマーをキャンセルする。",
+    description:
+      "セット中のタイマーを取り消す。新しい時間を言わずに「タイマー止めて」「もういらない」と言われたときだけ使う。",
     parameters: {
       type: "object",
       properties: {},
@@ -170,6 +191,27 @@ export const toolDefinitions: ToolDefinition[] = [
 ];
 
 type Args = Record<string, unknown>;
+
+/** 「明るくして」「暗くして」1 回分の変化量と、相対操作で行き着く範囲（%） */
+export const BRIGHTNESS_STEP = 20;
+export const BRIGHTNESS_MIN = 10;
+export const BRIGHTNESS_MAX = 100;
+
+/** 相対的な明るさの変更先。範囲の端にいれば同じ値を返す（呼び出し側で何もしなかったと伝える） */
+export function steppedBrightness(
+  current: number,
+  change: "up" | "down",
+): number {
+  const next = current + (change === "up" ? BRIGHTNESS_STEP : -BRIGHTNESS_STEP);
+  return Math.max(BRIGHTNESS_MIN, Math.min(BRIGHTNESS_MAX, next));
+}
+
+/** 範囲の端で変えられなかったときの結果文 */
+export function brightnessLimitMessage(change: "up" | "down"): string {
+  return change === "up"
+    ? "明るさはすでに最大です。"
+    : "明るさはすでに一番暗くしています。";
+}
 
 /** 秒 → 「1時間30分」 */
 export function formatDuration(sec: number): string {
@@ -227,6 +269,12 @@ export function validateArgs(
         ok: false,
         error: `${key} は ${schema.type} で指定してください。`,
       };
+    if (schema.enum && !schema.enum.includes(v as string)) {
+      return {
+        ok: false,
+        error: `${key} は ${schema.enum.join(" か ")} で指定してください。`,
+      };
+    }
     if (
       typeof v === "number" &&
       ((schema.minimum !== undefined && v < schema.minimum) ||
@@ -301,11 +349,38 @@ async function runTool(name: string, args: Args): Promise<string> {
     }
     case "set_display": {
       const power = args.power as boolean | undefined;
-      const brightness = args.brightness as number | undefined;
-      if (power === undefined && brightness === undefined) {
+      const change = args.brightness_change as "up" | "down" | undefined;
+      let brightness = args.brightness as number | undefined;
+      if (power === undefined && brightness === undefined && !change) {
         return JSON.stringify({
-          error: "power か brightness を指定してください。",
+          error:
+            "power か brightness か brightness_change を指定してください。",
+          retry: true,
         });
+      }
+      if (brightness !== undefined && change) {
+        return JSON.stringify({
+          error:
+            "brightness と brightness_change はどちらか一方だけ指定してください。",
+          retry: true,
+        });
+      }
+      if (change) {
+        const current = await getBrightness();
+        if (current === null) {
+          return JSON.stringify({
+            error: "現在の明るさを取得できませんでした。",
+          });
+        }
+        const next = steppedBrightness(current, change);
+        if (next === current && power === undefined) {
+          return JSON.stringify({
+            ok: true,
+            brightness: current,
+            result: brightnessLimitMessage(change),
+          });
+        }
+        brightness = next;
       }
       if (power !== undefined) await setPower(power);
       if (brightness !== undefined && power !== false) {
@@ -330,15 +405,23 @@ async function runTool(name: string, args: Args): Promise<string> {
       const state = audioPlayer.getPlaybackState();
       if (state === "playing") {
         await audioPlayer.pause();
-        return JSON.stringify({
-          result: "一時停止しました。「再開して」で続きを再生します。",
-        });
+        return JSON.stringify({ result: "一時停止しました。" });
       }
       if (state === "paused") {
-        await audioPlayer.resume();
-        return JSON.stringify({ result: "再生を再開します。" });
+        return JSON.stringify({ result: "すでに一時停止しています。" });
       }
       return JSON.stringify({ result: "現在、何も再生していません。" });
+    }
+    case "resume_audio": {
+      const state = audioPlayer.getPlaybackState();
+      if (state === "paused") {
+        await audioPlayer.resume();
+        return JSON.stringify({ result: "再生を再開しました。" });
+      }
+      if (state === "playing") {
+        return JSON.stringify({ result: "すでに再生しています。" });
+      }
+      return JSON.stringify({ result: "再開できる音がありません。" });
     }
     case "set_timer": {
       const durationSec = parseDuration(args.duration as string);

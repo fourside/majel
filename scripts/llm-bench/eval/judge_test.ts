@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { type Expect, judgeTurn, oracleClaims } from "./judge.ts";
 import { createWorld, DEFAULT_WORLD, type WorldState } from "./world.ts";
 import { toolDefinitions } from "../../../app/src/tools/definitions.ts";
+import { VARIANTS } from "./variants.ts";
 
 /** Play calls against a fresh fake home and judge the resulting trace. */
 async function play(
@@ -217,4 +218,23 @@ test("world > records each call's effect and status in order", async () => {
   );
   assert.deepEqual(w.executed[0]!.effect!.timer_sec, [null, 5400]);
   assert.equal(w.state.brightness, DEFAULT_WORLD.brightness);
+});
+
+test("world > v3: relative brightness steps from the current value; pause no longer toggles", async () => {
+  const w = createWorld(toolDefinitions, {});
+  await w.runTool("set_display", { brightness_change: "down" });
+  assert.equal(w.state.brightness, 50);
+  await w.runTool("pause_audio", {});
+  await w.runTool("pause_audio", {});
+  assert.equal(w.state.audio, "paused");
+  assert.equal(w.executed.at(-1)!.status, "noop");
+  await w.runTool("resume_audio", {});
+  assert.equal(w.state.audio, "playing");
+});
+
+test("world > v2 (phase 3 tools): pause_audio still toggles", async () => {
+  const w = createWorld(VARIANTS["t2-p2norules"]!.tools, {});
+  await w.runTool("pause_audio", {});
+  await w.runTool("pause_audio", {});
+  assert.equal(w.state.audio, "playing");
 });

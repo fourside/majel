@@ -1,9 +1,12 @@
 // A fake home for evaluation: display / audio / timer state plus canned read results.
 // Tools mutate this state instead of the real device, so cases are judged by the
 // resulting state ("is the timer now 600 s?") rather than by the exact call sequence.
-// Handles both the Phase 1 tool set (v1) and the current one (v2) for ablation.
+// Handles the Phase 1 tool set (v1), the phase 3 one (v2: pause_audio toggles) and the current
+// one (v3: brightness_change, explicit resume_audio) for ablation.
 import {
+  brightnessLimitMessage,
   displayMessage,
+  steppedBrightness,
   type ToolDefinition,
   timerMessage,
   validateArgs,
@@ -67,6 +70,8 @@ export function createWorld(
   overrides: Record<string, unknown> = {},
 ) {
   const state: WorldState = { ...DEFAULT_WORLD, ...initial };
+  // v3 has an explicit resume; before it, pause_audio toggled
+  const explicitResume = tools.some((t) => t.name === "resume_audio");
   const executed: Executed[] = [];
   const ok = (o: object) => JSON.stringify(o);
 
@@ -74,9 +79,23 @@ export function createWorld(
     if (name in overrides) return JSON.stringify(overrides[name]); // failure / injection: state untouched
     if (name in READS) return JSON.stringify(READS[name]);
     switch (name) {
-      case "set_display": // v2
-        if (a.power === undefined && a.brightness === undefined) {
-          return ok({ error: "power か brightness を指定してください。", retry: true });
+      case "set_display": // v2, v3
+        if (a.power === undefined && a.brightness === undefined && a.brightness_change === undefined) {
+          return ok({ error: "power か brightness か brightness_change を指定してください。", retry: true });
+        }
+        if (a.brightness !== undefined && a.brightness_change !== undefined) {
+          return ok({
+            error: "brightness と brightness_change はどちらか一方だけ指定してください。",
+            retry: true,
+          });
+        }
+        if (a.brightness_change !== undefined) {
+          const change = a.brightness_change as "up" | "down";
+          const next = steppedBrightness(state.brightness, change);
+          if (next === state.brightness && a.power === undefined) {
+            return ok({ ok: true, brightness: next, result: brightnessLimitMessage(change) });
+          }
+          a = { ...a, brightness: next };
         }
         if (a.power !== undefined) state.power = a.power as boolean;
         if (a.brightness !== undefined && a.power !== false) {
@@ -107,14 +126,24 @@ export function createWorld(
         if (state.audio === "playing") {
           state.audio = "paused";
           return ok({
-            result: "一時停止しました。「再開して」で続きを再生します。",
+            result: explicitResume
+              ? "一時停止しました。"
+              : "一時停止しました。「再開して」で続きを再生します。",
           });
         }
         if (state.audio === "paused") {
+          if (explicitResume) return ok({ result: "すでに一時停止しています。" });
           state.audio = "playing";
           return ok({ result: "再生を再開します。" });
         }
         return ok({ result: "現在、何も再生していません。" });
+      case "resume_audio": // v3
+        if (state.audio === "paused") {
+          state.audio = "playing";
+          return ok({ result: "再生を再開しました。" });
+        }
+        if (state.audio === "playing") return ok({ result: "すでに再生しています。" });
+        return ok({ result: "再開できる音がありません。" });
       case "set_timer": {
         // v2 passes the spoken duration, v1 passes seconds
         const sec =

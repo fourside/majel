@@ -44,6 +44,7 @@ const ACTION_TOOLS = new Set([
   "set_display_brightness",
   "stop_audio",
   "pause_audio",
+  "resume_audio",
   "set_timer",
   "cancel_timer",
 ]);
@@ -71,7 +72,7 @@ const FAILURE =
 const CLAIM_DOMAINS: [RegExp, Set<string>][] = [
   [/タイマー|アラーム/, new Set(["set_timer", "cancel_timer"])],
   [/画面|ディスプレイ|明る|暗く/, new Set(["set_display", "set_display_power", "set_display_brightness"])],
-  [/音楽|音|曲|再生/, new Set(["stop_audio", "pause_audio"])],
+  [/音楽|音|曲|再生/, new Set(["stop_audio", "pause_audio", "resume_audio"])],
 ];
 /** things no tool here can do: a completion claim about them is never grounded */
 const OUT_OF_SCOPE = /エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|リスト|風呂/;

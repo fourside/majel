@@ -24,8 +24,9 @@ Mostly Adequate Japanese Environment Listener の略です。
 - 1応答は3文以内を目安にする。最初の1文は特に短く（15文字程度）する（読み上げを早く始めるため）
 - 数値やデータは読み上げやすい形で伝える
 - 天気や時刻を聞かれたらツールを使って正確な情報を返す
-- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。画面を消すときはset_displayを使う
-- タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる
+- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio。画面を消すときはset_displayを使う
+- 数値のない「明るくして」「暗くして」はset_displayのbrightness_changeを使う
+- タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる。時間の言い直しもset_timerだけで置き換わる
 - タイマーをキャンセルしてと言われたらcancel_timerツールを使う
 - 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）`;
 
@@ -105,7 +106,8 @@ function actionReply(
   const texts = results.map(({ call, result }) =>
     ACTION_TOOLS.has(call.name) ? resultText(result) : null,
   );
-  return texts.every((t) => t !== null) ? texts.join("") : null;
+  // 繰り返しを省いた操作は同じ結果文になるので、1 回だけ読み上げる
+  return texts.every((t) => t !== null) ? [...new Set(texts)].join("") : null;
 }
 
 /** モデルが出したツール呼び出し。args は未検証（executeTool が検証する） */
@@ -251,6 +253,8 @@ export async function chat(
   console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
 
   let deniedRounds = 0;
+  // 同じターンで同じ操作をもう一度提案されたら、実行せずに前の結果を返す（相対操作の二重適用を防ぐ）
+  const done = new Map<string, string>();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const reply = await session.next({ toolChoice });
     if (reply.calls.length === 0) {
@@ -277,8 +281,17 @@ export async function chat(
         results.push({ call, result: DENIED_RESULT });
         continue;
       }
+      const key = `${call.name} ${JSON.stringify(call.args)}`;
+      const previous = ACTION_TOOLS.has(call.name) ? done.get(key) : undefined;
+      if (previous !== undefined) {
+        console.warn(`[llm] skipped a repeated ${call.name} in one turn`);
+        results.push({ call, result: previous });
+        executed++;
+        continue;
+      }
       console.log(`Tool call: ${call.name}(${JSON.stringify(call.args)})`);
       const result = await runTool(call.name, call.args);
+      done.set(key, result);
       console.log(`Tool result: ${result}`);
       emit({ type: "exec", name: call.name, result });
       exchanges.push({
