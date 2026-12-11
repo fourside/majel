@@ -46,6 +46,7 @@ MIN_SPEECH_RMS = 400.0  # speech threshold floor (mic noise floor is ~200-330 RM
 PLAYBACK_COOLDOWN = 0.3  # s of mic input discarded after a reply (room echo)
 # Follow-ups are detected by loudness only, so TV speech can start one; keep it low
 FOLLOWUP_MAX_TURNS = int(os.environ.get("WAKEWORD_FOLLOWUP_TURNS", "1"))
+MIC_RETRY_SEC = 2.0  # wait after arecord fails (device busy, unplugged)
 APP_ERROR_REPLY = "ごめんなさい、いまはお答えできません。"
 
 
@@ -89,10 +90,7 @@ class Mic:
 
     def read(self) -> np.ndarray:
         while True:
-            if self.proc is None or self.proc.poll() is not None:
-                if self.proc is not None:
-                    log(f"arecord exited ({self.proc.returncode}); retrying in 2s")
-                    time.sleep(2)
+            if self.proc is None:
                 cmd = ["arecord", "-q", "-D", self.device, "-f", "S16_LE"]
                 cmd += ["-r", str(SAMPLE_RATE), "-c", "1", "-t", "raw"]
                 self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
@@ -100,7 +98,12 @@ class Mic:
             buf = self.proc.stdout.read(CHUNK * 2)
             if len(buf) == CHUNK * 2:
                 return np.frombuffer(buf, np.int16)
-            self.restart()
+            # arecord died, e.g. the device is busy while the previous pod still
+            # holds it: wait before retrying instead of spinning
+            code = self.proc.wait()
+            self.proc = None
+            log(f"arecord exited ({code}); retrying in {MIC_RETRY_SEC:.0f}s")
+            time.sleep(MIC_RETRY_SEC)
 
     def restart(self) -> None:
         """Drop audio buffered in the pipe (e.g. our own reply while busy)."""
