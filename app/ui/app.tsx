@@ -70,6 +70,8 @@ export function App() {
         {voiceView.value === "idle" ? <Sensors /> : <VoicePanel />}
       </div>
       <HourlyAnnounce />
+      {/* VOICEVOX's terms require crediting the voice (voice/listener.py VOICEVOX_STYLE) */}
+      <div class="credit">VOICEVOX:四国めたん</div>
     </div>
   );
 }
