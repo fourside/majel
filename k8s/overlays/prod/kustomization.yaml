@@ -6,8 +6,8 @@ resources:
 
 images:
   - name: ghcr.io/fourside/majel-app
-    newTag: "34c6c6797be36ee9e2adb33665a155aa58608755"
+    newTag: "e5db7081aa022ad03e212643d25a5f6841074268"
   - name: ghcr.io/fourside/majel-sensors
-    newTag: "34c6c6797be36ee9e2adb33665a155aa58608755"
+    newTag: "e5db7081aa022ad03e212643d25a5f6841074268"
   - name: ghcr.io/fourside/majel-voice
-    newTag: "34c6c6797be36ee9e2adb33665a155aa58608755"
+    newTag: "e5db7081aa022ad03e212643d25a5f6841074268"
