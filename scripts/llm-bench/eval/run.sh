@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Start llama-server on the Pi for one model, tunnel to it, run eval.ts for each variant, stop.
 # Usage (from repo root): scripts/llm-bench/eval/run.sh <model_id> <split> <variant>...
+#   RUN_CMD='python3 -I ../scripts/llm-bench/eval/empty-probe.py ...' run.sh <model_id> - -  runs a probe instead
 # Server flags per model live here so every run of a model uses the same settings.
 set -euo pipefail
 
@@ -33,6 +34,8 @@ trap cleanup EXIT
 
 [[ $OUT == /* ]] && OUT_PATH=$OUT || OUT_PATH=$ROOT/$OUT
 cd "$ROOT/app"
+# RUN_CMD: run this instead of eval.ts against the tunnelled server (diagnosis probes); URL is exported
+if [[ -n ${RUN_CMD:-} ]]; then URL=http://127.0.0.1:$PORT bash -c "$RUN_CMD"; exit; fi
 for v in "${VARIANTS[@]}"; do
   node ../scripts/llm-bench/eval/eval.ts --model-id "$MODEL_ID" --variant "$v" --split "$SPLIT" \
     --url "http://127.0.0.1:$PORT" --out "$OUT_PATH" ${EVAL_FLAGS:-}

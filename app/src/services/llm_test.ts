@@ -5,6 +5,7 @@ import {
   _trimHistory,
   chat,
   clearHistory,
+  EMPTY_REPLY,
   NOT_DONE_REPLY,
   type TraceEvent,
   type LlmSession,
@@ -446,4 +447,20 @@ test("chat > router: small talk is answered with tools switched off", async () =
   await chat("ありがとね", noTools, start, { router: true });
 
   assert.deepEqual(seen.toolChoices, ["none"]);
+});
+
+test("chat > records how the turn ended: an empty model reply is an error, not an answer", async () => {
+  clearHistory();
+  const { start } = fakeProvider([{ text: "", calls: [] }]);
+  const events: TraceEvent[] = [];
+
+  const reply = await chat("はぁ、疲れた", noTools, start, {
+    onEvent: (e) => events.push(e),
+  });
+
+  assert.equal(reply, EMPTY_REPLY);
+  assert.deepEqual(
+    events.filter((e) => e.type === "outcome"),
+    [{ type: "outcome", kind: "error" }],
+  );
 });

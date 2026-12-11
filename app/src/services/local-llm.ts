@@ -11,6 +11,23 @@ const TIMEOUT_MS = 30_000;
 const MAX_TOKENS = 100;
 
 /**
+ * llama-server は tool_choice "none" でもツール定義をプロンプトに残し、出力を制約しない。
+ * LFM3 はそのままだと雑談にもツール呼び出しを書き、取り除くと応答が空になる
+ * （Phase 4 の診断で 23/23）。そのリクエストに限り、最後の発話に言葉で答える指示を足す。
+ * 末尾に足すのでプロンプトのキャッシュは崩れない
+ */
+export const NO_TOOL_HINT = "（ツールは使わず、言葉だけで短く答えてください）";
+
+function withNoToolHint(messages: Message[]): Message[] {
+  const last = messages.findLastIndex((m) => m.role === "user");
+  return messages.map((m, i) =>
+    i === last && m.role === "user"
+      ? { ...m, content: m.content + NO_TOOL_HINT }
+      : m,
+  );
+}
+
+/**
  * ツール呼び出しの書式がテキストとして出てきた断片を取り除く（読み上げさせない）。
  * ツールを禁止したターンでも、小さいモデルは <tool_call> を文章に書くことがある
  */
@@ -18,6 +35,7 @@ export function stripToolMarkup(text: string): string {
   return text
     .replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)/g, "")
     .replace(/<\|[^|>]*\|>/g, "")
+    .replace(/<think>[\s\S]*?(<\/think>|$)|<\/think>/g, "")
     .trim();
 }
 
@@ -100,7 +118,8 @@ export function startLocalSession(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "local",
-          messages,
+          messages:
+            opts.toolChoice === "none" ? withNoToolHint(messages) : messages,
           tools: toolSpecs,
           tool_choice: opts.toolChoice ?? "auto",
           max_tokens: MAX_TOKENS,

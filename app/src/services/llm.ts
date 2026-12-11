@@ -154,7 +154,22 @@ export type TraceEvent =
   | { type: "route"; kind: string; allowed: string[]; domains: string[] }
   | { type: "proposal"; name: string; args: unknown }
   | { type: "gate"; name: string; allow: boolean }
-  | { type: "exec"; name: string; result: string };
+  | { type: "exec"; name: string; result: string }
+  | { type: "outcome"; kind: Outcome };
+
+/**
+ * ターンの終わり方。評価では正解として使わず、内訳を数えるためだけに記録する。
+ * error は「うまく答えられませんでした」などの、答えも聞き返しもできなかった終わり方
+ */
+export type Outcome =
+  | "answered"
+  | "executed"
+  | "clarification"
+  | "unsupported"
+  | "denied"
+  | "not_done"
+  | "failed"
+  | "error";
 
 export interface ChatOptions {
   /** LLM の前に意図を判定する（雑談はツールなし、対象外・対象不明はモデルを呼ばずに返す） */
@@ -208,7 +223,8 @@ export async function chat(
 
   const t0 = performance.now();
   const exchanges: ToolExchange[] = [];
-  const finish = (text: string) => {
+  const finish = (text: string, outcome: Outcome) => {
+    emit({ type: "outcome", kind: outcome });
     conversationHistory.push({
       role: "assistant",
       text,
@@ -219,8 +235,9 @@ export async function chat(
   };
 
   if (opts.router && plan.kind === "unsupported")
-    return finish(UNSUPPORTED_REPLY);
-  if (opts.router && plan.kind === "clarify") return finish(plan.ask);
+    return finish(UNSUPPORTED_REPLY, "unsupported");
+  if (opts.router && plan.kind === "clarify")
+    return finish(plan.ask, "clarification");
   let toolChoice: "auto" | "none" =
     opts.router && plan.kind === "answer" && plan.allowed.size === 0
       ? "none"
@@ -237,16 +254,16 @@ export async function chat(
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const reply = await session.next({ toolChoice });
     if (reply.calls.length === 0) {
-      if (!reply.text) return finish(EMPTY_REPLY);
+      if (!reply.text) return finish(EMPTY_REPLY, "error");
       // 操作が 1 つも成功していないのに「〜しました」と言う応答は、そのまま読み上げない
       const acted = exchanges.some(
         (e) => ACTION_TOOLS.has(e.name) && resultText(e.result) !== null,
       );
       if (!acted && claimsAction(reply.text)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
-        return finish(NOT_DONE_REPLY);
+        return finish(NOT_DONE_REPLY, "not_done");
       }
-      return finish(reply.text);
+      return finish(reply.text, "answered");
     }
     // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
     const results: { call: ToolCall; result: string }[] = [];
@@ -277,7 +294,7 @@ export async function chat(
       // 操作の依頼なら、拒否されたことを伝えて 1 回だけ選び直させ、だめなら聞き返す
       session.addToolResults(results);
       if (plan.kind === "answer") toolChoice = "none";
-      else if (deniedRounds++ > 0) return finish(GATE_DENIED_REPLY);
+      else if (deniedRounds++ > 0) return finish(GATE_DENIED_REPLY, "denied");
       continue;
     }
     // 実行そのものが失敗した（センサーや API、機器の失敗）なら、モデルに言い換えさせずに伝える
@@ -291,6 +308,7 @@ export async function chat(
         [...done, ...failed.map(({ call }) => failureReply(call.name))].join(
           "",
         ),
+        "failed",
       );
     }
     // 1 つの領域の依頼で、操作がすべて成功したら結果文を読み上げる。
@@ -299,13 +317,14 @@ export async function chat(
       analysis.domains.size <= 1 && executed === results.length
         ? actionReply(results)
         : null;
-    if (spoken !== null) return finish(spoken);
+    if (spoken !== null) return finish(spoken, "executed");
     session.addToolResults(results);
   }
 
   // MAX_TOOL_ROUNDS に達した場合のフォールバック
   return finish(
     "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？",
+    "error",
   );
 }
 

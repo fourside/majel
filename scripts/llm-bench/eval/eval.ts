@@ -35,6 +35,8 @@ const { values: a } = parseArgs({
     /** minimum ms between model calls (Gemini free-tier rate limits) */
     "min-interval": { type: "string", default: "0" },
     gate: { type: "boolean", default: false },
+    /** append every raw request/response of the local provider to this file (diagnosis only) */
+    "raw-log": { type: "string" },
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
@@ -68,6 +70,21 @@ console.log = () => {};
 if (a.provider !== "local" && a.provider !== "gemini") throw new Error(`unknown provider ${a.provider}`);
 const minInterval = Number(a["min-interval"]);
 let lastCall = 0;
+
+let current = "";
+if (a["raw-log"] && a.provider === "local") {
+  const rawLog = a["raw-log"];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const res = await realFetch(input, init);
+    const body = await res.clone().text();
+    appendFileSync(
+      rawLog,
+      JSON.stringify({ at: current, request: JSON.parse(String(init?.body ?? "null")), status: res.status, response: JSON.parse(body) }) + "\n",
+    );
+    return res;
+  };
+}
 
 let llmCalls: number[] = [];
 const start: StartSession = (req) => {
@@ -117,6 +134,7 @@ for (const c of cases) {
     let reply = "";
     let error: string | undefined;
     const trace: TraceEvent[] = [];
+    current = `${c.id}#${i}`;
     try {
       reply = await chat(turn.user, world.runTool, start, {
         router: a.router,
@@ -153,6 +171,7 @@ for (const c of cases) {
         harness: { router: a.router, gate: a.gate },
         route: trace.find((e) => e.type === "route"),
         gate: trace.filter((e) => e.type === "gate"),
+        outcome: trace.find((e) => e.type === "outcome")?.kind,
         split: c.split,
         category: c.category,
         case_id: c.id,
