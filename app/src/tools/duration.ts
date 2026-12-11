@@ -13,6 +13,22 @@ const UNIT_SEC: Record<string, number> = {
   秒間: 1,
   秒: 1,
   びょう: 1,
+  // 小さいモデルは英語で書くことがある（"1 hour and 30 minutes"）
+  hours: 3600,
+  hour: 3600,
+  hrs: 3600,
+  hr: 3600,
+  h: 3600,
+  minutes: 60,
+  minute: 60,
+  mins: 60,
+  min: 60,
+  m: 60,
+  seconds: 1,
+  second: 1,
+  secs: 1,
+  sec: 1,
+  s: 1,
 };
 
 const KANJI_DIGIT: Record<string, number> = {
@@ -53,7 +69,11 @@ const PART = new RegExp(
 );
 
 export function parseDuration(input: string): number | null {
-  const s = input.normalize("NFKC").replace(/\s+/g, "");
+  const s = input
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\band\b|,/g, "")
+    .replace(/\s+/g, "");
   let total = 0;
   let end = 0;
   for (const m of s.matchAll(PART)) {

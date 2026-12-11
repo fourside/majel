@@ -156,6 +156,22 @@ test("chat > runs tool calls and sends the results back to the model", async () 
   );
 });
 
+test("chat > keeps only the head of long tool results in history", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "", calls: [{ name: "get_weather", args: {} }] },
+    { text: "晴れです。", calls: [] },
+  ]);
+
+  await chat("天気は？", async () => "x".repeat(1000), start);
+
+  const last = _conversationHistory.at(-1)!;
+  assert.equal(
+    last.role === "assistant" && last.tools?.[0]?.result.length,
+    300,
+  );
+});
+
 test("chat > gives up with a fallback after too many tool rounds", async () => {
   clearHistory();
   const loop = { text: "", calls: [{ name: "get_current_time", args: {} }] };

@@ -136,6 +136,8 @@ export function startGeminiSession({
   tools,
   history,
 }: SessionRequest): LlmSession {
+  // 過去ターンのツール実行（t.tools）は送らない。送り直すには thoughtSignature が要り、
+  // Gemini は文字列だけの履歴でもツールを使い続けるため
   const contents: Content[] = history.map((t) => ({
     role: t.role === "user" ? "user" : "model",
     parts: [{ text: t.text }],

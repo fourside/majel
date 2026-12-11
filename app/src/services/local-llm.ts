@@ -1,5 +1,5 @@
 import { config } from "../config.ts";
-import type { LlmSession, SessionRequest } from "./llm.ts";
+import type { LlmSession, SessionRequest, Turn } from "./llm.ts";
 
 /**
  * ローカルの llama-server（OpenAI 互換 /v1/chat/completions）用のセッション。
@@ -34,13 +34,36 @@ function parseArgs(json: string): unknown {
   }
 }
 
+/** 履歴の 1 ターン → メッセージ。実行したツールは tool_calls と tool メッセージで再現する */
+function toMessages(turn: Turn, index: number): Message[] {
+  if (turn.role === "user") return [{ role: "user", content: turn.text }];
+  const tools = (turn.tools ?? []).flatMap((t, j): Message[] => {
+    const id = `h${index}_${j}`;
+    return [
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id,
+            type: "function",
+            function: { name: t.name, arguments: JSON.stringify(t.args) },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: id, content: t.result },
+    ];
+  });
+  return [...tools, { role: "assistant", content: turn.text }];
+}
+
 export function startLocalSession(
   { system, tools, history }: SessionRequest,
   url: string = config.localLlmUrl,
 ): LlmSession {
   const messages: Message[] = [
     { role: "system", content: system },
-    ...history.map((t) => ({ role: t.role, content: t.text }) as Message),
+    ...history.flatMap(toMessages),
   ];
   const toolSpecs = tools.map((t) => ({
     type: "function",

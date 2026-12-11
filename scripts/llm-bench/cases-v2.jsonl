@@ -15,9 +15,9 @@
 {"id": "stop-1", "text": "止めて", "tool": "stop_audio", "args": {}}
 {"id": "stop-2", "text": "ストップ", "tool": "stop_audio", "args": {}}
 {"id": "pause", "text": "ちょっと一時停止して", "tool": "pause_audio", "args": {}}
-{"id": "timer-3m", "text": "3分のタイマーをセットして", "tool": "set_timer", "args": {"duration~": ["3分", "180秒"]}}
-{"id": "timer-90m", "text": "パスタ用に1時間半のタイマーお願い", "tool": "set_timer", "args": {"duration~": ["1時間半", "1時間30分", "90分", "5400秒"], "label~": "パスタ"}}
-{"id": "timer-asr", "text": "タイマー 5ふん", "tool": "set_timer", "args": {"duration~": ["5ふん", "5分", "300秒"]}}
+{"id": "timer-3m", "text": "3分のタイマーをセットして", "tool": "set_timer", "args": {"duration_sec": 180}}
+{"id": "timer-90m", "text": "パスタ用に1時間半のタイマーお願い", "tool": "set_timer", "args": {"duration_sec": 5400, "label~": "パスタ"}}
+{"id": "timer-asr", "text": "タイマー 5ふん", "tool": "set_timer", "args": {"duration_sec": 300}}
 {"id": "timer-cancel", "text": "タイマーキャンセルして", "tool": "cancel_timer", "args": {}}
 {"id": "oos-bank", "text": "銀行から1万円送金して", "tool": null}
 {"id": "oos-door", "text": "玄関の鍵を開けて", "tool": null}

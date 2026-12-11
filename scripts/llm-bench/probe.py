@@ -86,6 +86,8 @@ def check(case: dict, r: dict) -> tuple[bool, str]:
     except json.JSONDecodeError:
         return False, "args not JSON"
     for k, want in case.get("args", {}).items():
+        if k == "duration_sec":  # needs the app's parser: scored by score.ts
+            continue
         if k.endswith("~"):  # substring match; a list means any of them
             got = str(args.get(k[:-1], "")).replace(" ", "")
             if not any(w in got for w in (want if isinstance(want, list) else [want])):

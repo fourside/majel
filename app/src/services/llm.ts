@@ -23,11 +23,23 @@ Mostly Adequate Japanese Environment Listener の略です。
 - できない依頼（ツールにない操作）は、ツールを使わずにできないと伝える
 - 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）`;
 
-/** 会話の 1 ターン（接続先に依存しない形。ツールの途中経過は残さない） */
-export interface Turn {
-  role: "user" | "assistant";
-  text: string;
+/** 1 回のツール実行（履歴用。result は長くなりうるので先頭だけ残す） */
+export interface ToolExchange {
+  name: string;
+  args: unknown;
+  result: string;
 }
+
+/**
+ * 会話の 1 ターン（接続先に依存しない形）。
+ * assistant にはそのターンで実行したツールも残す。ツール実行が見えない「〜しました」が
+ * 履歴に数ターン並ぶと、ローカルの小さいモデルはツールを呼ばずに成功を装う応答を真似する
+ */
+export type Turn =
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string; tools?: ToolExchange[] };
+
+const MAX_RESULT_IN_HISTORY = 300;
 
 /** モデルが出したツール呼び出し。args は未検証（executeTool が検証する） */
 export interface ToolCall {
@@ -90,10 +102,15 @@ export async function chat(
   console.log(`Thinking... (${config.llmProvider})`);
   const t0 = performance.now();
 
+  const exchanges: ToolExchange[] = [];
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const reply = await session.next();
     if (reply.calls.length === 0) {
-      conversationHistory.push({ role: "assistant", text: reply.text });
+      conversationHistory.push({
+        role: "assistant",
+        text: reply.text,
+        ...(exchanges.length > 0 && { tools: exchanges }),
+      });
       console.log(
         `Response (${Math.round(performance.now() - t0)}ms): ${reply.text}`,
       );
@@ -108,12 +125,23 @@ export async function chat(
       }),
     );
     session.addToolResults(results);
+    for (const { call, result } of results) {
+      exchanges.push({
+        name: call.name,
+        args: call.args,
+        result: result.slice(0, MAX_RESULT_IN_HISTORY),
+      });
+    }
   }
 
   // MAX_TOOL_ROUNDS に達した場合のフォールバック
   const fallback =
     "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？";
-  conversationHistory.push({ role: "assistant", text: fallback });
+  conversationHistory.push({
+    role: "assistant",
+    text: fallback,
+    tools: exchanges,
+  });
   return fallback;
 }
 

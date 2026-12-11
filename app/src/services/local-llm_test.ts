@@ -104,3 +104,50 @@ test("local LLM > throws on a server error", async () => {
   );
   mock.restoreAll();
 });
+
+test("local LLM > replays tools from earlier turns as tool_calls + tool messages", async () => {
+  const bodies = fakeServer([{ content: "はい。" }]);
+  const session = startLocalSession(
+    {
+      system: "SYS",
+      tools: toolDefinitions,
+      history: [
+        { role: "user", text: "3分のタイマー" },
+        {
+          role: "assistant",
+          text: "セットしました。",
+          tools: [
+            {
+              name: "set_timer",
+              args: { duration: "3分" },
+              result: '{"result":"ok"}',
+            },
+          ],
+        },
+        { role: "user", text: "キャンセルして" },
+      ],
+    },
+    "http://llm.test",
+  );
+
+  await session.next();
+
+  assert.deepEqual(bodies[0]!.messages.slice(1), [
+    { role: "user", content: "3分のタイマー" },
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        {
+          id: "h1_0",
+          type: "function",
+          function: { name: "set_timer", arguments: '{"duration":"3分"}' },
+        },
+      ],
+    },
+    { role: "tool", tool_call_id: "h1_0", content: '{"result":"ok"}' },
+    { role: "assistant", content: "セットしました。" },
+    { role: "user", content: "キャンセルして" },
+  ]);
+  mock.restoreAll();
+});

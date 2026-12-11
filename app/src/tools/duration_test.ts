@@ -27,6 +27,14 @@ const cases: [string, number | null][] = [
   ["", null],
   ["パスタ", null],
   ["0分", null], // 0 秒のタイマーは無効
+  // 小さいモデルは英語で書くことがある
+  ["3 minutes", 180],
+  ["1 hour and 30 minutes", 5400],
+  ["1.5 hours", 5400],
+  ["90 seconds", 90],
+  ["5 min", 300],
+  ["2h 30m", 9000],
+  ["3 apples", null],
 ];
 
 for (const [input, want] of cases) {
