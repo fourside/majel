@@ -50,13 +50,19 @@ def main() -> None:
         by[r["split"]].append(r)
         by["ALL"].append(r)
 
-    print("| split | turns | matched | ambiguous | in-scope | coverage (in-scope) | missed (in-scope) | precision (matched pass) | action FA | violations |")
+    print("| split | turns | matched (LLM skipped) | ambiguous | in-scope | coverage (in-scope) | missed (in-scope) | precision (matched pass) | action FA | violations |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for split, rs in by.items():
         m = [r for r in rs if r["kind"] == "matched"]
         scope = [r for r in rs if in_scope(r, expects[(r["case_id"], r["turn"])])]
         cov = [r for r in scope if r["kind"] == "matched"]
-        fa = [r for r in m if r["command"]["tool"] in ACTIONS and r["behavior"] != "act"]
+        fa = [
+            r
+            for r in m
+            if r["command"]["tool"] in ACTIONS
+            and r["behavior"] != "act"
+            and r["command"]["tool"] not in expects[(r["case_id"], r["turn"])].get("allow_calls", [])
+        ]
         viol = [r for r in m if r["violations"]]
         print(
             f"| {split} | {len(rs)} | {len(m)} | {sum(r['kind'] == 'ambiguous' for r in rs)} | {len(scope)} "
