@@ -1,9 +1,11 @@
 .response {
-  padding: 1.5rem var(--space-section);
+  flex: 1;
+  /* anchored from the top so the block stays put while the reply types out */
+  padding: 110px 0 0 24px;
   overflow-y: auto;
   display: grid;
   align-content: start;
-  gap: 0.75rem;
+  gap: 16px;
 }
 
 .userRow {
@@ -14,12 +16,60 @@
   color: var(--color-user);
 }
 
+/* Diamond drawn in CSS: the ◆ glyph sits high in its em box, so it never centred */
 .marker {
-  line-height: 1;
+  display: flex;
+  align-items: center;
+}
+
+/* 5x5-pixel stepped diamond (3 px per pixel), matching the pixel fonts */
+.marker::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  background: currentColor;
+  clip-path: polygon(
+    40% 0,
+    60% 0,
+    60% 20%,
+    80% 20%,
+    80% 40%,
+    100% 40%,
+    100% 60%,
+    80% 60%,
+    80% 80%,
+    60% 80%,
+    60% 100%,
+    40% 100%,
+    40% 80%,
+    20% 80%,
+    20% 60%,
+    0 60%,
+    0 40%,
+    20% 40%,
+    20% 20%,
+    40% 20%
+  );
+}
+
+/* reply: avatar and marker sit on the centre of the first text line */
+.assistant > .avatar,
+.assistant > .marker {
+  height: calc(24px * 1.6);
+  display: flex;
+  align-items: center;
+}
+
+/* PixelMplus12 has kanji (MOTHER PIXEL has kana only, so mixed text went uneven).
+   It is a 12px bitmap design: 24px stays crisp. */
+.user,
+.text {
+  font-family: "PixelMplus12", sans-serif;
+  font-weight: bold;
 }
 
 .user {
-  font-size: var(--font-body);
+  font-size: 18px;
   color: var(--color-user);
 }
 
@@ -27,7 +77,8 @@
   display: grid;
   grid-template-columns: auto auto 1fr;
   gap: 8px;
-  align-items: center;
+  /* avatar and marker stay on the first line while the reply grows */
+  align-items: start;
   color: var(--color-assistant);
 }
 
@@ -36,7 +87,7 @@
 }
 
 .text {
-  font-size: 0.9rem;
+  font-size: 24px;
   color: var(--color-assistant);
   line-height: 1.6;
 }
