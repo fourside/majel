@@ -1,6 +1,7 @@
 import { config } from "../config.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
+import { claimsAction } from "./claims.ts";
 import {
   executeTool,
   type ToolDefinition,
@@ -38,6 +39,39 @@ export type Turn =
   | { role: "assistant"; text: string; tools?: ToolExchange[] };
 
 const MAX_RESULT_IN_HISTORY = 300;
+
+const ACTION_TOOLS = new Set(
+  toolDefinitions.filter((t) => t.kind === "action").map((t) => t.name),
+);
+
+/** モデルが成功を装ったときに代わりに返す文 */
+export const NOT_DONE_REPLY = "すみません、その操作はできませんでした。";
+
+/** ツール結果 JSON の result 文（成功）。error があれば null */
+function resultText(result: string): string | null {
+  try {
+    const r = JSON.parse(result) as { result?: unknown; error?: unknown };
+    return r.error === undefined && typeof r.result === "string"
+      ? r.result
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 操作系ツールだけが呼ばれ、すべて成功したら、その結果文をそのまま応答にする。
+ * 2 回目の LLM 呼び出し（ローカルでは数秒）を省き、実行結果と食い違う応答も生まれない。
+ * 失敗や情報取得を含むときは null（モデルに結果を解釈させる）
+ */
+function actionReply(
+  results: { call: ToolCall; result: string }[],
+): string | null {
+  const texts = results.map(({ call, result }) =>
+    ACTION_TOOLS.has(call.name) ? resultText(result) : null,
+  );
+  return texts.every((t) => t !== null) ? texts.join("") : null;
+}
 
 /** モデルが出したツール呼び出し。args は未検証（executeTool が検証する） */
 export interface ToolCall {
@@ -101,18 +135,27 @@ export async function chat(
   const t0 = performance.now();
 
   const exchanges: ToolExchange[] = [];
+  const finish = (text: string) => {
+    conversationHistory.push({
+      role: "assistant",
+      text,
+      ...(exchanges.length > 0 && { tools: exchanges }),
+    });
+    console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
+    return text;
+  };
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const reply = await session.next();
     if (reply.calls.length === 0) {
-      conversationHistory.push({
-        role: "assistant",
-        text: reply.text,
-        ...(exchanges.length > 0 && { tools: exchanges }),
-      });
-      console.log(
-        `Response (${Math.round(performance.now() - t0)}ms): ${reply.text}`,
+      // 操作が 1 つも成功していないのに「〜しました」と言う応答は、そのまま読み上げない
+      const acted = exchanges.some(
+        (e) => ACTION_TOOLS.has(e.name) && resultText(e.result) !== null,
       );
-      return reply.text;
+      if (!acted && claimsAction(reply.text)) {
+        console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
+        return finish(NOT_DONE_REPLY);
+      }
+      return finish(reply.text);
     }
     const results = await Promise.all(
       reply.calls.map(async (call) => {
@@ -122,7 +165,6 @@ export async function chat(
         return { call, result };
       }),
     );
-    session.addToolResults(results);
     for (const { call, result } of results) {
       exchanges.push({
         name: call.name,
@@ -130,6 +172,9 @@ export async function chat(
         result: result.slice(0, MAX_RESULT_IN_HISTORY),
       });
     }
+    const spoken = actionReply(results);
+    if (spoken !== null) return finish(spoken);
+    session.addToolResults(results);
   }
 
   // MAX_TOOL_ROUNDS に達した場合のフォールバック

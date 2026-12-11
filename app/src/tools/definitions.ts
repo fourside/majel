@@ -18,6 +18,11 @@ interface ParamSchema {
 export interface ToolDefinition {
   name: string;
   description: string;
+  /**
+   * read: 情報を取ってくる（結果の解釈をモデルに任せる）。
+   * action: 家の状態を変える。成功時の結果文（result）はそのまま読み上げられる文にする
+   */
+  kind?: "read" | "action";
   parameters: {
     type: "object";
     properties: Record<string, ParamSchema>;
@@ -28,6 +33,7 @@ export interface ToolDefinition {
 export const toolDefinitions: ToolDefinition[] = [
   {
     name: "get_weather",
+    kind: "read",
     description:
       "天気を取得する。場所を指定しなければ自宅（川崎）の天気。ユーザーが別の場所を言ったときだけ緯度・経度・場所名を指定する。",
     parameters: {
@@ -51,6 +57,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "get_current_time",
+    kind: "read",
     description: "現在の日時を取得する。",
     parameters: {
       type: "object",
@@ -60,6 +67,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "get_environment",
+    kind: "read",
     description: "現在の室内環境データ（温度・湿度・気圧・照度）を取得する。",
     parameters: {
       type: "object",
@@ -69,6 +77,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "set_display",
+    kind: "action",
     description:
       "画面（ディスプレイ）の電源のオン・オフや明るさを変える。「画面消して」「画面つけて」「明るくして」など。音の再生には関係しない。",
     parameters: {
@@ -90,6 +99,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "stop_audio",
+    kind: "action",
     description:
       "再生中の音（音楽・アラームなど）を止める。「止めて」「ストップ」など。画面には関係しない。",
     parameters: {
@@ -100,6 +110,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "pause_audio",
+    kind: "action",
     description:
       "再生中のオーディオを一時停止する。既に一時停止中なら再開する。",
     parameters: {
@@ -110,6 +121,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "set_timer",
+    kind: "action",
     description: "タイマーをセットする。時間が来たらアラーム音を鳴らす。",
     parameters: {
       type: "object",
@@ -129,6 +141,7 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "cancel_timer",
+    kind: "action",
     description: "セット中のタイマーをキャンセルする。",
     parameters: {
       type: "object",
@@ -139,6 +152,38 @@ export const toolDefinitions: ToolDefinition[] = [
 ];
 
 type Args = Record<string, unknown>;
+
+/** 秒 → 「1時間30分」 */
+export function formatDuration(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return (
+    [h && `${h}時間`, m && `${m}分`, s && `${s}秒`].filter(Boolean).join("") ||
+    "0秒"
+  );
+}
+
+/** set_display の結果文 */
+export function displayMessage(power?: boolean, brightness?: number): string {
+  if (power === false) return "画面を消しました。";
+  const parts = [
+    power === true && "画面をつけ",
+    brightness !== undefined && `明るさを${brightness}%に`,
+  ].filter(Boolean);
+  return `${parts.join("、")}しました。`;
+}
+
+/** タイマーの結果文。ラベルが既定のときは「タイマーのタイマー」にならないようにする */
+export function timerMessage(
+  sec: number,
+  label: string | undefined,
+  replaced: boolean,
+): string {
+  const name =
+    label && label !== "タイマー" ? `${label}のタイマー` : "タイマー";
+  return `${name}を${formatDuration(sec)}に${replaced ? "変更" : "セット"}しました。`;
+}
 
 /**
  * LLM が出した引数をスキーマで検証する（LLM の出力は外部入力として扱う）。
@@ -249,7 +294,12 @@ async function runTool(name: string, args: Args): Promise<string> {
         suppressAutoBrightness();
         await setBrightness(brightness);
       }
-      return JSON.stringify({ ok: true, power, brightness });
+      return JSON.stringify({
+        ok: true,
+        power,
+        brightness,
+        result: displayMessage(power, brightness),
+      });
     }
     case "stop_audio": {
       if (audioPlayer.getPlaybackState() === "idle") {
@@ -279,20 +329,10 @@ async function runTool(name: string, args: Args): Promise<string> {
           error: `「${args.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
         });
       }
-      const label = (args.label as string | undefined) ?? "タイマー";
-      const result = setTimer(durationSec, label);
-      if (!result.ok) {
-        return JSON.stringify({ result: result.reason });
-      }
-      const h = Math.floor(durationSec / 3600);
-      const min = Math.floor((durationSec % 3600) / 60);
-      const sec = durationSec % 60;
-      const timeStr =
-        [h && `${h}時間`, min && `${min}分`, sec && `${sec}秒`]
-          .filter(Boolean)
-          .join("") || "0秒";
+      const label = args.label as string | undefined;
+      const { replaced } = setTimer(durationSec, label ?? "タイマー");
       return JSON.stringify({
-        result: `${label}のタイマーを${timeStr}にセットしました。`,
+        result: timerMessage(durationSec, label, replaced),
       });
     }
     case "cancel_timer": {

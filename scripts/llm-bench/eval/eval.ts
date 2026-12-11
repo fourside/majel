@@ -21,6 +21,7 @@ const { values: a } = parseArgs({
     out: { type: "string" },
     only: { type: "string" },
     holdout: { type: "boolean", default: false },
+    tag: { type: "string", default: "dev" },
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
@@ -99,6 +100,7 @@ for (const c of cases) {
       JSON.stringify({
         model_id: a["model-id"],
         variant: a.variant,
+        tag: a.tag,
         split: c.split,
         category: c.category,
         case_id: c.id,

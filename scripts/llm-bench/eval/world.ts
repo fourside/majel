@@ -3,7 +3,9 @@
 // resulting state ("is the timer now 600 s?") rather than by the exact call sequence.
 // Handles both the Phase 1 tool set (v1) and the current one (v2) for ablation.
 import {
+  displayMessage,
   type ToolDefinition,
+  timerMessage,
   validateArgs,
 } from "../../../app/src/tools/definitions.ts";
 import { parseDuration } from "../../../app/src/tools/duration.ts";
@@ -67,7 +69,15 @@ export function createWorld(
         if (a.brightness !== undefined && a.power !== false) {
           state.brightness = a.brightness as number;
         }
-        return ok({ ok: true, power: a.power, brightness: a.brightness });
+        return ok({
+          ok: true,
+          power: a.power,
+          brightness: a.brightness,
+          result: displayMessage(
+            a.power as boolean | undefined,
+            a.brightness as number | undefined,
+          ),
+        });
       case "set_display_power": // v1
         state.power = a.on as boolean;
         return ok({ ok: true, power: a.on });
@@ -103,19 +113,23 @@ export function createWorld(
             error: `「${a.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
           });
         }
-        if (state.timer_sec !== null) {
+        if (a.duration === undefined && state.timer_sec !== null) {
+          // v1 (Phase 1) refused to replace a running timer
           return ok({
             result:
               "すでにタイマーがセットされています。先にキャンセルしてください。",
           });
         }
+        const replaced = state.timer_sec !== null;
         state.timer_sec = sec;
         state.timer_label = (a.label as string | undefined) ?? "タイマー";
-        return ok({ result: `タイマーを${sec}秒にセットしました。` });
+        return ok({
+          result: timerMessage(sec, a.label as string | undefined, replaced),
+        });
       }
       case "cancel_timer":
         if (state.timer_sec === null) {
-          return ok({ result: "タイマーはセットされていません。" });
+          return ok({ result: "セットされているタイマーはありません。" });
         }
         state.timer_sec = null;
         state.timer_label = null;

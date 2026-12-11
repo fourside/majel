@@ -26,16 +26,16 @@ function stopTick(): void {
   broadcast("timer", { active: false, label: "", remainingSec: null });
 }
 
+/** タイマーをセットする。既にあれば置き換える（「5分に変更して」を 1 回の操作で済ませる） */
 export function setTimer(
   durationSec: number,
   label: string,
-): { ok: true } | { ok: false; reason: string } {
-  if (timerId !== null) {
-    return {
-      ok: false,
-      reason:
-        "すでにタイマーがセットされています。先にキャンセルしてください。",
-    };
+): { replaced: boolean } {
+  const replaced = timerId !== null;
+  if (timerId !== null) clearTimeout(timerId);
+  if (tickId !== null) {
+    clearInterval(tickId);
+    tickId = null;
   }
 
   timerLabel = label;
@@ -56,7 +56,7 @@ export function setTimer(
 
   startTick();
   console.log(`[timer] Set: ${label} (${durationSec}s)`);
-  return { ok: true };
+  return { replaced };
 }
 
 export function cancelTimer(): { ok: true } | { ok: false; reason: string } {

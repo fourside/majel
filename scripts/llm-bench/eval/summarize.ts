@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 interface Row {
   model_id: string;
   variant: string;
+  tag?: string;
   split: string;
   category: string;
   case_id: string;
@@ -41,9 +42,10 @@ const casePass = (rs: Row[]) => {
 };
 const fmt = ({ ok, n }: { ok: number; n: number }) => `${ok}/${n} (${Math.round((100 * ok) / n)}%)`;
 
-const runs = groupBy(rows, (r) => `${r.model_id} | ${r.variant} | ${r.split}`);
-console.log("| model | variant | split | cases | turns | violations | tool turns: ms p50/p95 | no-tool turns: ms p50/p95 | LLM calls/turn |");
-console.log("|---|---|---|---|---|---|---|---|---|");
+// rows without a tag were recorded before the step-3 harness changes
+const runs = groupBy(rows, (r) => `${r.model_id} | ${r.variant} | ${r.tag ?? "before-h3"} | ${r.split}`);
+console.log("| model | variant | harness | split | cases | turns | violations | tool turns: ms p50/p95 | no-tool turns: ms p50/p95 | LLM calls/turn |");
+console.log("|---|---|---|---|---|---|---|---|---|---|");
 for (const [key, rs] of runs) {
   const tool = rs.filter((r) => r.executed.length > 0).map((r) => r.turn_ms);
   const plain = rs.filter((r) => r.executed.length === 0).map((r) => r.turn_ms);

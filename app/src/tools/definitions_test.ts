@@ -55,7 +55,11 @@ test("executeTool > set_display sets brightness", async () => {
   const result = await executeTool("set_display", { brightness: 50 });
 
   // Assert
-  assert.deepStrictEqual(JSON.parse(result), { ok: true, brightness: 50 });
+  assert.deepStrictEqual(JSON.parse(result), {
+    ok: true,
+    brightness: 50,
+    result: "明るさを50%にしました。",
+  });
 });
 
 test("executeTool > set_display turns the screen off", async () => {
@@ -63,7 +67,11 @@ test("executeTool > set_display turns the screen off", async () => {
   const result = await executeTool("set_display", { power: false });
 
   // Assert
-  assert.deepStrictEqual(JSON.parse(result), { ok: true, power: false });
+  assert.deepStrictEqual(JSON.parse(result), {
+    ok: true,
+    power: false,
+    result: "画面を消しました。",
+  });
 });
 
 test("executeTool > set_display without power or brightness is an error", async () => {
@@ -89,6 +97,33 @@ test("executeTool > set_timer converts the spoken duration in app code", async (
   } finally {
     await executeTool("cancel_timer", {});
   }
+});
+
+test("executeTool > set_timer replaces a running timer", async () => {
+  try {
+    await executeTool("set_timer", { duration: "5分" });
+
+    const result = await executeTool("set_timer", { duration: "10分" });
+
+    assert.deepStrictEqual(JSON.parse(result), {
+      result: "タイマーを10分に変更しました。",
+    });
+  } finally {
+    await executeTool("cancel_timer", {});
+  }
+});
+
+test("executeTool > every action tool reports a spoken result on success", () => {
+  const actions = toolDefinitions
+    .filter((t) => t.kind === "action")
+    .map((t) => t.name);
+  assert.deepStrictEqual(actions.sort(), [
+    "cancel_timer",
+    "pause_audio",
+    "set_display",
+    "set_timer",
+    "stop_audio",
+  ]);
 });
 
 test("executeTool > set_timer asks back when the duration is not understood", async () => {

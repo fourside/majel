@@ -7,6 +7,14 @@ import type { LlmSession, SessionRequest, Turn } from "./llm.ts";
  */
 
 const TIMEOUT_MS = 30_000;
+/** 音声で読み上げる長さ（3 文程度）に抑える。1.7B 級は約 8 token/s なので長い生成はそれだけで遅い */
+const MAX_TOKENS = 100;
+
+/** 上限で切れた応答は、最後に文が終わったところまでにする */
+export function cutAtSentence(text: string): string {
+  const end = Math.max(...[..."。！？!?"].map((c) => text.lastIndexOf(c)));
+  return end >= 0 ? text.slice(0, end + 1) : text;
+}
 
 interface RawToolCall {
   id: string;
@@ -21,6 +29,7 @@ type Message =
 
 interface ChatResponse {
   choices?: {
+    finish_reason?: string;
     message?: { content?: string | null; tool_calls?: RawToolCall[] };
   }[];
 }
@@ -82,7 +91,7 @@ export function startLocalSession(
           model: "local",
           messages,
           tools: toolSpecs,
-          max_tokens: 256,
+          max_tokens: MAX_TOKENS,
           temperature: 0,
           // 思考モードのあるモデル（LFM3 など）は思考させない
           chat_template_kwargs: { enable_thinking: false },
@@ -94,9 +103,11 @@ export function startLocalSession(
           `local LLM ${res.status}: ${(await res.text()).slice(0, 300)}`,
         );
       }
-      const message = ((await res.json()) as ChatResponse).choices?.[0]
-        ?.message;
+      const choice = ((await res.json()) as ChatResponse).choices?.[0];
+      const message = choice?.message;
       if (!message) throw new Error("local LLM returned no message");
+      let text = (message.content ?? "").trim();
+      if (choice.finish_reason === "length") text = cutAtSentence(text);
       const raw = message.tool_calls ?? [];
       if (raw.length > 0) {
         messages.push({
@@ -106,7 +117,7 @@ export function startLocalSession(
         });
       }
       return {
-        text: (message.content ?? "").trim(),
+        text,
         calls: raw.map((c) => ({
           id: c.id,
           name: c.function.name,

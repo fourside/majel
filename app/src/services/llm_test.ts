@@ -5,6 +5,7 @@ import {
   _trimHistory,
   chat,
   clearHistory,
+  NOT_DONE_REPLY,
   type LlmSession,
   type ModelReply,
   type SessionRequest,
@@ -128,12 +129,12 @@ test("chat > returns the model's text and keeps it in history", async () => {
   ]);
 });
 
-test("chat > runs tool calls and sends the results back to the model", async () => {
+test("chat > speaks a successful action's result without a second model call", async () => {
   clearHistory();
   const call = { id: "c1", name: "set_timer", args: { duration: "3分" } };
   const { start, seen } = fakeProvider([
     { text: "", calls: [call] },
-    { text: "3分のタイマーをセットしました。", calls: [] },
+    { text: "this second reply must not be used", calls: [] },
   ]);
   const ran: [string, unknown][] = [];
 
@@ -141,19 +142,94 @@ test("chat > runs tool calls and sends the results back to the model", async () 
     "3分のタイマー",
     async (name, args) => {
       ran.push([name, args]);
-      return '{"result":"ok"}';
+      return '{"result":"タイマーを3分にセットしました。"}';
     },
     start,
   );
 
-  assert.equal(reply, "3分のタイマーをセットしました。");
+  assert.equal(reply, "タイマーを3分にセットしました。");
   assert.deepEqual(ran, [["set_timer", { duration: "3分" }]]);
-  assert.deepEqual(seen.toolResults, [[{ call, result: '{"result":"ok"}' }]]);
-  // 履歴にはツールの途中経過を残さない
-  assert.deepEqual(
-    _conversationHistory.map((t) => t.role),
-    ["user", "assistant"],
+  assert.deepEqual(seen.toolResults, []); // the model was not asked again
+  // 実行したツールは assistant のターンに残す（次の依頼でモデルがツール実行を真似できるように）
+  assert.deepEqual(_conversationHistory, [
+    { role: "user", text: "3分のタイマー" },
+    {
+      role: "assistant",
+      text: "タイマーを3分にセットしました。",
+      tools: [
+        {
+          name: "set_timer",
+          args: { duration: "3分" },
+          result: '{"result":"タイマーを3分にセットしました。"}',
+        },
+      ],
+    },
+  ]);
+});
+
+test("chat > lets the model explain a failed action", async () => {
+  clearHistory();
+  const call = {
+    id: "c1",
+    name: "set_timer",
+    args: { duration: "いちじかん" },
+  };
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [call] },
+    { text: "何分にしますか？", calls: [] },
+  ]);
+
+  const reply = await chat(
+    "タイマー",
+    async () => '{"error":"解釈できません"}',
+    start,
   );
+
+  assert.equal(reply, "何分にしますか？");
+  assert.equal(seen.toolResults.length, 1);
+});
+
+test("chat > sends read results back for the model to phrase", async () => {
+  clearHistory();
+  const call = { id: "c1", name: "get_current_time", args: {} };
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [call] },
+    { text: "14時5分です。", calls: [] },
+  ]);
+
+  const reply = await chat("今何時", async () => '{"datetime":"14:05"}', start);
+
+  assert.equal(reply, "14時5分です。");
+  assert.deepEqual(seen.toolResults, [
+    [{ call, result: '{"datetime":"14:05"}' }],
+  ]);
+});
+
+test("chat > does not speak a claimed action that never ran", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "エアコンをオンにしました。", calls: [] },
+  ]);
+
+  const reply = await chat("エアコンつけて", noTools, start);
+
+  assert.equal(reply, NOT_DONE_REPLY);
+});
+
+test("chat > a failed action does not count as having acted", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "", calls: [{ name: "set_display", args: { power: false } }] },
+    { text: "画面を消しました。", calls: [] },
+  ]);
+
+  const reply = await chat(
+    "画面消して",
+    async () => '{"error":"接続できません"}',
+    start,
+  );
+
+  assert.equal(reply, NOT_DONE_REPLY);
 });
 
 test("chat > keeps only the head of long tool results in history", async () => {
