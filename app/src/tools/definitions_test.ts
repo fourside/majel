@@ -237,3 +237,76 @@ test("steppedBrightness > moves one step and stops at the ends", () => {
   assert.equal(steppedBrightness(20, "down"), 10);
   assert.equal(steppedBrightness(10, "down"), 10);
 });
+
+// ── 相対的な明るさ: 方向と値域の不変条件（レビュー #186 §5）──
+import fc from "fast-check";
+import { DISPLAY_OFF_MESSAGE } from "./definitions.ts";
+import { setPower } from "../services/display.ts";
+
+test("steppedBrightness > never moves the other way and stays in 0..100", () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 0, max: 100 }), (current) => {
+      const down = steppedBrightness(current, "down");
+      const up = steppedBrightness(current, "up");
+      return (
+        Number.isInteger(down) &&
+        Number.isInteger(up) &&
+        down >= 0 &&
+        up <= 100 &&
+        down <= current &&
+        up >= current
+      );
+    }),
+  );
+});
+
+test("steppedBrightness > below the relative floor, darker is a no-op (was: 5 -> 10)", () => {
+  for (const [current, down, up] of [
+    [0, 0, 20],
+    [5, 5, 25],
+    [9, 9, 29],
+    [10, 10, 30],
+    [20, 10, 40],
+    [99, 79, 100],
+    [100, 80, 100],
+  ] as const) {
+    assert.equal(
+      steppedBrightness(current, "down"),
+      down,
+      `down from ${current}`,
+    );
+    assert.equal(steppedBrightness(current, "up"), up, `up from ${current}`);
+  }
+});
+
+test("targetBrightness > never moves against the stated direction", () => {
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 0, max: 100 }),
+      fc.option(fc.integer({ min: 0, max: 100 }), { nil: undefined }),
+      fc.constantFrom("up" as const, "down" as const),
+      (current, absolute, change) => {
+        const next = targetBrightness(current, absolute, change)!;
+        return change === "up" ? next >= current : next <= current;
+      },
+    ),
+  );
+});
+
+test("executeTool > brightness on a dark screen does nothing and says so", async () => {
+  await setPower(false);
+  try {
+    for (const args of [{ brightness_change: "down" }, { brightness: 50 }]) {
+      const r = JSON.parse(await executeTool("set_display", args));
+      assert.equal(r.result, DISPLAY_OFF_MESSAGE);
+      assert.equal(r.brightness, undefined);
+    }
+    // 画面をつける指定があれば従う
+    const on = JSON.parse(
+      await executeTool("set_display", { power: true, brightness: 50 }),
+    );
+    assert.equal(on.power, true);
+  } finally {
+    await setPower(true);
+  }
+});

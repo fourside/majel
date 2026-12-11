@@ -1,6 +1,11 @@
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
-import { getBrightness, setBrightness, setPower } from "../services/display.ts";
+import {
+  getBrightness,
+  isDisplayOn,
+  setBrightness,
+  setPower,
+} from "../services/display.ts";
 import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
@@ -196,14 +201,27 @@ export const BRIGHTNESS_STEP = 20;
 export const BRIGHTNESS_MIN = 10;
 export const BRIGHTNESS_MAX = 100;
 
-/** 相対的な明るさの変更先。範囲の端にいれば同じ値を返す（呼び出し側で何もしなかったと伝える） */
+/**
+ * 相対的な明るさの変更先。逆向きには動かさない（down は current 以下、up は current 以上）。
+ * 絶対値の指定では 10% 未満にもできるので、そこから「暗くして」なら今のまま（呼び出し側で何もしなかったと伝える）
+ */
 export function steppedBrightness(
   current: number,
   change: "up" | "down",
 ): number {
-  const next = current + (change === "up" ? BRIGHTNESS_STEP : -BRIGHTNESS_STEP);
-  return Math.max(BRIGHTNESS_MIN, Math.min(BRIGHTNESS_MAX, next));
+  if (change === "down") {
+    return current <= BRIGHTNESS_MIN
+      ? current
+      : Math.max(BRIGHTNESS_MIN, current - BRIGHTNESS_STEP);
+  }
+  return current >= BRIGHTNESS_MAX
+    ? current
+    : Math.min(BRIGHTNESS_MAX, current + BRIGHTNESS_STEP);
 }
+
+/** 画面が消えているときに明るさだけを変えようとしたときの結果文（明るさを書くと画面がついてしまう） */
+export const DISPLAY_OFF_MESSAGE =
+  "画面が消えているので、明るさは変えていません。";
 
 /**
  * 明るさの変更先。絶対値と相対の両方が来たら（「明るくして」に 100 と up など）、
@@ -372,6 +390,10 @@ async function runTool(name: string, args: Args): Promise<string> {
             "power か brightness か brightness_change を指定してください。",
           retry: true,
         });
+      }
+      // バックライトに明るさを書くと画面がつく。「暗くして」で画面がついてはいけない
+      if (power === undefined && !isDisplayOn()) {
+        return JSON.stringify({ ok: true, result: DISPLAY_OFF_MESSAGE });
       }
       if (change) {
         const current = await getBrightness();

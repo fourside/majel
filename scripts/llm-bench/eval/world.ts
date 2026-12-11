@@ -5,6 +5,7 @@
 // one (v3: brightness_change, explicit resume_audio) for ablation.
 import {
   brightnessLimitMessage,
+  DISPLAY_OFF_MESSAGE,
   displayMessage,
   targetBrightness,
   type ToolDefinition,
@@ -82,6 +83,10 @@ export function createWorld(
       case "set_display": // v2, v3
         if (a.power === undefined && a.brightness === undefined && a.brightness_change === undefined) {
           return ok({ error: "power か brightness か brightness_change を指定してください。", retry: true });
+        }
+        // the real executor refuses to write brightness to a dark screen (it would turn it on)
+        if (a.power === undefined && !state.power) {
+          return ok({ ok: true, result: DISPLAY_OFF_MESSAGE });
         }
         if (a.brightness_change !== undefined) {
           const change = a.brightness_change as "up" | "down";
