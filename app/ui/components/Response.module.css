@@ -22,12 +22,34 @@
   align-items: center;
 }
 
+/* 5x5-pixel stepped diamond (3 px per pixel), matching the pixel fonts */
 .marker::before {
   content: "";
-  width: 9px;
-  height: 9px;
+  width: 15px;
+  height: 15px;
   background: currentColor;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  clip-path: polygon(
+    40% 0,
+    60% 0,
+    60% 20%,
+    80% 20%,
+    80% 40%,
+    100% 40%,
+    100% 60%,
+    80% 60%,
+    80% 80%,
+    60% 80%,
+    60% 100%,
+    40% 100%,
+    40% 80%,
+    20% 80%,
+    20% 60%,
+    0 60%,
+    0 40%,
+    20% 40%,
+    20% 20%,
+    40% 20%
+  );
 }
 
 /* reply: avatar and marker sit on the centre of the first text line */
