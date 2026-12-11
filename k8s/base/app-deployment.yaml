@@ -22,11 +22,6 @@ spec:
           ports:
             - containerPort: 3000
           env:
-            - name: OPENAI_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: majel-secrets
-                  key: openai-api-key
             - name: GEMINI_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -61,20 +56,11 @@ spec:
 
         - name: sensors
           image: ghcr.io/fourside/majel-sensors:latest
-          env:
-            - name: WAKEWORD_ENABLED
-              value: "false"
           volumeMounts:
             - name: shared
               mountPath: /tmp/majel
             - name: i2c
               mountPath: /dev/i2c-1
-            - name: snd
-              mountPath: /dev/snd
-            - name: alsa-conf
-              mountPath: /etc/asound.conf
-              subPath: asound.conf
-              readOnly: true
           resources:
             requests:
               memory: "128Mi"
@@ -84,6 +70,30 @@ spec:
               cpu: "500m"
           securityContext:
             privileged: true
+
+        # Voice assistant: wake word, Kanaria STT and VOICEVOX TTS run here; only the
+        # transcript goes to the app (localhost:3000). See voice/README.md.
+        - name: voice
+          image: ghcr.io/fourside/majel-voice:latest
+          volumeMounts:
+            - name: snd
+              mountPath: /dev/snd
+            - name: alsa-conf
+              mountPath: /etc/asound.conf
+              subPath: asound.conf
+              readOnly: true
+            - name: voice-models
+              mountPath: /models
+              readOnly: true
+          resources:
+            requests:
+              memory: "1Gi"
+              cpu: "200m"
+            limits:
+              memory: "1536Mi"
+              cpu: "4000m"
+          securityContext:
+            privileged: true  # /dev/snd
 
       volumes:
         - name: shared
@@ -103,6 +113,12 @@ spec:
         - name: alsa-conf
           configMap:
             name: majel-alsa-conf
+        # Kanaria / VOICEVOX files staged on the host (VOICEVOX terms are accepted
+        # interactively by its downloader, so they are not baked into the image)
+        - name: voice-models
+          hostPath:
+            path: /opt/majel/voice-models
+            type: Directory
         # ドット絵 GIF（著作物のためリポジトリに含めず、ホストに置く）
         - name: sprites
           hostPath:
