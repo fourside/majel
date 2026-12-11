@@ -42,3 +42,96 @@ for (const [input, want] of cases) {
     assert.deepStrictEqual(parseDuration(input), want);
   });
 }
+
+// ── 数の表記: Python の高速パスと共通の仕様（fastpath/numerals_fixture.json）──
+import { readFileSync } from "node:fs";
+import fc from "fast-check";
+import {
+  parseJapaneseNumber,
+  TIMER_MAX_SEC,
+  TIMER_MIN_SEC,
+} from "./duration.ts";
+
+const fixture = JSON.parse(
+  readFileSync(
+    new URL("../../../fastpath/numerals_fixture.json", import.meta.url),
+    "utf8",
+  ),
+) as { cases: [string, number | null][] };
+
+for (const [input, want] of fixture.cases) {
+  test(`parseJapaneseNumber > ${JSON.stringify(input)} -> ${want}`, () => {
+    assert.strictEqual(parseJapaneseNumber(input), want);
+  });
+}
+
+const DIGITS = ["", "", "二", "三", "四", "五", "六", "七", "八", "九"];
+/** 値から位取りの漢数字を作る（パーサとは別の、生成側の書き方） */
+function toKanji(n: number): string {
+  const [th, h, t, o] = [
+    Math.floor(n / 1000),
+    Math.floor(n / 100) % 10,
+    Math.floor(n / 10) % 10,
+    n % 10,
+  ];
+  const one = ["", "一", ...DIGITS.slice(2)];
+  return (
+    (th ? `${th === 1 ? "" : DIGITS[th]}千` : "") +
+      (h ? `${DIGITS[h]}百` : "") +
+      (t ? `${DIGITS[t]}十` : "") +
+      (o ? one[o] : "") || "〇"
+  );
+}
+
+test("parseJapaneseNumber > round-trips positional kanji 0..9999", () => {
+  fc.assert(
+    fc.property(fc.integer({ min: 0, max: 9999 }), (n) => {
+      return parseJapaneseNumber(toKanji(n)) === n;
+    }),
+  );
+});
+
+test("parseJapaneseNumber > a run of two or more bare digits is never read", () => {
+  const digit = fc.constantFrom(..."〇一二三四五六七八九");
+  fc.assert(
+    fc.property(fc.array(digit, { minLength: 2, maxLength: 4 }), (ds) => {
+      return parseJapaneseNumber(ds.join("")) === null;
+    }),
+  );
+});
+
+test("parseDuration > stays inside the timer range or refuses", () => {
+  fc.assert(
+    fc.property(
+      fc.integer({ min: 0, max: 30 }),
+      fc.integer({ min: 0, max: 99 }),
+      fc.integer({ min: 0, max: 99 }),
+      (h, m, s) => {
+        const text = `${h}時間${m}分${s}秒`;
+        const sec = h * 3600 + m * 60 + s;
+        const got = parseDuration(text);
+        return sec >= TIMER_MIN_SEC && sec <= TIMER_MAX_SEC
+          ? got === sec
+          : got === null;
+      },
+    ),
+  );
+});
+
+for (const [input, want] of [
+  ["一二分", null],
+  ["二〇分", null],
+  ["五〇秒", null],
+  ["二十五分", 1500],
+  ["百二十秒", 120],
+  ["０５分", 300],
+  ["一時間半", 5400],
+  ["180秒", 180],
+  ["5分じゃなくて10分", null],
+  ["24時間", null],
+  ["二百時間", null],
+] as const) {
+  test(`parseDuration > review case ${input} -> ${want}`, () => {
+    assert.strictEqual(parseDuration(input), want);
+  });
+}

@@ -48,7 +48,7 @@ const cases: Case[] = ["cases.jsonl", "holdout-p3.jsonl"].flatMap((f) =>
 );
 
 // ── parser process (A1: separate process, one JSON line per utterance) ──
-const child = spawn(a.python!, ["-I", new URL("parse.py", import.meta.url).pathname, "--serve"], {
+const child = spawn(a.python!, ["-I", new URL("../../fastpath/parse.py", import.meta.url).pathname, "--serve"], {
   stdio: ["pipe", "pipe", "inherit"],
 });
 const lines = createInterface({ input: child.stdout! })[Symbol.asyncIterator]();

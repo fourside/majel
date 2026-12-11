@@ -21,25 +21,46 @@ from hassil import Intents, recognize_all
 
 GRAMMAR = Path(__file__).with_name("majel_ja.yaml")
 
-KANJI_DIGIT = dict(zip("〇一二三四五六七八九", range(10)))
-# 単位の直前にある漢数字だけを数字にする（「一時停止」の「一」などには触れない）
-KANJI_NUMBER = re.compile(r"[〇一二三四五六七八九十百]+(?=(時間|じかん|分|ふん|ぷん|秒|びょう|パーセント|%))")
+# ── 日本語の数の表記（app/src/tools/duration.ts の parseJapaneseNumber と同じ仕様: numerals_fixture.json）──
+# 位取りの漢数字（二十五、百二十）と算用数字だけを読み、数字を並べた書き方（二〇、一二）は None
+_DIGIT = {d: i for i, d in enumerate("一二三四五六七八九", start=1)}
+_D = "[一二三四五六七八九]"
+_POSITIONAL = re.compile(rf"^(?:({_D})?(千))?(?:({_D})?(百))?(?:({_D})?(十))?({_D})?$")
+_ARABIC = re.compile(r"^[0-9]+(?:\.[0-9]+)?$")
 
 
-def _kanji_to_int(s: str) -> int:
-    total, digit = 0, 0
-    for ch in s:
-        if ch in "十百":
-            total += (digit or 1) * (10 if ch == "十" else 100)
-            digit = 0
-        else:
-            digit = KANJI_DIGIT[ch]
-    return total + digit
+def parse_japanese_number(text: str) -> float | int | None:
+    s = unicodedata.normalize("NFKC", text)
+    if _ARABIC.match(s):
+        return float(s) if "." in s else int(s)
+    if s in ("〇", "零"):
+        return 0
+    m = _POSITIONAL.match(s)
+    if not m or s == "":
+        return None
+    d1000, k1000, d100, k100, d10, k10, d1 = m.groups()
+    if d100 == "一" or d10 == "一":
+        return None
+
+    def place(d: str | None, k: str | None) -> int:
+        return (_DIGIT[d] if d else 1) if k else 0
+
+    return place(d1000, k1000) * 1000 + place(d100, k100) * 100 + place(d10, k10) * 10 + (_DIGIT[d1] if d1 else 0)
+
+
+# 単位の直前にある漢数字だけを数字にする（「一時停止」の「一」などには触れない）。
+# 読めない表記（「二〇分」「一二分」）は書き換えない → 文法の数値の範囲に当たらず unmatched になる
+KANJI_NUMBER = re.compile(r"[〇零一二三四五六七八九十百千]+(?=(時間|じかん|分|ふん|ぷん|秒|びょう|パーセント|%))")
+
+
+def _to_digits(m: re.Match) -> str:
+    n = parse_japanese_number(m.group(0))
+    return m.group(0) if n is None else str(n)
 
 
 def normalize(text: str) -> str:
     t = unicodedata.normalize("NFKC", text).strip()
-    return KANJI_NUMBER.sub(lambda m: str(_kanji_to_int(m.group(0))), t)
+    return KANJI_NUMBER.sub(_to_digits, t)
 
 
 def _seconds(e: dict) -> int:

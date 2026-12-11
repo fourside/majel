@@ -37,7 +37,7 @@ Phase 4 は別セッションで進行中（4A 評価器・空応答、4B ツー
 1. 文法の調整には **dev split（55 ターン）とプロンプトの対照表の発話だけ**を使う。
 2. 文法を commit `a10a938`（`majel_ja.yaml` sha256 先頭 `00b259b2b99e8bc8`）で凍結。
 3. 凍結後に regression / regression-p2 / holdout-p3 を **1 回だけ**採点。holdout-p3 は Phase 3 で開封済み（＝回帰用）なので、独立した評価ではない。Phase 4E の新 holdout と、ユーザーの手書き発話（`majel-utterances.md`、未作成）は**参照していない**。
-4. 反例テスト: 文法が受け付ける文を hassil の sampler で全生成（2,448 文）し、否定・引用・仮定・質問に変形して一つも一致しないことを確認（`scripts/oss-eval/parse_test.py`）。
+4. 反例テスト: 文法が受け付ける文を hassil の sampler で全生成（2,448 文）し、否定・引用・仮定・質問に変形して一つも一致しないことを確認（`fastpath/parse_test.py`）。
 
 ## 資源予算
 

@@ -1,6 +1,6 @@
 """高速パス PoC の反例テスト。
 
-  <venv>/bin/python -I scripts/oss-eval/parse_test.py
+  <venv>/bin/python -I fastpath/parse_test.py
 
 1. OSS 評価プロンプトの対照表（意味として期待する結果）
 2. 文法が受け付ける文をすべて生成し、否定・引用・質問・仮定に変形したものが一つも一致しないこと
@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from hassil.sample import sample_intents  # noqa: E402
 
-from parse import load, parse  # noqa: E402
+from parse import load, parse, parse_japanese_number  # noqa: E402
 
 INTENTS = load()
 
@@ -77,6 +77,26 @@ class ContrastTable(unittest.TestCase):
         self.assertEqual(command("一時停止")["tool"], "pause_audio")
         self.assertEqual(command("画面消して")["tool"], "set_display")
         self.assertEqual(command("タイマー止めて")["tool"], "cancel_timer")
+
+
+class Numerals(unittest.TestCase):
+    """app/src/tools/duration_test.ts と同じ fixture（言語をまたいで同じ意味に読む）"""
+
+    def test_shared_fixture(self):
+        import json
+
+        cases = json.loads((Path(__file__).parent / "numerals_fixture.json").read_text(encoding="utf-8"))["cases"]
+        for text, want in cases:
+            with self.subTest(text):
+                self.assertEqual(parse_japanese_number(text), want)
+
+    def test_review_cases_do_not_misread(self):
+        for t in ["一二分のタイマー", "二〇分のタイマー", "明るさを五〇%にして", "明るさを二〇パーセントにして"]:
+            with self.subTest(t):
+                self.assertEqual(kind(t), "unmatched")
+        self.assertEqual(command("二十五分のタイマー")["args"]["duration"], "1500秒")
+        self.assertEqual(command("０５分のタイマー")["args"]["duration"], "300秒")
+        self.assertEqual(command("明るさを五十%にして")["args"], {"brightness": 50})
 
 
 MUTATIONS = [

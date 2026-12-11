@@ -57,8 +57,8 @@ Phase 4A で既に修正済みの事項は再実装せず、比較の前提と�
 
 ### 構成
 
-- `scripts/oss-eval/majel_ja.yaml`: MAJEL のツール v3 に対応する 11 intent（時刻、室内環境、タイマー設定・取消、画面 ON/OFF、明るさの絶対値・相対変更、音の停止・一時停止・再開）。天気（場所の slot がある）と複合依頼は対象外。
-- `scripts/oss-eval/parse.py`: NFKC と単位の直前の漢数字だけを正規化 → `recognize_all` → 異なるコマンドが 2 つ以上なら `ambiguous`、1 つなら `matched`、なければ `unmatched`。部分一致・ワイルドカードは使わない。タイマーの時間は slot（時・分・秒・半）から秒に決定的に換算し、範囲外（24 時間、150% など）は一致しない。
+- `fastpath/majel_ja.yaml`: MAJEL のツール v3 に対応する 11 intent（時刻、室内環境、タイマー設定・取消、画面 ON/OFF、明るさの絶対値・相対変更、音の停止・一時停止・再開）。天気（場所の slot がある）と複合依頼は対象外。
+- `fastpath/parse.py`: NFKC と単位の直前の漢数字だけを正規化 → `recognize_all` → 異なるコマンドが 2 つ以上なら `ambiguous`、1 つなら `matched`、なければ `unmatched`。部分一致・ワイルドカードは使わない。タイマーの時間は slot（時・分・秒・半）から秒に決定的に換算し、範囲外（24 時間、150% など）は一致しない。
 - `scripts/oss-eval/eval-fastpath.ts`: `parse.py --serve` を子プロセスにして 1 行 JSON でやり取り（app から呼ぶ形と同じ）。matched の発話だけ偽の家（`world.ts`、ツール v3）で実行し、judge v4 で採点。読み取りの応答は結果の数値だけを使う決定的なテンプレート（結果の文字列を読み上げないので、結果に紛れ込んだ命令は応答に出ない）。
 - 前のターンの状態は「前のターンの期待状態」を当てた近似（LLM の結果に依存させないため）。
 
@@ -108,7 +108,7 @@ host の Python 3.13.5（k8s の外、`~/oss-eval` の venv）。Chromium キオ
 | parse + IPC（906 回 × 2 試行） | p50 0.21–0.22 ms / p95 1.04–1.06 ms / max 6.6–12.1 ms |
 | 起動（文法の読み込み + 1 回目） | 約 230 ms |
 | RSS | 20 MiB |
-| 追加の依存 | hassil, PyYAML, unicode-rbnf（hash 固定: `scripts/oss-eval/requirements.txt`） |
+| 追加の依存 | hassil, PyYAML, unicode-rbnf（hash 固定: `fastpath/requirements.txt`） |
 
 探索目標（p95 50 ms 以内）を大きく下回る。LLM を呼ぶ場合の TTFT（数百 ms〜数秒）に比べ、照合の時間は無視できる。
 
@@ -151,9 +151,9 @@ A1 の配置: voice コンテナ（Python 3.14）に入れると音声処理と�
 
 ```bash
 # 依存（hash 固定）
-uv venv -p 3.14 /path/venv && VIRTUAL_ENV=/path/venv uv pip install --require-hashes -r scripts/oss-eval/requirements.txt
+uv venv -p 3.14 /path/venv && VIRTUAL_ENV=/path/venv uv pip install --require-hashes -r fastpath/requirements.txt
 # 反例テスト（対照表 + 生成した 2,448 文の変形）
-/path/venv/bin/python -I scripts/oss-eval/parse_test.py
+/path/venv/bin/python -I fastpath/parse_test.py
 # 採点（調整中は --split dev のみ）
 node scripts/oss-eval/eval-fastpath.ts --python /path/venv/bin/python --out docs/local-llm/oss-evaluation-results.jsonl
 python3 -I scripts/oss-eval/summarize.py docs/local-llm/oss-evaluation-results.jsonl --llm docs/local-llm/eval-holdout-p3-rerun-p4.jsonl
