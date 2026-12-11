@@ -6,7 +6,7 @@
 import {
   brightnessLimitMessage,
   displayMessage,
-  steppedBrightness,
+  targetBrightness,
   type ToolDefinition,
   timerMessage,
   validateArgs,
@@ -83,15 +83,9 @@ export function createWorld(
         if (a.power === undefined && a.brightness === undefined && a.brightness_change === undefined) {
           return ok({ error: "power か brightness か brightness_change を指定してください。", retry: true });
         }
-        if (a.brightness !== undefined && a.brightness_change !== undefined) {
-          return ok({
-            error: "brightness と brightness_change はどちらか一方だけ指定してください。",
-            retry: true,
-          });
-        }
         if (a.brightness_change !== undefined) {
           const change = a.brightness_change as "up" | "down";
-          const next = steppedBrightness(state.brightness, change);
+          const next = targetBrightness(state.brightness, a.brightness as number | undefined, change)!;
           if (next === state.brightness && a.power === undefined) {
             return ok({ ok: true, brightness: next, result: brightnessLimitMessage(change) });
           }

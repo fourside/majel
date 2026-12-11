@@ -135,7 +135,7 @@ export const toolDefinitions: ToolDefinition[] = [
     kind: "action",
     domain: "audio",
     description:
-      "再生中の音を一時停止する（あとで続きから再開できる）。「一時停止」「ちょっと止めて」など。",
+      "再生中のオーディオを一時停止する。「一時停止」「ポーズ」など。",
     parameters: {
       type: "object",
       properties: {},
@@ -146,8 +146,7 @@ export const toolDefinitions: ToolDefinition[] = [
     name: "resume_audio",
     kind: "action",
     domain: "audio",
-    description:
-      "一時停止した音を続きから再生する。「再開して」「続きを流して」など。",
+    description: "一時停止中のオーディオを再開する。「再開して」「続き」など。",
     parameters: {
       type: "object",
       properties: {},
@@ -204,6 +203,22 @@ export function steppedBrightness(
 ): number {
   const next = current + (change === "up" ? BRIGHTNESS_STEP : -BRIGHTNESS_STEP);
   return Math.max(BRIGHTNESS_MIN, Math.min(BRIGHTNESS_MAX, next));
+}
+
+/**
+ * 明るさの変更先。絶対値と相対の両方が来たら（「明るくして」に 100 と up など）、
+ * 絶対値がその方向に動くときだけ絶対値を使い、そうでなければ 1 段だけ動かす
+ */
+export function targetBrightness(
+  current: number,
+  absolute: number | undefined,
+  change: "up" | "down" | undefined,
+): number | undefined {
+  if (!change) return absolute;
+  const agrees =
+    absolute !== undefined &&
+    (change === "up" ? absolute > current : absolute < current);
+  return agrees ? absolute : steppedBrightness(current, change);
 }
 
 /** 範囲の端で変えられなかったときの結果文 */
@@ -358,13 +373,6 @@ async function runTool(name: string, args: Args): Promise<string> {
           retry: true,
         });
       }
-      if (brightness !== undefined && change) {
-        return JSON.stringify({
-          error:
-            "brightness と brightness_change はどちらか一方だけ指定してください。",
-          retry: true,
-        });
-      }
       if (change) {
         const current = await getBrightness();
         if (current === null) {
@@ -372,7 +380,7 @@ async function runTool(name: string, args: Args): Promise<string> {
             error: "現在の明るさを取得できませんでした。",
           });
         }
-        const next = steppedBrightness(current, change);
+        const next = targetBrightness(current, brightness, change)!;
         if (next === current && power === undefined) {
           return JSON.stringify({
             ok: true,

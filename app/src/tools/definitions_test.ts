@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   steppedBrightness,
+  targetBrightness,
   displayMessage,
   executeTool,
   toolDefinitions,
@@ -220,12 +221,12 @@ test("validateArgs > rejects a value outside the enum, retryable", async () => {
   });
 });
 
-test("executeTool > set_display refuses an absolute and a relative brightness together", async () => {
-  const result = await executeTool("set_display", {
-    brightness: 50,
-    brightness_change: "down",
-  });
-  assert.equal(JSON.parse(result).retry, true);
+test("targetBrightness > with both, the absolute value wins only if it moves the stated way", () => {
+  assert.equal(targetBrightness(70, 100, "up"), 100);
+  assert.equal(targetBrightness(70, 30, "up"), 90);
+  assert.equal(targetBrightness(70, 50, "down"), 50);
+  assert.equal(targetBrightness(70, undefined, "down"), 50);
+  assert.equal(targetBrightness(70, 40, undefined), 40);
 });
 
 test("steppedBrightness > moves one step and stops at the ends", () => {
