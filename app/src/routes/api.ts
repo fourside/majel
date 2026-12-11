@@ -78,7 +78,7 @@ const MAX_VOICE_TEXT = 500;
 /** 音声アシスタント: voice コンテナが文字起こしした依頼文 → LLM の応答文
  *  音声の録音・文字起こし・読み上げは voice コンテナ（Pi 上）で行う */
 apiRoutes.post("/voice", async (c) => {
-  if (!config.geminiApiKey) {
+  if (config.llmProvider === "gemini" && !config.geminiApiKey) {
     return c.json({ error: "GEMINI_API_KEY is not set" }, 503);
   }
   const body = await c.req.json().catch(() => null);

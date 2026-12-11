@@ -1,6 +1,11 @@
 import { config } from "../config.ts";
-import { type Content, generateContent, partsOf, textOf } from "./gemini.ts";
-import { executeTool, toolDefinitions } from "../tools/definitions.ts";
+import { startGeminiSession } from "./gemini.ts";
+import { startLocalSession } from "./local-llm.ts";
+import {
+  executeTool,
+  type ToolDefinition,
+  toolDefinitions,
+} from "../tools/definitions.ts";
 
 export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
@@ -18,18 +23,42 @@ Mostly Adequate Japanese Environment Listener の略です。
 - できない依頼（ツールにない操作）は、ツールを使わずにできないと伝える
 - 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）`;
 
-const tools = [
-  {
-    functionDeclarations: toolDefinitions.map((t) => ({
-      name: t.name,
-      description: t.description,
-      parametersJsonSchema: t.parameters,
-    })),
-  },
-];
+/** 会話の 1 ターン（接続先に依存しない形。ツールの途中経過は残さない） */
+export interface Turn {
+  role: "user" | "assistant";
+  text: string;
+}
 
-/** ユーザー発話と最終応答だけを残す（ツール呼び出しの途中経過は残さない） */
-const conversationHistory: Content[] = [];
+/** モデルが出したツール呼び出し。args は未検証（executeTool が検証する） */
+export interface ToolCall {
+  id?: string;
+  name: string;
+  args: unknown;
+}
+
+export interface ModelReply {
+  text: string;
+  calls: ToolCall[];
+}
+
+/** 1 回の依頼の間だけ続く、接続先ごとのやり取り（メッセージ形式は接続先が持つ） */
+export interface LlmSession {
+  next(): Promise<ModelReply>;
+  addToolResults(results: { call: ToolCall; result: string }[]): void;
+}
+
+export interface SessionRequest {
+  system: string;
+  tools: ToolDefinition[];
+  history: Turn[];
+}
+
+export type StartSession = (request: SessionRequest) => LlmSession;
+
+const startSession: StartSession =
+  config.llmProvider === "local" ? startLocalSession : startGeminiSession;
+
+const conversationHistory: Turn[] = [];
 const MAX_HISTORY = 20;
 const MAX_TOOL_ROUNDS = 5;
 
@@ -40,68 +69,51 @@ function trimHistory<T>(history: T[], max: number): void {
   }
 }
 
-/** function calling 対応のチャット。ツール呼び出しがあれば自動で処理する。 */
+/** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
-  runTool: typeof executeTool = executeTool,
+  runTool: (name: string, args: unknown) => Promise<string> = executeTool,
+  start: StartSession = startSession,
 ): Promise<string> {
-  conversationHistory.push({ role: "user", parts: [{ text: userMessage }] });
+  conversationHistory.push({ role: "user", text: userMessage });
   trimHistory(conversationHistory, MAX_HISTORY);
   // 先頭は user でなければならない
-  while (conversationHistory[0]?.role === "model") conversationHistory.shift();
+  while (conversationHistory[0]?.role === "assistant") {
+    conversationHistory.shift();
+  }
 
-  const contents: Content[] = [...conversationHistory];
-
-  console.log("Thinking...");
-  const start = performance.now();
+  const session = start({
+    system: SYSTEM_PROMPT,
+    tools: toolDefinitions,
+    history: [...conversationHistory],
+  });
+  console.log(`Thinking... (${config.llmProvider})`);
+  const t0 = performance.now();
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const response = await generateContent(config.llmModels, {
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents,
-      tools,
-      generationConfig: {
-        maxOutputTokens: 1024,
-        ...config.llmGenerationConfig,
-      },
-    });
-    const parts = partsOf(response);
-    const calls = parts.filter((p) => p.functionCall);
-
-    // ツール呼び出しがなければ最終応答
-    if (calls.length === 0) {
-      const assistantText = textOf(parts);
-      conversationHistory.push({
-        role: "model",
-        parts: [{ text: assistantText }],
-      });
-
-      const elapsed = Math.round(performance.now() - start);
-      console.log(`Response (${elapsed}ms): ${assistantText}`);
-      return assistantText;
+    const reply = await session.next();
+    if (reply.calls.length === 0) {
+      conversationHistory.push({ role: "assistant", text: reply.text });
+      console.log(
+        `Response (${Math.round(performance.now() - t0)}ms): ${reply.text}`,
+      );
+      return reply.text;
     }
-
-    // モデルの応答は thoughtSignature ごとそのまま返す
-    contents.push({ role: "model", parts });
-
     const results = await Promise.all(
-      calls.map(async ({ functionCall }) => {
-        const { id, name, args = {} } = functionCall!;
-        console.log(`Tool call: ${name}(${JSON.stringify(args)})`);
-        const result = await runTool(name, args);
+      reply.calls.map(async (call) => {
+        console.log(`Tool call: ${call.name}(${JSON.stringify(call.args)})`);
+        const result = await runTool(call.name, call.args);
         console.log(`Tool result: ${result}`);
-        return {
-          functionResponse: { id, name, response: JSON.parse(result) },
-        };
+        return { call, result };
       }),
     );
-    contents.push({ role: "user", parts: results });
+    session.addToolResults(results);
   }
 
   // MAX_TOOL_ROUNDS に達した場合のフォールバック
   const fallback =
     "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？";
-  conversationHistory.push({ role: "model", parts: [{ text: fallback }] });
+  conversationHistory.push({ role: "assistant", text: fallback });
   return fallback;
 }
 

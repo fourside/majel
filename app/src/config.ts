@@ -1,9 +1,22 @@
+/** 環境変数 LLM_PROVIDER。打ち間違いで黙ってクラウドに送らないよう、不明な値では起動しない */
+export function parseProvider(value: string | undefined): "gemini" | "local" {
+  if (value === undefined || value === "" || value === "gemini")
+    return "gemini";
+  if (value === "local") return "local";
+  throw new Error(`LLM_PROVIDER must be "gemini" or "local", got "${value}"`);
+}
+
 export const config = {
   /** Gemini API キー（音声アシスタントの応答）。未設定なら /api/voice は 503 */
   geminiApiKey: process.env.GEMINI_API_KEY ?? "",
 
   /** サーバーポート */
   port: parseInt(process.env.PORT ?? "3000"),
+
+  /** LLM の接続先。local は llama-server（OpenAI 互換 API）。local のとき外部 LLM には送らない */
+  llmProvider: parseProvider(process.env.LLM_PROVIDER),
+  /** local のときの llama-server の URL（同一 Pod 内の 127.0.0.1 を想定） */
+  localLlmUrl: process.env.LOCAL_LLM_URL ?? "http://127.0.0.1:8081",
 
   /** LLM モデル。先頭が混雑（503/429）していたら次を使う */
   llmModels: ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
