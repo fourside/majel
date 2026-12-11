@@ -5,9 +5,12 @@
 set -euo pipefail
 
 WORK=${WORK:-$HOME/llm-bench}
-BUILD=${BUILD:-build-kleidi}
+BUILD=${BUILD:-build-nokleidi} # KleidiAI was slower on A76 (no i8mm); see bench results
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=8081
+# extra llama-server flags, e.g. SERVER_ARGS="-ub 128 -cms 0 -cram 512"; RUN tags the results
+SERVER_ARGS=${SERVER_ARGS:-}
+RUN=${RUN:-default}
 mkdir -p "$WORK/results"
 ids=("$@")
 (( ${#ids[@]} )) || ids=(lfm25jp-q40 lfm3-qadq40 qwen35-08b-q40)
@@ -15,9 +18,9 @@ ids=("$@")
 for id in "${ids[@]}"; do
   file=$(awk -F'\t' -v id="$id" '$1==id{print $4}' "$HERE/models.tsv")
   [[ -n $file ]] || { echo "FAILED unknown model $id"; continue; }
-  log=$WORK/results/server-$id.log
+  log=$WORK/results/server-$id-$RUN.log
   "$WORK/llama.cpp/$BUILD/bin/llama-server" -m "$WORK/models/$file" --host 127.0.0.1 --port $PORT \
-    -c 2048 -np 1 -t 4 -tb 4 --jinja --cache-prompt >"$log" 2>&1 &
+    -c 2048 -np 1 -t 4 -tb 4 --jinja --cache-prompt $SERVER_ARGS >"$log" 2>&1 &
   pid=$!
   trap 'kill $pid 2>/dev/null || true' EXIT
   for _ in $(seq 120); do
@@ -28,7 +31,7 @@ for id in "${ids[@]}"; do
   if ! curl -sf "http://127.0.0.1:$PORT/health" >/dev/null; then
     echo "FAILED $id server did not start"; tail -5 "$log"; kill $pid 2>/dev/null || true; continue
   fi
-  python3 -I "$HERE/probe.py" --model-id "$id" --out "$WORK/results/probe.jsonl" --url "http://127.0.0.1:$PORT" \
+  python3 -I "$HERE/probe.py" --model-id "$id" --run "$RUN" --out "$WORK/results/probe.jsonl" --url "http://127.0.0.1:$PORT" \
     || echo "FAILED $id probe exited $?"
   kill $pid; wait $pid 2>/dev/null || true
   trap - EXIT

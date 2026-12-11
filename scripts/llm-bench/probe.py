@@ -101,6 +101,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model-id", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--run", default="default", help="tag for server settings")
     ap.add_argument("--url", default="http://127.0.0.1:8081")
     ap.add_argument("--repeat", type=int, default=2)
     ap.add_argument("--max-tokens", type=int, default=128)
@@ -132,7 +133,7 @@ def main() -> None:
             except Exception as e:  # noqa: BLE001 - record and keep going
                 r, ok, why = {"error": repr(e)}, False, "error"
             cache = "cold" if rep == 0 and i == 0 else "warm_prefix"
-            rec = {"model_id": a.model_id, "case_id": case["id"], "rep": rep, "cache": cache, "pass": ok, "why": why, **r}
+            rec = {"model_id": a.model_id, "run": a.run, "case_id": case["id"], "rep": rep, "cache": cache, "pass": ok, "why": why, **r}
             out.write(json.dumps(rec, ensure_ascii=False) + "\n")
             out.flush()
             n += 1
