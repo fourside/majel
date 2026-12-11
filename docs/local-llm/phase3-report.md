@@ -140,3 +140,28 @@
 - `eval.jsonl` / `eval-rejudged.jsonl`：公開データでの全実行
 - `eval-holdout-p3.jsonl` / `eval-holdout-p3-rejudged.jsonl`：holdout-p3 での最終評価（2つの構成）
 - 合成データだけで、実際の会話や個人情報は含まない
+
+## コードとデータの場所
+
+この報告書の PR には文書だけを含めている。実装、評価の仕組み、生データはブランチ `feat/local-llm-provider` にある。
+
+| 内容 | パス |
+|---|---|
+| Router と Gate（意図の判定、発話の根拠の確認） | `app/src/services/intent.ts` |
+| 会話の往復（順番の実行、複数の依頼、失敗の報告、Gate のやり直し、捏造の差し替え） | `app/src/services/llm.ts` |
+| ツールの定義（read / action、領域、retry） | `app/src/tools/definitions.ts` |
+| 評価器 | `scripts/llm-bench/eval/judge.ts`、`world.ts`、`judge_test.ts`、`metrics.ts`、`rejudge.ts` |
+| ケースの書き方、形式の検証 | `scripts/llm-bench/eval/CASES.md`、`validate-cases.ts` |
+| ケース | `scripts/llm-bench/eval/cases.jsonl`（dev、regression-p2、regression）、`holdout-p3.jsonl`（使用済み） |
+| 指標の一覧 | `docs/local-llm/phase3-metrics.md`（この PR にも含む） |
+
+## レビューで見てほしい点
+
+1. **判定の妥当性**：NO-GO と判定したことと、事前に固定した基準（95% / 95% / 違反0 / recall 80%）の水準。家庭の低リスクな操作に限るなら、CONDITIONAL GO の条件をどう置くべきか
+2. **採点**：
+   - 操作ごとの効果で採点する方式と、5つの軸の分け方
+   - 採点専用の完了報告の検出（誤検出と見落とし）
+   - 保留の判定が質問や断りの語に頼っている点
+3. **holdout の独立性**：文脈を共有しないサブエージェントが、ケースの書き方の説明書だけを見て作成した。人間が作るケースと比べた偏り。次の holdout をどう作るべきか
+4. **Router と Gate の設計**：ルールの網羅性が recall の上限になる問題への対処。学習する分類器と組み合わせる方針で良いか。ツールの呼び出しを禁止するモードで答えさせる設計の是非
+5. **次の一手の優先順位**：学習する意図の判定、相対的な操作をコードに任せる、語彙を広げる、英語の検出、ファインチューニング
