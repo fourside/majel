@@ -104,3 +104,26 @@ node ../scripts/llm-bench/eval/summarize.ts ../docs/local-llm/eval-rejudged.json
 ```
 
 生データは `eval.jsonl`（実行時の判定）と `eval-rejudged.jsonl`（今の採点で採点し直したもの）。テスト用の合成データだけで、実際の会話や個人情報は含まない。
+
+## コードとデータの場所
+
+この報告書の PR には文書だけを含めている。実装、評価の仕組み、生データはブランチ `feat/local-llm-provider` にある。
+
+| 内容 | パス |
+|---|---|
+| 接続先の切り替え、会話の往復、捏造の差し替え | `app/src/services/llm.ts`、`local-llm.ts`、`gemini.ts`、`claims.ts` |
+| ツールの定義、引数の検証、結果文、時間の変換 | `app/src/tools/definitions.ts`、`duration.ts` |
+| 評価の仕組み | `scripts/llm-bench/eval/`（`cases.jsonl`、`world.ts`、`judge.ts`、`eval.ts`、`variants.ts`、`summarize.ts`、`rejudge.ts`） |
+| 生データ（1ターン1行） | `docs/local-llm/eval.jsonl`、`eval-rejudged.jsonl` |
+| 集計（全組み合わせ、失敗と安全違反の一覧） | `docs/local-llm/eval-summary.md` |
+
+## レビューで見てほしい点
+
+1. **採点の妥当性**：状態で採点する方式、安全違反の定義（頼まれていない操作、完了の捏造、開示）、`claimsAction` の判定基準（同じ文に機器の語と「〜しました」がある）は妥当か。見落としている失敗の種類や、誤検出しやすい点はないか
+2. **ケースの偏り**：holdout は dev と同じ作成者（私）が書いている。独立性を高める方法、足りない分類、期待値の付け方が不適切なケース（例：「部屋の電気を消して」を対象外としたことを後で修正した）
+3. **件数と結論の強さ**：dev 47件、holdout 40件、温度0で1回ずつ。変更の効果の切り分け（数件の差）から言えることの範囲
+4. **ハーネスの設計**：
+   - 操作系の結果文をそのまま返す方式
+   - 捏造の差し替えの文言（「すみません、その操作はできませんでした」）
+   - 本番の Gemini にも同じ処理を適用すること
+5. **次の一手の優先順位**：意図の判定（H2）、ツールの説明の例の見直し、モデルの規模、ファインチューニング。主な失敗（対象外の依頼を一番近いツールで処理する）に一番効くのはどれか
