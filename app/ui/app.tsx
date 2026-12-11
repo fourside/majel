@@ -6,6 +6,8 @@ import { Sensors } from "./components/Sensors.tsx";
 import { DateLabel } from "./components/DateLabel.tsx";
 import { Sprite } from "./components/Sprite.tsx";
 import { HourlyAnnounce } from "./components/HourlyAnnounce.tsx";
+import { VoicePanel } from "./components/VoicePanel.tsx";
+import { voiceView } from "./voice.ts";
 
 const WS_RETRY_MAX = 60000;
 
@@ -57,7 +59,7 @@ export function App() {
   }, []);
 
   return (
-    <>
+    <div class={voiceView.value === "idle" ? "dashboard" : "dashboard voice"}>
       <div class="left">
         <DateLabel />
         <Clock />
@@ -65,9 +67,9 @@ export function App() {
       </div>
       <div class="right">
         <Weather />
-        <Sensors />
+        {voiceView.value === "idle" ? <Sensors /> : <VoicePanel />}
       </div>
       <HourlyAnnounce />
-    </>
+    </div>
   );
 }

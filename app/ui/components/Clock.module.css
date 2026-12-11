@@ -1,5 +1,6 @@
 .clock {
-  font-size: 60px;
+  font-size: var(--clock-size, 60px);
+  transition: font-size 0.3s var(--ease-out-quint);
   line-height: 1;
   perspective: 400px;
   display: flex;

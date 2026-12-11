@@ -6,7 +6,7 @@ transcript goes to the app.
 
 | File | Role |
 |---|---|
-| `listener.py` | Main loop: wake word → beep → record (noise-floor VAD) → STT → app → TTS → play |
+| `listener.py` | Main loop: wake word → dashboard shows it is listening (beep only if the display is off) → record (noise-floor VAD) → STT → app → TTS → play |
 | `wake.py` | Wake-word scoring, openwakeword-compatible, numpy + onnxruntime only |
 | `stt.py` | Kanaria v1.0 Japanese ASR (RNN-T, ONNX). Pi 5: RTF ~0.09 (4 s request ≈ 0.35 s) |
 | `tts.py` | VOICEVOX CORE. Pi 5: RTF ~0.9, so replies are synthesized per sentence and played while the next one is synthesized |

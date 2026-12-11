@@ -134,6 +134,26 @@ def record_request(mic: Mic, speech_rms: float) -> np.ndarray | None:
     return np.concatenate(frames)
 
 
+def post_phase(phase: str) -> bool:
+    """Tell the app the conversation state (shown on the dashboard).
+
+    Returns whether the display is on; when it is off (or the app is down) the
+    caller falls back to a beep so the wake word still gets feedback.
+    """
+    req = urllib.request.Request(
+        f"{APP_URL}/api/voice/phase",
+        data=json.dumps({"phase": phase}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3) as res:
+            return bool(json.load(res).get("displayOn", False))
+    except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        log(f"phase {phase}: app unreachable: {e}")
+        return False
+
+
 def ask_app(text: str) -> tuple[str, bool]:
     """POST the transcript to /api/voice. Returns (reply, skip_followup)."""
     req = urllib.request.Request(
@@ -163,8 +183,16 @@ class Assistant:
         log(f"models loaded in {time.monotonic() - t:.1f}s")
 
     def conversation(self, mic: Mic, speech_rms: float) -> None:
-        play(self.beep)
-        mic.discard(0.2)  # the beep's echo
+        try:
+            self._conversation(mic, speech_rms)
+        finally:
+            post_phase("done")
+
+    def _conversation(self, mic: Mic, speech_rms: float) -> None:
+        # The dashboard shows that MAJEL is listening; beep only if nobody can see it
+        if not post_phase("listening"):
+            play(self.beep)
+            mic.discard(0.2)  # the beep's echo
         for turn in range(1 + FOLLOWUP_MAX_TURNS):
             audio = record_request(mic, speech_rms)
             if audio is None:

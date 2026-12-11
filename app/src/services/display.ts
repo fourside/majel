@@ -80,9 +80,13 @@ export async function setBrightness(percent: number): Promise<void> {
   await writeBacklight(value, `setBrightness(${percent}%)`);
 }
 
+/** 最後に setPower した状態（スケジューラーでも音声コマンドでも更新される） */
+let powerOn = true;
+
 /** ディスプレイの電源をオン/オフ */
 export async function setPower(on: boolean): Promise<void> {
   await writeBacklight(on ? MAX_BRIGHTNESS : 0, `setPower(${on})`);
+  powerOn = on;
 }
 
 /** 現在の明るさを取得（0〜100%） */
@@ -123,9 +127,9 @@ export function startScheduler(): void {
   schedulerTimerId = setInterval(tick, 60_000);
 }
 
-/** スケジューラーが管理する現在の電源状態 */
+/** 現在の電源状態（スケジュールと音声コマンドの両方を反映） */
 export function isDisplayOn(): boolean {
-  return lastPower !== false;
+  return powerOn;
 }
 
 // テスト用にexport

@@ -10,6 +10,7 @@ import {
   type TimerData,
   timerData,
 } from "./signals.ts";
+import { onVoicePhase } from "./voice.ts";
 
 // ── Message types ──
 
@@ -90,6 +91,7 @@ export function handleWsMessage(raw: unknown): void {
     if (response) {
       responseText.value = response;
     }
+    onVoicePhase(phase, responseText.value ?? undefined);
   }
 }
 

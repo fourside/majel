@@ -3,7 +3,12 @@ import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory } from "../services/llm.ts";
 import * as audioPlayer from "../services/audio-player.ts";
-import { getBrightness, setBrightness, setPower } from "../services/display.ts";
+import {
+  getBrightness,
+  isDisplayOn,
+  setBrightness,
+  setPower,
+} from "../services/display.ts";
 import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import { listSprites } from "../services/sprites.ts";
 import { config } from "../config.ts";
@@ -53,6 +58,18 @@ apiRoutes.get("/sprites", async (c) => {
 /** センサー現在値 + 照度履歴 */
 apiRoutes.get("/sensors", (c) => {
   return c.json(getSensorData());
+});
+
+/** 音声アシスタントの状態（voice コンテナから）: ウェイクワード検出 / 会話終了。
+ *  画面に反映し、画面が消えているか返す（消えていれば voice 側がビープで知らせる） */
+apiRoutes.post("/voice/phase", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const phase: unknown = body?.phase;
+  if (phase !== "listening" && phase !== "done") {
+    return c.json({ error: "phase must be listening or done" }, 400);
+  }
+  broadcast("status", { phase });
+  return c.json({ displayOn: isDisplayOn() });
 });
 
 /** 音声アシスタントへの依頼文の上限（文字数） */

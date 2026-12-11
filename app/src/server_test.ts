@@ -122,3 +122,28 @@ test("voice > returns the LLM reply for the transcript", async () => {
   assert.deepStrictEqual(fetchMock.mock.callCount(), 1);
   mock.restoreAll();
 });
+
+test("voice phase > accepts listening and done, reports the display state", async () => {
+  for (const phase of ["listening", "done"]) {
+    const res = await app.request(
+      req("/api/voice/phase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phase }),
+      }),
+    );
+    assert.deepStrictEqual(res.status, 200);
+    assert.deepStrictEqual(typeof (await res.json()).displayOn, "boolean");
+  }
+});
+
+test("voice phase > rejects other phases", async () => {
+  const res = await app.request(
+    req("/api/voice/phase", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phase: "speaking" }),
+    }),
+  );
+  assert.deepStrictEqual(res.status, 400);
+});
