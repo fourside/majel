@@ -26,7 +26,7 @@ export function ResponseView({
       {user && (
         <div class={styles.userRow}>
           <img class={styles.avatar} src="/images/ananuke.gif" alt="" />
-          <span class={styles.marker}>◆</span>
+          <span class={styles.marker} aria-hidden="true" />
           <div class={styles.user}>{user}</div>
         </div>
       )}
@@ -42,7 +42,7 @@ function Typewriter({ text }: { text: string }) {
   return (
     <div class={styles.assistant}>
       <img class={styles.avatar} src="/images/yudan_robo.gif" alt="" />
-      <span class={styles.marker}>◆</span>
+      <span class={styles.marker} aria-hidden="true" />
       <div class={`${styles.text}${done ? "" : ` ${styles.typing}`}`}>
         {displayed}
       </div>

@@ -16,12 +16,38 @@
   color: var(--color-user);
 }
 
+/* Diamond drawn in CSS: the ◆ glyph sits high in its em box, so it never centred */
 .marker {
-  line-height: 1;
+  display: flex;
+  align-items: center;
+}
+
+.marker::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+
+/* reply: avatar and marker sit on the centre of the first text line */
+.assistant > .avatar,
+.assistant > .marker {
+  height: calc(24px * 1.6);
+  display: flex;
+  align-items: center;
+}
+
+/* PixelMplus12 has kanji (MOTHER PIXEL has kana only, so mixed text went uneven).
+   It is a 12px bitmap design: 24px stays crisp. */
+.user,
+.text {
+  font-family: "PixelMplus12", sans-serif;
+  font-weight: bold;
 }
 
 .user {
-  font-size: 15px;
+  font-size: 18px;
   color: var(--color-user);
 }
 
@@ -39,7 +65,7 @@
 }
 
 .text {
-  font-size: 20px;
+  font-size: 24px;
   color: var(--color-assistant);
   line-height: 1.6;
 }

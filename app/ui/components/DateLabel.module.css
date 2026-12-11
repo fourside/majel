@@ -4,7 +4,8 @@
   height: 44px;
   display: flex;
   align-items: center;
-  font-size: 22px;
+  font-size: var(--date-size, 22px);
+  transition: font-size 0.3s var(--ease-out-quint);
   line-height: 1;
   color: var(--color-text-muted);
   letter-spacing: 0.06em;

@@ -104,13 +104,15 @@ body::after {
   /* closing is a little quicker than opening */
   transition: grid-template-columns 0.25s var(--ease-out-quint);
   --clock-size: 60px;
+  --date-size: 22px;
 }
 
 /* MAJEL is listening / answering: the clock column gives way to the voice panel */
 .dashboard.voice {
   grid-template-columns: 290px 510px;
   transition-duration: 0.35s;
-  --clock-size: 42px;
+  --clock-size: 34px;
+  --date-size: 15px;
 }
 
 @media (prefers-reduced-motion: reduce) {
