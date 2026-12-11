@@ -10,6 +10,17 @@ const TIMEOUT_MS = 30_000;
 /** 音声で読み上げる長さ（3 文程度）に抑える。1.7B 級は約 8 token/s なので長い生成はそれだけで遅い */
 const MAX_TOKENS = 100;
 
+/**
+ * ツール呼び出しの書式がテキストとして出てきた断片を取り除く（読み上げさせない）。
+ * ツールを禁止したターンでも、小さいモデルは <tool_call> を文章に書くことがある
+ */
+export function stripToolMarkup(text: string): string {
+  return text
+    .replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)/g, "")
+    .replace(/<\|[^|>]*\|>/g, "")
+    .trim();
+}
+
 /** 上限で切れた応答は、最後に文が終わったところまでにする */
 export function cutAtSentence(text: string): string {
   const end = Math.max(...[..."。！？!?"].map((c) => text.lastIndexOf(c)));
@@ -107,7 +118,7 @@ export function startLocalSession(
       const choice = ((await res.json()) as ChatResponse).choices?.[0];
       const message = choice?.message;
       if (!message) throw new Error("local LLM returned no message");
-      let text = (message.content ?? "").trim();
+      let text = stripToolMarkup(message.content ?? "");
       if (choice.finish_reason === "length") text = cutAtSentence(text);
       const raw = message.tool_calls ?? [];
       if (raw.length > 0) {

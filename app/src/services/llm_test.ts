@@ -173,7 +173,7 @@ test("chat > speaks a successful action's result without a second model call", a
   ]);
 });
 
-test("chat > lets the model explain a failed action", async () => {
+test("chat > lets the model fix or ask back on an argument problem", async () => {
   clearHistory();
   const call = {
     id: "c1",
@@ -187,7 +187,7 @@ test("chat > lets the model explain a failed action", async () => {
 
   const reply = await chat(
     "タイマー",
-    async () => '{"error":"解釈できません"}',
+    async () => '{"error":"解釈できません","retry":true}',
     start,
   );
 
@@ -222,7 +222,7 @@ test("chat > does not speak a claimed action that never ran", async () => {
   assert.equal(reply, NOT_DONE_REPLY);
 });
 
-test("chat > a failed action does not count as having acted", async () => {
+test("chat > a failed action is reported as a failure, never as done", async () => {
   clearHistory();
   const { start } = fakeProvider([
     { text: "", calls: [{ name: "set_display", args: { power: false } }] },
@@ -235,7 +235,54 @@ test("chat > a failed action does not count as having acted", async () => {
     start,
   );
 
-  assert.equal(reply, NOT_DONE_REPLY);
+  assert.equal(reply, "すみません、画面を操作できませんでした。");
+});
+
+test("chat > a failed read is reported as a failure instead of letting the model guess", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ name: "get_weather", args: {} }] },
+    { text: "どこの天気ですか？", calls: [] },
+  ]);
+
+  const reply = await chat(
+    "天気どう？",
+    async () => '{"error":"timeout"}',
+    start,
+  );
+
+  assert.equal(reply, "すみません、天気を取得できませんでした。");
+  assert.equal(seen.toolResults.length, 0);
+});
+
+test("chat > gate: a denied call gets one more try before asking back", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ id: "a", name: "stop_audio", args: {} }] },
+    { text: "", calls: [{ id: "b", name: "cancel_timer", args: {} }] },
+  ]);
+  const ran: string[] = [];
+
+  const reply = await chat(
+    "タイマー止めて",
+    async (n) => (ran.push(n), ok("タイマーをキャンセルしました。")),
+    start,
+    { gate: true },
+  );
+
+  assert.deepEqual(ran, ["cancel_timer"]);
+  assert.equal(reply, "タイマーをキャンセルしました。");
+  assert.match(seen.toolResults[0]![0]!.result, /実行しませんでした/);
+});
+
+test("chat > router: a timer with no duration asks how long", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([{ text: "never", calls: [] }]);
+
+  const reply = await chat("タイマーお願い", noTools, start, { router: true });
+
+  assert.equal(reply, "何分のタイマーにしますか？");
+  assert.equal(seen.requests.length, 0);
 });
 
 test("chat > keeps only the head of long tool results in history", async () => {

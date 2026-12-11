@@ -146,6 +146,7 @@ test("executeTool > invalid arguments are rejected before running the tool", asy
   // Assert
   assert.deepStrictEqual(JSON.parse(result), {
     error: "brightness は number で指定してください。",
+    retry: true,
   });
 });
 

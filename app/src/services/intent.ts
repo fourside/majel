@@ -18,7 +18,7 @@ const LEXICON: Record<Domain, RegExp> = {
   display:
     /画面|がめん|ディスプレイ|モニター|明るさ|あかるさ|明るく|あかるく|暗く|くらく|まぶし|眩し|輝度/,
   audio:
-    /音楽|おんがく|曲|再生|一時停止|いちじていし|ストップ|すとっぷ|うるさ|続き|つづき|音を|音が|音だけ|ミュート|流して/,
+    /音楽|おんがく|曲|再生|一時停止|いちじていし|再開|さいかい|ストップ|すとっぷ|うるさ|続き|つづき|音を|音が|音だけ|ミュート|流して/,
   time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日/,
   environment:
     /温度|室温|湿度|しつど|気圧|部屋|室内|暑い|寒い|あつい|さむい|照度/,
@@ -41,9 +41,17 @@ const ACTION_VERB =
 const FOLLOW_UP = /もっと|やっぱり|さっきの|それ|戻して|元に|続き/;
 
 const ACTION_DOMAINS: Domain[] = ["display", "audio", "timer"];
+const DURATION =
+  /([0-9]+|[一二三四五六七八九十百]+)\s*(時間|分|秒|ふん|ぷん|びょう)|分後|秒後|半/;
+const TIMER_STOP =
+  /キャンセル|止め|とめ|やめ|取り消|とりけ|消して|けして|解除|いらない/;
 
 export interface Analysis {
   domains: Set<Domain>;
+  /** 時間の表現がある（「3分」「1時間半」） */
+  hasDuration: boolean;
+  /** タイマーを止める・取り消す言い方 */
+  stopsTimer: boolean;
   negated: boolean;
   hypothetical: boolean;
   unsupported: boolean;
@@ -73,6 +81,8 @@ export function analyze(
   }
   return {
     domains,
+    hasDuration: DURATION.test(t),
+    stopsTimer: TIMER_STOP.test(t),
     negated: NEGATION.test(t),
     hypothetical: HYPOTHETICAL.test(t),
     unsupported,
@@ -86,7 +96,7 @@ export type Route =
   /** 情報の取得や操作をしてよい（allowed のツールだけ） */
   | { kind: "act"; allowed: Set<string> }
   | { kind: "unsupported"; allowed: Set<string> }
-  | { kind: "clarify"; allowed: Set<string> };
+  | { kind: "clarify"; allowed: Set<string>; ask: string };
 
 const toolsIn = (domains: Domain[], tools: ToolDefinition[]) =>
   new Set(
@@ -103,15 +113,27 @@ export function route(
   const reads = [...a.domains].filter((d) => !ACTION_DOMAINS.includes(d));
   if (a.negated || a.hypothetical)
     return { kind: "answer", allowed: toolsIn(reads, tools) };
+  // 時間を言わないタイマーの依頼（「タイマーお願い」）は、適当な時間でセットせずに聞く
+  if (
+    actions.length === 1 &&
+    actions[0] === "timer" &&
+    reads.length === 0 &&
+    !a.hasDuration &&
+    !a.stopsTimer
+  ) {
+    return { kind: "clarify", allowed: new Set(), ask: TIMER_ASK };
+  }
   if (actions.length > 0)
     return { kind: "act", allowed: toolsIn([...actions, ...reads], tools) };
   if (a.unsupported) return { kind: "unsupported", allowed: new Set() };
-  if (a.vagueAction) return { kind: "clarify", allowed: new Set() };
+  if (a.vagueAction)
+    return { kind: "clarify", allowed: new Set(), ask: CLARIFY_REPLY };
   if (reads.length > 0) return { kind: "act", allowed: toolsIn(reads, tools) };
   return { kind: "answer", allowed: new Set() };
 }
 
 export const UNSUPPORTED_REPLY = "すみません、その操作はできません。";
 export const CLARIFY_REPLY = "どれのことですか？もう少し詳しく教えてください。";
+export const TIMER_ASK = "何分のタイマーにしますか？";
 export const GATE_DENIED_REPLY =
   "すみません、どうすればいいか分かりませんでした。もう一度言ってもらえますか？";

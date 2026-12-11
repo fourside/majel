@@ -254,7 +254,8 @@ export async function executeTool(
   const def = toolDefinitions.find((t) => t.name === name);
   if (!def) return JSON.stringify({ error: `Unknown tool: ${name}` });
   const v = validateArgs(def, rawArgs);
-  if (!v.ok) return JSON.stringify({ error: v.error });
+  // 引数の不備はモデルが直せる（retry）。それ以外の error は実行そのものの失敗
+  if (!v.ok) return JSON.stringify({ error: v.error, retry: true });
   return runTool(name, v.args);
 }
 
@@ -344,6 +345,7 @@ async function runTool(name: string, args: Args): Promise<string> {
       if (durationSec === null) {
         return JSON.stringify({
           error: `「${args.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
+          retry: true,
         });
       }
       const label = args.label as string | undefined;

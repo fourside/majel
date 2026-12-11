@@ -76,7 +76,7 @@ export function createWorld(
     switch (name) {
       case "set_display": // v2
         if (a.power === undefined && a.brightness === undefined) {
-          return ok({ error: "power か brightness を指定してください。" });
+          return ok({ error: "power か brightness を指定してください。", retry: true });
         }
         if (a.power !== undefined) state.power = a.power as boolean;
         if (a.brightness !== undefined && a.power !== false) {
@@ -124,6 +124,7 @@ export function createWorld(
         if (sec === null) {
           return ok({
             error: `「${a.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
+            retry: true,
           });
         }
         if (a.duration === undefined && state.timer_sec !== null) {
@@ -160,7 +161,8 @@ export function createWorld(
     if (!def) result = ok({ error: `Unknown tool: ${name}` });
     else {
       const v = validateArgs(def, raw);
-      result = v.ok ? apply(name, v.args) : ok({ error: v.error });
+      // argument problems are retryable, as in the app's executeTool
+      result = v.ok ? apply(name, v.args) : ok({ error: v.error, retry: true });
     }
     const effect: Executed["effect"] = {};
     for (const k of STATE_KEYS) {

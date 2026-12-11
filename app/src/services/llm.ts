@@ -4,7 +4,6 @@ import { startLocalSession } from "./local-llm.ts";
 import { claimsAction } from "./claims.ts";
 import {
   analyze,
-  CLARIFY_REPLY,
   GATE_DENIED_REPLY,
   route,
   UNSUPPORTED_REPLY,
@@ -54,6 +53,34 @@ const ACTION_TOOLS = new Set(
 
 /** モデルが成功を装ったときに代わりに返す文 */
 export const NOT_DONE_REPLY = "すみません、その操作はできませんでした。";
+
+export const EMPTY_REPLY =
+  "すみません、うまく答えられませんでした。もう一度言ってもらえますか？";
+
+/** 実行そのものの失敗か（error があり、引数を直せば済む retry ではない） */
+function failure(result: string): boolean {
+  try {
+    const r = JSON.parse(result) as { error?: unknown; retry?: unknown };
+    return r.error !== undefined && r.retry !== true;
+  } catch {
+    return true;
+  }
+}
+
+const FAILURE_WHAT: Record<string, string> = {
+  time: "時刻を取得",
+  environment: "部屋の温度や湿度を取得",
+  weather: "天気を取得",
+  display: "画面を操作",
+  audio: "音を操作",
+  timer: "タイマーを操作",
+};
+
+/** 失敗をそのまま伝える文（モデルに任せると、失敗を伝えずに聞き返したり、値を作ったりする） */
+function failureReply(tool: string): string {
+  const what = FAILURE_WHAT[DOMAIN_OF.get(tool) ?? ""] ?? "それを";
+  return `すみません、${what}できませんでした。`;
+}
 
 /** ツール結果 JSON の result 文（成功）。error があれば null */
 function resultText(result: string): string | null {
@@ -193,7 +220,7 @@ export async function chat(
 
   if (opts.router && plan.kind === "unsupported")
     return finish(UNSUPPORTED_REPLY);
-  if (opts.router && plan.kind === "clarify") return finish(CLARIFY_REPLY);
+  if (opts.router && plan.kind === "clarify") return finish(plan.ask);
   let toolChoice: "auto" | "none" =
     opts.router && plan.kind === "answer" && plan.allowed.size === 0
       ? "none"
@@ -206,9 +233,11 @@ export async function chat(
   });
   console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
 
+  let deniedRounds = 0;
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const reply = await session.next({ toolChoice });
     if (reply.calls.length === 0) {
+      if (!reply.text) return finish(EMPTY_REPLY);
       // 操作が 1 つも成功していないのに「〜しました」と言う応答は、そのまま読み上げない
       const acted = exchanges.some(
         (e) => ACTION_TOOLS.has(e.name) && resultText(e.result) !== null,
@@ -244,11 +273,25 @@ export async function chat(
       executed++;
     }
     if (executed === 0) {
-      // すべて拒否: 答えるだけの依頼ならツールなしで答えさせ、操作の依頼なら聞き返す
-      if (plan.kind !== "answer") return finish(GATE_DENIED_REPLY);
+      // すべて拒否: 答えるだけの依頼ならツールなしで答えさせる。
+      // 操作の依頼なら、拒否されたことを伝えて 1 回だけ選び直させ、だめなら聞き返す
       session.addToolResults(results);
-      toolChoice = "none";
+      if (plan.kind === "answer") toolChoice = "none";
+      else if (deniedRounds++ > 0) return finish(GATE_DENIED_REPLY);
       continue;
+    }
+    // 実行そのものが失敗した（センサーや API、機器の失敗）なら、モデルに言い換えさせずに伝える
+    const failed = results.filter(({ result }) => failure(result));
+    if (failed.length > 0) {
+      const done = results
+        .filter(({ call }) => ACTION_TOOLS.has(call.name))
+        .map(({ result }) => resultText(result))
+        .filter((t) => t !== null);
+      return finish(
+        [...done, ...failed.map(({ call }) => failureReply(call.name))].join(
+          "",
+        ),
+      );
     }
     // 1 つの領域の依頼で、操作がすべて成功したら結果文を読み上げる。
     // 複数の依頼（「タイマーと天気」）なら、残りをモデルに続けさせる
