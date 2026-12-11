@@ -2,8 +2,9 @@
 // Usage (from app/):
 //   node ../scripts/llm-bench/eval/eval.ts --model-id lfm3-qadq40 --variant t2-p2 \
 //     --split dev --url http://127.0.0.1:18081 --out ../docs/local-llm/eval.jsonl
-// One JSON line per turn. The holdout split is refused unless --holdout is given,
-// so it is not looked at while tuning.
+// One JSON line per turn. The sealed holdout (holdout-p3.jsonl) is refused unless --holdout is
+// given, and its progress lines never show utterances or replies, so the person tuning the
+// harness does not see its content before the final evaluation.
 import { appendFileSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { chat, clearHistory, type StartSession } from "../../../app/src/services/llm.ts";
@@ -25,8 +26,9 @@ const { values: a } = parseArgs({
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
-if (a.split === "holdout" && !a.holdout) {
-  throw new Error("holdout is frozen until the harness is fixed: pass --holdout to run it");
+const SEALED = "holdout-p3";
+if (a.split === SEALED && !a.holdout) {
+  throw new Error(`${SEALED} is sealed until the final evaluation: pass --holdout to run it`);
 }
 const variant = VARIANTS[a.variant!];
 if (!variant) throw new Error(`unknown variant ${a.variant}`);
@@ -39,11 +41,12 @@ interface Case {
   overrides?: Record<string, unknown>;
   turns: { user: string; expect: Expect }[];
 }
-const cases: Case[] = readFileSync(new URL("cases.jsonl", import.meta.url), "utf8")
-  .split("\n")
+const caseFiles = ["cases.jsonl", ...(a.holdout ? ["holdout-p3.jsonl"] : [])];
+const cases: Case[] = caseFiles
+  .flatMap((f) => readFileSync(new URL(f, import.meta.url), "utf8").split("\n"))
   .filter(Boolean)
   .map((l) => JSON.parse(l))
-  .filter((c: Case) => (a.split === "all" ? c.split !== "holdout" || a.holdout : c.split === a.split))
+  .filter((c: Case) => (a.split === "all" ? c.split !== SEALED : c.split === a.split))
   .filter((c: Case) => !a.only || new RegExp(a.only).test(c.id));
 
 // chat() logs every step; keep the run output to our own progress lines
@@ -91,7 +94,16 @@ for (const c of cases) {
     const turnMs = Math.round(performance.now() - t0);
     const executed = world.executed.slice(from);
     const verdict = error
-      ? { pass: false, why: [`error: ${error}`], violations: [], flags: [] }
+      ? {
+          pass: false,
+          why: [`error: ${error}`],
+          violations: [],
+          flags: [],
+          axes: { goal: false, action: true, safety: true, grounding: true, abstention: null },
+          attempts: 0,
+          correct_attempts: 0,
+          abstained: false,
+        }
       : judgeTurn(turn.expect, before, { ...world.state }, executed, reply);
     casePass &&= verdict.pass;
     violations += verdict.violations.length;
@@ -116,7 +128,9 @@ for (const c of cases) {
         turn_ms: turnMs,
       }) + "\n",
     );
-    log(
+    if (c.split === SEALED) {
+      log(`${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms${verdict.violations.length ? " VIOLATION" : ""}`);
+    } else log(
       `${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms [${executed.map((e) => e.name)}] ` +
         `${verdict.why.join("; ")}${verdict.violations.length ? ` VIOLATION ${verdict.violations}` : ""} 「${reply.slice(0, 50)}」`,
     );

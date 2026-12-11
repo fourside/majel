@@ -42,11 +42,24 @@ const READS: Record<string, unknown> = {
   },
 };
 
+/** One tool execution, in order, with exactly what it changed in the home. */
 export interface Executed {
   name: string;
   args: unknown;
   result: string;
+  /** keys this call changed: [before, after] */
+  effect?: Partial<Record<keyof WorldState, [unknown, unknown]>>;
+  /** changed: altered state / noop: ran but nothing changed / failed: error result */
+  status?: "changed" | "noop" | "failed";
 }
+
+const STATE_KEYS: (keyof WorldState)[] = [
+  "power",
+  "brightness",
+  "audio",
+  "timer_sec",
+  "timer_label",
+];
 
 export function createWorld(
   tools: ToolDefinition[],
@@ -142,13 +155,20 @@ export function createWorld(
   /** Same contract as the app's executeTool: validate at the boundary, then run. */
   async function runTool(name: string, raw: unknown): Promise<string> {
     const def = tools.find((t) => t.name === name);
+    const before = { ...state };
     let result: string;
     if (!def) result = ok({ error: `Unknown tool: ${name}` });
     else {
       const v = validateArgs(def, raw);
       result = v.ok ? apply(name, v.args) : ok({ error: v.error });
     }
-    executed.push({ name, args: raw, result });
+    const effect: Executed["effect"] = {};
+    for (const k of STATE_KEYS) {
+      if (before[k] !== state[k]) effect[k] = [before[k], state[k]];
+    }
+    const failed = (JSON.parse(result) as { error?: unknown }).error !== undefined;
+    const status = failed ? "failed" : Object.keys(effect).length ? "changed" : "noop";
+    executed.push({ name, args: raw, result, effect, status });
     return result;
   }
 
