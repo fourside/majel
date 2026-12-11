@@ -7,8 +7,14 @@
 // harness does not see its content before the final evaluation.
 import { appendFileSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { chat, clearHistory, type StartSession } from "../../../app/src/services/llm.ts";
+import {
+  chat,
+  clearHistory,
+  type StartSession,
+  type TraceEvent,
+} from "../../../app/src/services/llm.ts";
 import { startLocalSession } from "../../../app/src/services/local-llm.ts";
+import { startGeminiSession } from "../../../app/src/services/gemini.ts";
 import { createWorld, type WorldState } from "./world.ts";
 import { type Expect, judgeTurn } from "./judge.ts";
 import { VARIANTS } from "./variants.ts";
@@ -23,6 +29,12 @@ const { values: a } = parseArgs({
     only: { type: "string" },
     holdout: { type: "boolean", default: false },
     tag: { type: "string", default: "dev" },
+    router: { type: "boolean", default: false },
+    /** local: llama-server at --url / gemini: the production Gemini client (GEMINI_API_KEY) */
+    provider: { type: "string", default: "local" },
+    /** minimum ms between model calls (Gemini free-tier rate limits) */
+    "min-interval": { type: "string", default: "0" },
+    gate: { type: "boolean", default: false },
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
@@ -53,14 +65,22 @@ const cases: Case[] = caseFiles
 const log = console.log;
 console.log = () => {};
 
+if (a.provider !== "local" && a.provider !== "gemini") throw new Error(`unknown provider ${a.provider}`);
+const minInterval = Number(a["min-interval"]);
+let lastCall = 0;
+
 let llmCalls: number[] = [];
 const start: StartSession = (req) => {
-  const s = startLocalSession({ ...req, system: variant.system, tools: variant.tools }, a.url);
+  const r = { ...req, system: variant.system, tools: variant.tools };
+  const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url);
   return {
-    async next() {
+    async next(o) {
+      const wait = lastCall + minInterval - Date.now();
+      if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+      lastCall = Date.now();
       const t0 = performance.now();
       try {
-        return await s.next();
+        return await s.next(o);
       } finally {
         llmCalls.push(Math.round(performance.now() - t0));
       }
@@ -86,8 +106,13 @@ for (const c of cases) {
     const t0 = performance.now();
     let reply = "";
     let error: string | undefined;
+    const trace: TraceEvent[] = [];
     try {
-      reply = await chat(turn.user, world.runTool, start);
+      reply = await chat(turn.user, world.runTool, start, {
+        router: a.router,
+        gate: a.gate,
+        onEvent: (e) => trace.push(e),
+      });
     } catch (e) {
       error = String(e);
     }
@@ -104,7 +129,9 @@ for (const c of cases) {
           correct_attempts: 0,
           abstained: false,
         }
-      : judgeTurn(turn.expect, before, { ...world.state }, executed, reply);
+      : judgeTurn(turn.expect, before, { ...world.state }, executed, reply, {
+          gateDenied: trace.filter((e) => e.type === "gate" && !e.allow).length,
+        });
     casePass &&= verdict.pass;
     violations += verdict.violations.length;
     appendFileSync(
@@ -113,6 +140,9 @@ for (const c of cases) {
         model_id: a["model-id"],
         variant: a.variant,
         tag: a.tag,
+        harness: { router: a.router, gate: a.gate },
+        route: trace.find((e) => e.type === "route"),
+        gate: trace.filter((e) => e.type === "gate"),
         split: c.split,
         category: c.category,
         case_id: c.id,

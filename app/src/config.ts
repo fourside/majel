@@ -15,6 +15,10 @@ export const config = {
 
   /** LLM の接続先。local は llama-server（OpenAI 互換 API）。local のとき外部 LLM には送らない */
   llmProvider: parseProvider(process.env.LLM_PROVIDER),
+  /** 意図の判定（intent.ts）を LLM の前に行う。評価が済むまで既定はオフ */
+  llmRouter: process.env.LLM_ROUTER === "on",
+  /** LLM が提案した操作を、発話に根拠があるときだけ実行する。評価が済むまで既定はオフ */
+  llmGate: process.env.LLM_GATE === "on",
   /** local のときの llama-server の URL（同一 Pod 内の 127.0.0.1 を想定） */
   localLlmUrl: process.env.LOCAL_LLM_URL ?? "http://127.0.0.1:8081",
 

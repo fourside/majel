@@ -42,6 +42,7 @@ export interface GenerateRequest {
     }[];
   }[];
   generationConfig?: Record<string, unknown>;
+  toolConfig?: { functionCallingConfig: { mode: "AUTO" | "ANY" | "NONE" } };
 }
 
 export interface GenerateResponse {
@@ -156,9 +157,15 @@ export function startGeminiSession({
     generationConfig: { maxOutputTokens: 1024, ...config.llmGenerationConfig },
   };
   return {
-    async next() {
+    async next(opts = {}) {
       const parts = partsOf(
-        await generateContent(config.llmModels, { ...base, contents }),
+        await generateContent(config.llmModels, {
+          ...base,
+          contents,
+          ...(opts.toolChoice === "none" && {
+            toolConfig: { functionCallingConfig: { mode: "NONE" } },
+          }),
+        }),
       );
       const calls = parts.filter((p) => p.functionCall);
       // モデルの応答は thoughtSignature ごとそのまま返す

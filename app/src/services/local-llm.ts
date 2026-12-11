@@ -83,7 +83,7 @@ export function startLocalSession(
     },
   }));
   return {
-    async next() {
+    async next(opts = {}) {
       const res = await fetch(`${url}/v1/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -91,6 +91,7 @@ export function startLocalSession(
           model: "local",
           messages,
           tools: toolSpecs,
+          tool_choice: opts.toolChoice ?? "auto",
           max_tokens: MAX_TOKENS,
           temperature: 0,
           // 思考モードのあるモデル（LFM3 など）は思考させない

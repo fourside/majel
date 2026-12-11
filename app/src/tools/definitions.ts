@@ -14,6 +14,14 @@ interface ParamSchema {
   maximum?: number;
 }
 
+export type Domain =
+  | "time"
+  | "environment"
+  | "weather"
+  | "display"
+  | "audio"
+  | "timer";
+
 /** LLM の function calling 用ツール定義（parameters は JSON Schema） */
 export interface ToolDefinition {
   name: string;
@@ -23,6 +31,8 @@ export interface ToolDefinition {
    * action: 家の状態を変える。成功時の結果文（result）はそのまま読み上げられる文にする
    */
   kind?: "read" | "action";
+  /** 何についてのツールか（意図の判定と実行前の確認で、発話の内容と突き合わせる） */
+  domain?: Domain;
   parameters: {
     type: "object";
     properties: Record<string, ParamSchema>;
@@ -34,6 +44,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "get_weather",
     kind: "read",
+    domain: "weather",
     description:
       "天気を取得する。場所を指定しなければ自宅（川崎）の天気。ユーザーが別の場所を言ったときだけ緯度・経度・場所名を指定する。",
     parameters: {
@@ -58,6 +69,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "get_current_time",
     kind: "read",
+    domain: "time",
     description: "現在の日時を取得する。",
     parameters: {
       type: "object",
@@ -68,6 +80,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "get_environment",
     kind: "read",
+    domain: "environment",
     description: "現在の室内環境データ（温度・湿度・気圧・照度）を取得する。",
     parameters: {
       type: "object",
@@ -78,6 +91,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "set_display",
     kind: "action",
+    domain: "display",
     description:
       "画面（ディスプレイ）の電源のオン・オフや明るさを変える。「画面消して」「画面つけて」「明るくして」など。音の再生には関係しない。",
     parameters: {
@@ -100,6 +114,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "stop_audio",
     kind: "action",
+    domain: "audio",
     description:
       "再生中の音（音楽・アラームなど）を止める。「止めて」「ストップ」など。画面には関係しない。",
     parameters: {
@@ -111,6 +126,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "pause_audio",
     kind: "action",
+    domain: "audio",
     description:
       "再生中のオーディオを一時停止する。既に一時停止中なら再開する。",
     parameters: {
@@ -122,6 +138,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "set_timer",
     kind: "action",
+    domain: "timer",
     description: "タイマーをセットする。時間が来たらアラーム音を鳴らす。",
     parameters: {
       type: "object",
@@ -142,6 +159,7 @@ export const toolDefinitions: ToolDefinition[] = [
   {
     name: "cancel_timer",
     kind: "action",
+    domain: "timer",
     description: "セット中のタイマーをキャンセルする。",
     parameters: {
       type: "object",

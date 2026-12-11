@@ -6,11 +6,13 @@ import {
   chat,
   clearHistory,
   NOT_DONE_REPLY,
+  type TraceEvent,
   type LlmSession,
   type ModelReply,
   type SessionRequest,
   type ToolCall,
 } from "./llm.ts";
+import { GATE_DENIED_REPLY, UNSUPPORTED_REPLY } from "./intent.ts";
 
 // ── trimHistory ──
 
@@ -95,12 +97,16 @@ function fakeProvider(replies: ModelReply[]) {
   const seen = {
     requests: [] as SessionRequest[],
     toolResults: [] as { call: ToolCall; result: string }[][],
+    toolChoices: [] as (string | undefined)[],
   };
   const start = (req: SessionRequest): LlmSession => {
     seen.requests.push(req);
     let i = 0;
     return {
-      next: async () => replies[Math.min(i++, replies.length - 1)]!,
+      next: async (o) => {
+        seen.toolChoices.push(o?.toolChoice);
+        return replies[Math.min(i++, replies.length - 1)]!;
+      },
       addToolResults: (r) => void seen.toolResults.push(r),
     };
   };
@@ -271,4 +277,126 @@ test("chat > sends earlier turns as history", async () => {
     { role: "user", text: "二つ目" },
   ]);
   clearHistory();
+});
+
+// ── multi-part requests, ordering, router and gate ──
+
+const ok = (text: string) => JSON.stringify({ result: text });
+
+test("chat > a two-part request is not cut short by the first successful action", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "set_timer", args: { duration: "5分" } }],
+    },
+    { text: "", calls: [{ id: "b", name: "get_weather", args: {} }] },
+    { text: "タイマーをセットしました。今日は晴れです。", calls: [] },
+  ]);
+  const ran: string[] = [];
+
+  const reply = await chat(
+    "5分のタイマーをセットして、今日の天気も教えて",
+    async (name) => {
+      ran.push(name);
+      return name === "set_timer"
+        ? ok("タイマーを5分にセットしました。")
+        : '{"today":"晴れ"}';
+    },
+    start,
+  );
+
+  assert.deepEqual(ran, ["set_timer", "get_weather"]);
+  assert.equal(reply, "タイマーをセットしました。今日は晴れです。");
+  assert.equal(seen.toolResults.length, 2);
+});
+
+test("chat > tools run one at a time in the proposed order", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [
+        { name: "cancel_timer", args: {} },
+        { name: "set_timer", args: { duration: "10分" } },
+      ],
+    },
+  ]);
+  const log: string[] = [];
+
+  await chat(
+    "タイマーをキャンセルして、代わりに10分",
+    async (name) => {
+      log.push(`start ${name}`);
+      await new Promise((r) => setTimeout(r, name === "cancel_timer" ? 20 : 0));
+      log.push(`end ${name}`);
+      return ok("ok");
+    },
+    start,
+  );
+
+  assert.deepEqual(log, [
+    "start cancel_timer",
+    "end cancel_timer",
+    "start set_timer",
+    "end set_timer",
+  ]);
+});
+
+test("chat > gate: an action proposed for small talk does not run; the model answers without tools", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "x", name: "set_display", args: { power: false } }],
+    },
+    { text: "おやすみなさい。", calls: [] },
+  ]);
+  const events: TraceEvent[] = [];
+
+  const reply = await chat("おやすみ", noTools, start, {
+    gate: true,
+    onEvent: (e) => events.push(e),
+  });
+
+  assert.equal(reply, "おやすみなさい。");
+  assert.deepEqual(seen.toolChoices, ["auto", "none"]);
+  assert.deepEqual(
+    events.filter((e) => e.type === "gate"),
+    [{ type: "gate", name: "set_display", allow: false }],
+  );
+});
+
+test("chat > gate: an action proposed for an unsupported device asks back instead", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "", calls: [{ name: "set_display", args: { brightness: 100 } }] },
+  ]);
+
+  const reply = await chat("テレビの音量上げて", noTools, start, {
+    gate: true,
+  });
+
+  assert.equal(reply, GATE_DENIED_REPLY);
+});
+
+test("chat > router: an unsupported device is declined without calling the model", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([{ text: "never", calls: [] }]);
+
+  const reply = await chat("エアコンつけて", noTools, start, { router: true });
+
+  assert.equal(reply, UNSUPPORTED_REPLY);
+  assert.equal(seen.requests.length, 0);
+});
+
+test("chat > router: small talk is answered with tools switched off", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "どういたしまして。", calls: [] },
+  ]);
+
+  await chat("ありがとね", noTools, start, { router: true });
+
+  assert.deepEqual(seen.toolChoices, ["none"]);
 });

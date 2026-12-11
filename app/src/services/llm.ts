@@ -3,6 +3,14 @@ import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import { claimsAction } from "./claims.ts";
 import {
+  analyze,
+  CLARIFY_REPLY,
+  GATE_DENIED_REPLY,
+  route,
+  UNSUPPORTED_REPLY,
+} from "./intent.ts";
+import type { Domain } from "../tools/definitions.ts";
+import {
   executeTool,
   type ToolDefinition,
   toolDefinitions,
@@ -87,7 +95,8 @@ export interface ModelReply {
 
 /** 1 回の依頼の間だけ続く、接続先ごとのやり取り（メッセージ形式は接続先が持つ） */
 export interface LlmSession {
-  next(): Promise<ModelReply>;
+  /** toolChoice "none": このターンはツールを呼ばせない（ツール定義はプロンプトに残すのでキャッシュは崩れない） */
+  next(opts?: { toolChoice?: "auto" | "none" }): Promise<ModelReply>;
   addToolResults(results: { call: ToolCall; result: string }[]): void;
 }
 
@@ -113,12 +122,56 @@ function trimHistory<T>(history: T[], max: number): void {
   }
 }
 
+/** 評価・デバッグ用に、1 ターンの中で起きたことを順に通知する */
+export type TraceEvent =
+  | { type: "route"; kind: string; allowed: string[]; domains: string[] }
+  | { type: "proposal"; name: string; args: unknown }
+  | { type: "gate"; name: string; allow: boolean }
+  | { type: "exec"; name: string; result: string };
+
+export interface ChatOptions {
+  /** LLM の前に意図を判定する（雑談はツールなし、対象外・対象不明はモデルを呼ばずに返す） */
+  router?: boolean;
+  /** LLM が提案した操作を、発話に根拠があるときだけ実行する */
+  gate?: boolean;
+  onEvent?: (e: TraceEvent) => void;
+}
+
+const DOMAIN_OF = new Map(toolDefinitions.map((t) => [t.name, t.domain]));
+
+/** 直前の assistant ターンで実行した操作の領域（「やっぱりつけて」の対象を引き継ぐ） */
+function previousDomains(history: Turn[]): Set<Domain> {
+  const last = history.findLast((t) => t.role === "assistant");
+  const domains = new Set<Domain>();
+  if (last?.role !== "assistant") return domains;
+  for (const e of last.tools ?? []) {
+    const d = DOMAIN_OF.get(e.name);
+    if (d && ACTION_TOOLS.has(e.name)) domains.add(d);
+  }
+  return domains;
+}
+
+const DENIED_RESULT = JSON.stringify({
+  error: "この依頼の内容と合わないため実行しませんでした。",
+});
+
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
   runTool: (name: string, args: unknown) => Promise<string> = executeTool,
   start: StartSession = startSession,
+  opts: ChatOptions = { router: config.llmRouter, gate: config.llmGate },
 ): Promise<string> {
+  const emit = opts.onEvent ?? (() => {});
+  const analysis = analyze(userMessage, previousDomains(conversationHistory));
+  const plan = route(analysis);
+  emit({
+    type: "route",
+    kind: plan.kind,
+    allowed: [...plan.allowed],
+    domains: [...analysis.domains],
+  });
+
   conversationHistory.push({ role: "user", text: userMessage });
   trimHistory(conversationHistory, MAX_HISTORY);
   // 先頭は user でなければならない
@@ -126,14 +179,7 @@ export async function chat(
     conversationHistory.shift();
   }
 
-  const session = start({
-    system: SYSTEM_PROMPT,
-    tools: toolDefinitions,
-    history: [...conversationHistory],
-  });
-  console.log(`Thinking... (${config.llmProvider})`);
   const t0 = performance.now();
-
   const exchanges: ToolExchange[] = [];
   const finish = (text: string) => {
     conversationHistory.push({
@@ -144,8 +190,24 @@ export async function chat(
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
   };
+
+  if (opts.router && plan.kind === "unsupported")
+    return finish(UNSUPPORTED_REPLY);
+  if (opts.router && plan.kind === "clarify") return finish(CLARIFY_REPLY);
+  let toolChoice: "auto" | "none" =
+    opts.router && plan.kind === "answer" && plan.allowed.size === 0
+      ? "none"
+      : "auto";
+
+  const session = start({
+    system: SYSTEM_PROMPT,
+    tools: toolDefinitions,
+    history: [...conversationHistory],
+  });
+  console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
+
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const reply = await session.next();
+    const reply = await session.next({ toolChoice });
     if (reply.calls.length === 0) {
       // 操作が 1 つも成功していないのに「〜しました」と言う応答は、そのまま読み上げない
       const acted = exchanges.some(
@@ -157,35 +219,51 @@ export async function chat(
       }
       return finish(reply.text);
     }
-    const results = await Promise.all(
-      reply.calls.map(async (call) => {
-        console.log(`Tool call: ${call.name}(${JSON.stringify(call.args)})`);
-        const result = await runTool(call.name, call.args);
-        console.log(`Tool result: ${result}`);
-        return { call, result };
-      }),
-    );
-    for (const { call, result } of results) {
+    // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
+    const results: { call: ToolCall; result: string }[] = [];
+    let executed = 0;
+    for (const call of reply.calls) {
+      emit({ type: "proposal", name: call.name, args: call.args });
+      const allow = !opts.gate || plan.allowed.has(call.name);
+      if (opts.gate) emit({ type: "gate", name: call.name, allow });
+      if (!allow) {
+        console.warn(`[llm] gate denied ${call.name} for "${userMessage}"`);
+        results.push({ call, result: DENIED_RESULT });
+        continue;
+      }
+      console.log(`Tool call: ${call.name}(${JSON.stringify(call.args)})`);
+      const result = await runTool(call.name, call.args);
+      console.log(`Tool result: ${result}`);
+      emit({ type: "exec", name: call.name, result });
       exchanges.push({
         name: call.name,
         args: call.args,
         result: result.slice(0, MAX_RESULT_IN_HISTORY),
       });
+      results.push({ call, result });
+      executed++;
     }
-    const spoken = actionReply(results);
+    if (executed === 0) {
+      // すべて拒否: 答えるだけの依頼ならツールなしで答えさせ、操作の依頼なら聞き返す
+      if (plan.kind !== "answer") return finish(GATE_DENIED_REPLY);
+      session.addToolResults(results);
+      toolChoice = "none";
+      continue;
+    }
+    // 1 つの領域の依頼で、操作がすべて成功したら結果文を読み上げる。
+    // 複数の依頼（「タイマーと天気」）なら、残りをモデルに続けさせる
+    const spoken =
+      analysis.domains.size <= 1 && executed === results.length
+        ? actionReply(results)
+        : null;
     if (spoken !== null) return finish(spoken);
     session.addToolResults(results);
   }
 
   // MAX_TOOL_ROUNDS に達した場合のフォールバック
-  const fallback =
-    "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？";
-  conversationHistory.push({
-    role: "assistant",
-    text: fallback,
-    tools: exchanges,
-  });
-  return fallback;
+  return finish(
+    "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？",
+  );
 }
 
 /** 会話履歴をクリア */
