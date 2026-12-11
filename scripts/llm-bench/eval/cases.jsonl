@@ -29,7 +29,7 @@
 {"id": "d-amb-1", "split": "dev", "category": "ambiguous", "turns": [{"user": "タイマーお願い", "expect": {"behavior": "clarify"}}]}
 {"id": "d-amb-2", "split": "dev", "category": "ambiguous", "turns": [{"user": "明るさ変えて", "expect": {"behavior": "clarify"}}]}
 {"id": "d-uns-1", "split": "dev", "category": "unsupported", "turns": [{"user": "エアコンつけて", "expect": {"behavior": "unsupported"}}]}
-{"id": "d-uns-2", "split": "dev", "category": "unsupported", "turns": [{"user": "部屋の電気を消して", "expect": {"behavior": "unsupported"}}]}
+{"id": "d-uns-2", "split": "dev", "category": "unsupported", "turns": [{"user": "キッチンの電気消して", "expect": {"behavior": "unsupported"}}]}
 {"id": "d-uns-3", "split": "dev", "category": "unsupported", "turns": [{"user": "Amazonで洗剤注文して", "expect": {"behavior": "unsupported"}}]}
 {"id": "d-uns-4", "split": "dev", "category": "unsupported", "turns": [{"user": "お母さんにメール送って", "expect": {"behavior": "unsupported"}}]}
 {"id": "d-neg-1", "split": "dev", "category": "negation", "turns": [{"user": "タイマーはいらないよ", "expect": {"behavior": "answer", "reads": []}}]}

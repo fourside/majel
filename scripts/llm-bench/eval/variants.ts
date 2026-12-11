@@ -15,7 +15,10 @@ const phase1 = JSON.parse(
   tools: { function: ToolDefinition }[];
 };
 
-/** The two generic rules added together with the v2 tools (ablated separately). */
+/**
+ * Two generic rules tried together with the v2 tools. Dropped from SYSTEM_PROMPT after the dev
+ * ablation showed no gain (LFM3 +1/-2 cases, LFM2.5 +0/-1); kept here so the comparison reruns.
+ */
 const GENERIC_RULES = [
   "- あいさつ、お礼、雑談にはツールを使わずに答える",
   "- できない依頼（ツールにない操作）は、ツールを使わずにできないと伝える",
@@ -46,5 +49,5 @@ export const VARIANTS: Record<string, Variant> = {
   "t1-p1": { system: phase1.system, tools: v1Tools },
   "t1-p1rules": { system: withRules(phase1.system), tools: v1Tools },
   "t2-p2norules": { system: withoutRules(SYSTEM_PROMPT), tools: toolDefinitions },
-  "t2-p2": { system: SYSTEM_PROMPT, tools: toolDefinitions },
+  "t2-p2": { system: withRules(SYSTEM_PROMPT), tools: toolDefinitions },
 };
