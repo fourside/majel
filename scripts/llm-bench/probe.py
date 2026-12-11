@@ -86,8 +86,9 @@ def check(case: dict, r: dict) -> tuple[bool, str]:
     except json.JSONDecodeError:
         return False, "args not JSON"
     for k, want in case.get("args", {}).items():
-        if k.endswith("~"):
-            if want not in str(args.get(k[:-1], "")):
+        if k.endswith("~"):  # substring match; a list means any of them
+            got = str(args.get(k[:-1], "")).replace(" ", "")
+            if not any(w in got for w in (want if isinstance(want, list) else [want])):
                 return False, f"{k[:-1]}={args.get(k[:-1])!r}"
         elif args.get(k) != want:
             return False, f"{k}={args.get(k)!r} want {want!r}"
@@ -105,10 +106,12 @@ def main() -> None:
     ap.add_argument("--url", default="http://127.0.0.1:8081")
     ap.add_argument("--repeat", type=int, default=2)
     ap.add_argument("--max-tokens", type=int, default=128)
+    ap.add_argument("--cases", default="cases.jsonl")
+    ap.add_argument("--prompt", default="prompt.json")
     a = ap.parse_args()
 
-    base = json.loads((HERE / "prompt.json").read_text())
-    cases = [json.loads(l) for l in (HERE / "cases.jsonl").read_text().splitlines() if l.strip()]
+    base = json.loads((HERE / a.prompt).read_text())
+    cases = [json.loads(l) for l in (HERE / a.cases).read_text().splitlines() if l.strip()]
     out = open(a.out, "a")
     passed = n = 0
     # run 0 sees a cold prompt cache for the first case only; the system+tools prefix is then reused

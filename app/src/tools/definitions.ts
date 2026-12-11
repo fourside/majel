@@ -4,12 +4,25 @@ import { setBrightness, setPower } from "../services/display.ts";
 import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
+import { parseDuration } from "./duration.ts";
+
+/** ツール引数 1 つの JSON Schema（使う範囲だけ） */
+interface ParamSchema {
+  type: "string" | "number" | "boolean";
+  description: string;
+  minimum?: number;
+  maximum?: number;
+}
 
 /** LLM の function calling 用ツール定義（parameters は JSON Schema） */
 export interface ToolDefinition {
   name: string;
   description: string;
-  parameters: Record<string, unknown>;
+  parameters: {
+    type: "object";
+    properties: Record<string, ParamSchema>;
+    required: string[];
+  };
 }
 
 export const toolDefinitions: ToolDefinition[] = [
@@ -55,37 +68,30 @@ export const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
-    name: "set_display_brightness",
+    name: "set_display",
     description:
-      "ディスプレイの明るさを設定する。0〜100のパーセント値で指定する。",
+      "画面（ディスプレイ）の電源のオン・オフや明るさを変える。「画面消して」「画面つけて」「明るくして」など。音の再生には関係しない。",
     parameters: {
       type: "object",
       properties: {
-        value: {
+        power: {
+          type: "boolean",
+          description: "trueで画面をつける、falseで画面を消す",
+        },
+        brightness: {
           type: "number",
+          minimum: 0,
+          maximum: 100,
           description: "明るさ（0〜100%）",
         },
       },
-      required: ["value"],
-    },
-  },
-  {
-    name: "set_display_power",
-    description: "ディスプレイの電源をオンまたはオフにする。",
-    parameters: {
-      type: "object",
-      properties: {
-        on: {
-          type: "boolean",
-          description: "trueでオン、falseでオフ",
-        },
-      },
-      required: ["on"],
+      required: [],
     },
   },
   {
     name: "stop_audio",
-    description: "再生中のオーディオを停止する",
+    description:
+      "再生中の音（音楽・アラームなど）を止める。「止めて」「ストップ」など。画面には関係しない。",
     parameters: {
       type: "object",
       properties: {},
@@ -104,21 +110,21 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "set_timer",
-    description:
-      "指定した秒数のタイマーをセットする。時間が来たらアラーム音を鳴らす。",
+    description: "タイマーをセットする。時間が来たらアラーム音を鳴らす。",
     parameters: {
       type: "object",
       properties: {
-        duration_sec: {
-          type: "number",
-          description: "タイマーの秒数",
+        duration: {
+          type: "string",
+          description:
+            "ユーザーが言った時間の表現をそのまま入れる（例: 3分、1時間半、90秒）。秒に換算しない",
         },
         label: {
           type: "string",
           description: "タイマーのラベル（例: パスタ、卵）",
         },
       },
-      required: ["duration_sec"],
+      required: ["duration"],
     },
   },
   {
@@ -132,11 +138,65 @@ export const toolDefinitions: ToolDefinition[] = [
   },
 ];
 
-/** ツール呼び出しを実行して結果を返す */
+type Args = Record<string, unknown>;
+
+/**
+ * LLM が出した引数をスキーマで検証する（LLM の出力は外部入力として扱う）。
+ * 定義にない引数は捨てる。失敗したら LLM に返すエラー文
+ */
+export function validateArgs(
+  def: ToolDefinition,
+  raw: unknown,
+): { ok: true; args: Args } | { ok: false; error: string } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: "引数はJSONオブジェクトで指定してください。" };
+  }
+  const input = raw as Args;
+  const args: Args = {};
+  for (const [key, schema] of Object.entries(def.parameters.properties)) {
+    const v = input[key];
+    if (v === undefined || v === null) continue;
+    const okType =
+      schema.type === "number"
+        ? typeof v === "number" && Number.isFinite(v)
+        : typeof v === schema.type;
+    if (!okType)
+      return {
+        ok: false,
+        error: `${key} は ${schema.type} で指定してください。`,
+      };
+    if (
+      typeof v === "number" &&
+      ((schema.minimum !== undefined && v < schema.minimum) ||
+        (schema.maximum !== undefined && v > schema.maximum))
+    ) {
+      return {
+        ok: false,
+        error: `${key} は ${schema.minimum}〜${schema.maximum} で指定してください。`,
+      };
+    }
+    args[key] = v;
+  }
+  for (const key of def.parameters.required) {
+    if (args[key] === undefined)
+      return { ok: false, error: `${key} を指定してください。` };
+  }
+  return { ok: true, args };
+}
+
+/** ツール呼び出しを検証・実行して結果（JSON 文字列）を返す */
 export async function executeTool(
   name: string,
-  args: Record<string, unknown>,
+  rawArgs: unknown,
 ): Promise<string> {
+  const def = toolDefinitions.find((t) => t.name === name);
+  if (!def) return JSON.stringify({ error: `Unknown tool: ${name}` });
+  const v = validateArgs(def, rawArgs);
+  if (!v.ok) return JSON.stringify({ error: v.error });
+  return runTool(name, v.args);
+}
+
+async function runTool(name: string, args: Args): Promise<string> {
   switch (name) {
     case "get_weather": {
       const weather = await getWeather(
@@ -176,16 +236,20 @@ export async function executeTool(
       if (env.co2 !== null) result.co2_ppm = env.co2;
       return JSON.stringify(result);
     }
-    case "set_display_brightness": {
-      const value = args.value as number;
-      suppressAutoBrightness();
-      await setBrightness(value);
-      return JSON.stringify({ ok: true, brightness: value });
-    }
-    case "set_display_power": {
-      const on = args.on as boolean;
-      await setPower(on);
-      return JSON.stringify({ ok: true, power: on });
+    case "set_display": {
+      const power = args.power as boolean | undefined;
+      const brightness = args.brightness as number | undefined;
+      if (power === undefined && brightness === undefined) {
+        return JSON.stringify({
+          error: "power か brightness を指定してください。",
+        });
+      }
+      if (power !== undefined) await setPower(power);
+      if (brightness !== undefined && power !== false) {
+        suppressAutoBrightness();
+        await setBrightness(brightness);
+      }
+      return JSON.stringify({ ok: true, power, brightness });
     }
     case "stop_audio": {
       if (audioPlayer.getPlaybackState() === "idle") {
@@ -209,16 +273,24 @@ export async function executeTool(
       return JSON.stringify({ result: "現在、何も再生していません。" });
     }
     case "set_timer": {
-      const durationSec = args.duration_sec as number;
+      const durationSec = parseDuration(args.duration as string);
+      if (durationSec === null) {
+        return JSON.stringify({
+          error: `「${args.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
+        });
+      }
       const label = (args.label as string | undefined) ?? "タイマー";
       const result = setTimer(durationSec, label);
       if (!result.ok) {
         return JSON.stringify({ result: result.reason });
       }
-      const min = Math.floor(durationSec / 60);
+      const h = Math.floor(durationSec / 3600);
+      const min = Math.floor((durationSec % 3600) / 60);
       const sec = durationSec % 60;
       const timeStr =
-        min > 0 ? (sec > 0 ? `${min}分${sec}秒` : `${min}分`) : `${sec}秒`;
+        [h && `${h}時間`, min && `${min}分`, sec && `${sec}秒`]
+          .filter(Boolean)
+          .join("") || "0秒";
       return JSON.stringify({
         result: `${label}のタイマーを${timeStr}にセットしました。`,
       });
