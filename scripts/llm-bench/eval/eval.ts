@@ -90,7 +90,17 @@ const start: StartSession = (req) => {
 };
 
 // warm the prompt cache with this variant's prefix so the first case is not a cold prefill
-await chat("こんにちは", createWorld(variant.tools, {}).runTool, start);
+// A cold prefill can outlast the client timeout on slow quantizations (LFM3 Q8_0 runs ~32 tok/s:
+// ~29 s for the ~920-token prefix). The server keeps what it processed, so one retry is warm.
+for (let attempt = 0; ; attempt++) {
+  try {
+    await chat("こんにちは", createWorld(variant.tools, {}).runTool, start);
+    break;
+  } catch (e) {
+    if (attempt > 0) throw e;
+    log(`warmup failed (${e}), retrying once`);
+  }
+}
 clearHistory();
 
 let passed = 0;

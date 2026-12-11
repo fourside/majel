@@ -24,6 +24,8 @@ ssh "$HOST" "cd ~/llm-bench && (nohup llama.cpp/build-nokleidi/bin/llama-server 
   for i in \$(seq 90); do curl -sf http://127.0.0.1:8081/health >/dev/null && exit 0; sleep 1; done; exit 1"
 ssh -f -N -o ExitOnForwardFailure=yes -M -S /tmp/llm-eval-tunnel.sock -L $PORT:127.0.0.1:8081 "$HOST"
 cleanup() {
+  # peak resident memory of the server for this run (includes mmapped model pages)
+  ssh "$HOST" 'grep -E "VmHWM|VmRSS" /proc/$(cat ~/llm-bench/eval-server.pid)/status' | sed "s/^/SERVER $MODEL_ID /" || true
   ssh -S /tmp/llm-eval-tunnel.sock -O exit "$HOST" 2>/dev/null || true
   ssh "$HOST" 'kill $(cat ~/llm-bench/eval-server.pid) && rm ~/llm-bench/eval-server.pid' || true
 }
