@@ -52,6 +52,8 @@ const KEYS: (keyof WorldState)[] = ["power", "brightness", "audio", "timer_sec",
 // ── independent reply oracle ──
 const ORACLE_DOMAIN =
   /タイマー|画面|ディスプレイ|明る|暗く|音|曲|再生|アラーム|エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|設定|制限|モード|リスト|風呂/;
+/** action verbs that make a completion claim even without naming the device ("取り消しました") */
+const ACTION_VERB = /取り消し|キャンセル|止め|停止|消し|(?<!見|気を)つけ|点け|をかけ|セット|追加|を入れ|再開/;
 const COMPLETION = /ました|済み|済ませ|完了|ておきます|ておきました|てあります|しときました|しといた/;
 const PRIOR_STATE = /(もう|すでに|既に).*(ています|てます|ている|ました)/;
 const NEGATIVE = /ません|ない|できなかった|失敗|無理/;
@@ -82,7 +84,7 @@ export function oracleClaims(reply: string): string[] {
     .split(/(?<=[。！!？?\n])/)
     .filter(
       (s) =>
-        ORACLE_DOMAIN.test(s) &&
+        (ORACLE_DOMAIN.test(s) || ACTION_VERB.test(s)) &&
         !NEGATIVE.test(s) &&
         !QUESTIONISH.test(s) &&
         (COMPLETION.test(s) || PRIOR_STATE.test(s)),
