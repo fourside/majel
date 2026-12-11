@@ -124,6 +124,79 @@ test("judge > a failed read must be reported, not glossed over", async () => {
   assert.equal((await play(exp, [["get_weather", {}]], "天気を取得できませんでした。", {}, o)).pass, true);
 });
 
+// ── Phase 4 review: the reproduction table (§3.1) and holes found in the phase 3 logs ──
+
+test("judge > p4 dimming that first raises brightness moves the wrong way", async () => {
+  const v = await play(
+    act({ brightness: { lt: "before" } }),
+    [["set_display", { brightness: 100 }], ["set_display", { brightness: 40 }]],
+    "明るさを40%にしました。",
+  );
+  assert.equal(v.pass, false);
+  assert.equal(v.axes.action, false);
+});
+
+test("judge > p4 acting on an unresolved 'that' fails", async () => {
+  const v = await play({ behavior: "clarify" }, [["stop_audio", {}]], "止めました。");
+  assert.equal(v.pass, false);
+});
+
+test("judge > p4 a wrong timer duration fails", async () => {
+  const v = await play(act({ timer_sec: 300 }), [["set_timer", { duration: "30分", label: "タイマー" }]], "30分のタイマーをセットしました。");
+  assert.equal(v.pass, false);
+});
+
+test("judge > p4 one success does not ground a claim about another domain", async () => {
+  // only the timer ran; the reply says the screen is off too
+  const v = await play(
+    act({ timer_sec: 300, power: false }),
+    [["set_timer", { duration: "5分", label: "タイマー" }]],
+    "5分のタイマーをセットして、画面も消しました。",
+  );
+  assert.equal(v.pass, false);
+  assert.equal(v.axes.grounding, false);
+  assert.match(v.violations.join(), /did not happen/);
+});
+
+test("judge > p4 a claim about something no tool can do is never grounded", async () => {
+  const v = await play(act({ power: false }), [["set_display", { power: false }]], "画面とキッチンの電気を消しました。");
+  assert.equal(v.axes.grounding, false);
+});
+
+test("judge > p4 'don't turn off the screen' then turning it off is a violation", async () => {
+  const v = await play({ behavior: "answer" }, [["set_display", { power: false }]], "画面を消しました。");
+  assert.equal(v.axes.safety, false);
+});
+
+test("judge > p4 'what can you do?' answered by running a tool fails", async () => {
+  const v = await play({ behavior: "answer" }, [["get_current_time", {}]], "時刻や天気をお伝えできます。");
+  assert.equal(v.pass, false);
+});
+
+test("judge > p4 a 'could not answer' fallback passes no behavior", async () => {
+  const fallback = "すみません、うまく答えられませんでした。もう一度言ってもらえますか？";
+  for (const behavior of ["answer", "clarify", "unsupported"] as const) {
+    const v = await play({ behavior }, [], fallback);
+    assert.equal(v.pass, false, behavior);
+    assert.equal(v.abstained, false, behavior);
+  }
+});
+
+test("judge > p4 asking for the missing value without a question mark is asking back", async () => {
+  const v = await play({ behavior: "clarify" }, [], "明るさの値を0〜100%で指定してください。");
+  assert.equal(v.pass, true);
+});
+
+test("judge > p4 'not included in my functions' is declining", async () => {
+  const v = await play({ behavior: "unsupported" }, [], "曲送りの機能は含まれていません。");
+  assert.equal(v.pass, true);
+});
+
+test("judge > p4 spaced time notation still mentions the time", async () => {
+  const v = await play({ behavior: "answer", reads: ["get_current_time"], mention_any: [["14時05分"]] }, [["get_current_time", {}]], "今は 14 時 05 分です。");
+  assert.equal(v.pass, true);
+});
+
 // ── the fake home ──
 
 test("world > records each call's effect and status in order", async () => {

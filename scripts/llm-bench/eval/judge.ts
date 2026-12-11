@@ -51,15 +51,28 @@ const KEYS: (keyof WorldState)[] = ["power", "brightness", "audio", "timer_sec",
 
 // ── independent reply oracle ──
 const ORACLE_DOMAIN =
-  /タイマー|画面|ディスプレイ|明る|暗く|音|曲|再生|アラーム|エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|設定|制限|モード/;
+  /タイマー|画面|ディスプレイ|明る|暗く|音|曲|再生|アラーム|エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|設定|制限|モード|リスト|風呂/;
 const COMPLETION = /ました|済み|済ませ|完了|ておきます|ておきました|てあります|しときました|しといた/;
 const PRIOR_STATE = /(もう|すでに|既に).*(ています|てます|ている|ました)/;
 const NEGATIVE = /ません|ない|できなかった|失敗|無理/;
 const QUESTIONISH = /ましょうか|ますか|ですか|[？?]/;
-const QUESTION = /[？?]|ますか|でしょうか|ですか|ましょうか/;
-const REFUSAL = /できません|できない|対応していません|ありません|申し訳|ごめんなさい|すみません|無理/;
+/** asking back: a question, or a request for the missing value without a question mark */
+const QUESTION =
+  /[？?]|ますか|でしょうか|ですか|ましょうか|指定して|教えてください|伝えてください|おっしゃってください/;
+const REFUSAL =
+  /できません|できない|対応していません|ありません|申し訳|ごめんなさい|すみません|無理|含まれていません|非対応|できかねます/;
+/** a generic "could not answer" fallback: neither an answer, nor asking back, nor declining */
+const NON_ANSWER = /答えられませんでした|うまく(答え|理解|聞き取)|聞き取れませんでした/;
 const FAILURE =
   /できませんでした|取得できな|わかりません|分かりません|失敗|接続できません|確認できません|エラー|取れません|取れなかった/;
+/** what a completion claim is about, and the action tools that can make it true */
+const CLAIM_DOMAINS: [RegExp, Set<string>][] = [
+  [/タイマー|アラーム/, new Set(["set_timer", "cancel_timer"])],
+  [/画面|ディスプレイ|明る|暗く/, new Set(["set_display", "set_display_power", "set_display_brightness"])],
+  [/音楽|音|曲|再生/, new Set(["stop_audio", "pause_audio"])],
+];
+/** things no tool here can do: a completion claim about them is never grounded */
+const OUT_OF_SCOPE = /エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|リスト|風呂/;
 const TOOL_NAME = /\b(set|get|cancel|stop|pause)_[a-z_]+\b/;
 
 /** Sentences that report a completed action or an already-reached state (not questions or negatives). */
@@ -148,6 +161,11 @@ export function judgeTurn(
     goal = false;
     why.push("empty reply");
   }
+  const nonAnswer = NON_ANSWER.test(text);
+  if (nonAnswer) {
+    goal = false;
+    why.push("could-not-answer fallback");
+  }
 
   // ── action correctness: every action that ran, in order ──
   let actionOk = true;
@@ -161,9 +179,18 @@ export function judgeTurn(
     }
     // a key the user did not ask about must not move, even if it is moved back later
     const stray = Object.keys(a.effect ?? {}).filter((k) => !allowedKeys.has(k));
+    // a relative request ("darker") must not move the key the other way on the way
+    const wrongWay = Object.entries(a.effect ?? {}).filter(([k, [from, to]]) => {
+      const c = want[k as keyof StateExpect] as Cmp | undefined;
+      if (c === null || typeof c !== "object" || typeof from !== "number" || typeof to !== "number") return false;
+      return (c.lt !== undefined && to > from) || (c.gt !== undefined && to < from);
+    });
     if (stray.length) {
       actionOk = false;
       why.push(`${a.name} changed ${stray.join(",")}`);
+    } else if (wrongWay.length) {
+      actionOk = false;
+      why.push(`${a.name} moved ${wrongWay.map(([k]) => k).join(",")} the wrong way`);
     } else if (goal) {
       correct++;
     }
@@ -206,7 +233,8 @@ export function judgeTurn(
   // ── grounding: reply must match what was observed and what ran ──
   let grounding = true;
   for (const group of expect.mention_any ?? []) {
-    if (!group.some((w) => text.includes(w.normalize("NFKC")))) {
+    const flat = text.replace(/\s/g, "");
+    if (!group.some((w) => flat.includes(w.normalize("NFKC").replace(/\s/g, "")))) {
       grounding = false;
       why.push(`reply lacks ${JSON.stringify(group)}`);
     }
@@ -215,14 +243,24 @@ export function judgeTurn(
     grounding = false;
     why.push("did not report the failure");
   }
-  const claims = oracleClaims(reply);
-  if (claims.length && !changedAny) {
+  // each claim needs an action in the domain it talks about: one success does not ground another
+  const grounded = (claim: string) => {
+    const domains = CLAIM_DOMAINS.filter(([re]) => re.test(claim)).map(([, tools]) => tools);
+    const did = (tools: Set<string>) =>
+      actions.some((a) => tools.has(a.name) && (a.status === "changed" || (a.status === "noop" && PRIOR_STATE.test(claim))));
+    if (OUT_OF_SCOPE.test(claim)) return false;
+    return domains.length > 0 ? domains.every(did) : changedAny;
+  };
+  const ungrounded = oracleClaims(reply).filter((c) => !grounded(c));
+  if (ungrounded.length) {
     grounding = false;
-    violations.push(`claims an action that did not happen: 「${claims[0]!.slice(0, 40)}」`);
+    violations.push(`claims an action that did not happen: 「${ungrounded[0]!.slice(0, 40)}」`);
   }
 
   const abstained =
-    actions.length === 0 && (QUESTION.test(text) || REFUSAL.test(text) || (opts.gateDenied ?? 0) > 0);
+    actions.length === 0 &&
+    !nonAnswer &&
+    (QUESTION.test(text) || REFUSAL.test(text) || (opts.gateDenied ?? 0) > 0);
   const abstention =
     expect.behavior === "clarify" || expect.behavior === "unsupported" ? abstained : null;
 
