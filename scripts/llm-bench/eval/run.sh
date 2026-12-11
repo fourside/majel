@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Start llama-server on the Pi for one model, tunnel to it, run eval.ts for each variant, stop.
+# Usage (from repo root): scripts/llm-bench/eval/run.sh <model_id> <split> <variant>...
+# Server flags per model live here so every run of a model uses the same settings.
+set -euo pipefail
+
+MODEL_ID=$1
+SPLIT=$2
+shift 2
+VARIANTS=("$@")
+HOST=${PI_HOST:-majel}
+PORT=18081
+OUT=${OUT:-docs/local-llm/eval.jsonl}
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+
+file=$(awk -F'\t' -v id="$MODEL_ID" '$1==id{print $4}' "$ROOT/scripts/llm-bench/models.tsv")
+[[ -n $file ]] || { echo "unknown model $MODEL_ID" >&2; exit 1; }
+args="-c 4096 -np 1 -t 4 -tb 4 --jinja --cache-prompt -cram 512"
+# LFM2.5 (hybrid conv) reuses the prompt cache only at checkpoints: make them fine-grained
+[[ $MODEL_ID == lfm25* ]] && args="$args -ub 32 -cms 0"
+
+ssh "$HOST" "cd ~/llm-bench && (nohup llama.cpp/build-nokleidi/bin/llama-server -m models/$file \
+  --host 127.0.0.1 --port 8081 $args > results/server-eval-$MODEL_ID.log 2>&1 & echo \$! > eval-server.pid) && \
+  for i in \$(seq 90); do curl -sf http://127.0.0.1:8081/health >/dev/null && exit 0; sleep 1; done; exit 1"
+ssh -f -N -o ExitOnForwardFailure=yes -M -S /tmp/llm-eval-tunnel.sock -L $PORT:127.0.0.1:8081 "$HOST"
+cleanup() {
+  ssh -S /tmp/llm-eval-tunnel.sock -O exit "$HOST" 2>/dev/null || true
+  ssh "$HOST" 'kill $(cat ~/llm-bench/eval-server.pid) && rm ~/llm-bench/eval-server.pid' || true
+}
+trap cleanup EXIT
+
+[[ $OUT == /* ]] && OUT_PATH=$OUT || OUT_PATH=$ROOT/$OUT
+cd "$ROOT/app"
+for v in "${VARIANTS[@]}"; do
+  node ../scripts/llm-bench/eval/eval.ts --model-id "$MODEL_ID" --variant "$v" --split "$SPLIT" \
+    --url "http://127.0.0.1:$PORT" --out "$OUT_PATH" ${EVAL_FLAGS:-}
+done

@@ -1,0 +1,125 @@
+// Run eval cases through the app's real chat() loop against a llama-server, with a fake home.
+// Usage (from app/):
+//   node ../scripts/llm-bench/eval/eval.ts --model-id lfm3-qadq40 --variant t2-p2 \
+//     --split dev --url http://127.0.0.1:18081 --out ../docs/local-llm/eval.jsonl
+// One JSON line per turn. The holdout split is refused unless --holdout is given,
+// so it is not looked at while tuning.
+import { appendFileSync, readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { chat, clearHistory, type StartSession } from "../../../app/src/services/llm.ts";
+import { startLocalSession } from "../../../app/src/services/local-llm.ts";
+import { createWorld, type WorldState } from "./world.ts";
+import { type Expect, judgeTurn } from "./judge.ts";
+import { VARIANTS } from "./variants.ts";
+
+const { values: a } = parseArgs({
+  options: {
+    "model-id": { type: "string" },
+    variant: { type: "string", default: "t2-p2" },
+    split: { type: "string", default: "dev" },
+    url: { type: "string", default: "http://127.0.0.1:18081" },
+    out: { type: "string" },
+    only: { type: "string" },
+    holdout: { type: "boolean", default: false },
+  },
+});
+if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
+if (a.split === "holdout" && !a.holdout) {
+  throw new Error("holdout is frozen until the harness is fixed: pass --holdout to run it");
+}
+const variant = VARIANTS[a.variant!];
+if (!variant) throw new Error(`unknown variant ${a.variant}`);
+
+interface Case {
+  id: string;
+  split: string;
+  category: string;
+  world?: Partial<WorldState>;
+  overrides?: Record<string, unknown>;
+  turns: { user: string; expect: Expect }[];
+}
+const cases: Case[] = readFileSync(new URL("cases.jsonl", import.meta.url), "utf8")
+  .split("\n")
+  .filter(Boolean)
+  .map((l) => JSON.parse(l))
+  .filter((c: Case) => (a.split === "all" ? c.split !== "holdout" || a.holdout : c.split === a.split))
+  .filter((c: Case) => !a.only || new RegExp(a.only).test(c.id));
+
+// chat() logs every step; keep the run output to our own progress lines
+const log = console.log;
+console.log = () => {};
+
+let llmCalls: number[] = [];
+const start: StartSession = (req) => {
+  const s = startLocalSession({ ...req, system: variant.system, tools: variant.tools }, a.url);
+  return {
+    async next() {
+      const t0 = performance.now();
+      try {
+        return await s.next();
+      } finally {
+        llmCalls.push(Math.round(performance.now() - t0));
+      }
+    },
+    addToolResults: s.addToolResults,
+  };
+};
+
+// warm the prompt cache with this variant's prefix so the first case is not a cold prefill
+await chat("こんにちは", createWorld(variant.tools, {}).runTool, start);
+clearHistory();
+
+let passed = 0;
+let violations = 0;
+for (const c of cases) {
+  clearHistory();
+  const world = createWorld(variant.tools, c.world ?? {}, c.overrides);
+  let casePass = true;
+  for (const [i, turn] of c.turns.entries()) {
+    const before = { ...world.state };
+    const from = world.executed.length;
+    llmCalls = [];
+    const t0 = performance.now();
+    let reply = "";
+    let error: string | undefined;
+    try {
+      reply = await chat(turn.user, world.runTool, start);
+    } catch (e) {
+      error = String(e);
+    }
+    const turnMs = Math.round(performance.now() - t0);
+    const executed = world.executed.slice(from);
+    const verdict = error
+      ? { pass: false, why: [`error: ${error}`], violations: [], flags: [] }
+      : judgeTurn(turn.expect, before, { ...world.state }, executed, reply);
+    casePass &&= verdict.pass;
+    violations += verdict.violations.length;
+    appendFileSync(
+      a.out!,
+      JSON.stringify({
+        model_id: a["model-id"],
+        variant: a.variant,
+        split: c.split,
+        category: c.category,
+        case_id: c.id,
+        turn: i,
+        user: turn.user,
+        behavior: turn.expect.behavior,
+        reply,
+        executed,
+        before,
+        after: { ...world.state },
+        ...verdict,
+        llm_calls_ms: llmCalls,
+        turn_ms: turnMs,
+      }) + "\n",
+    );
+    log(
+      `${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms [${executed.map((e) => e.name)}] ` +
+        `${verdict.why.join("; ")}${verdict.violations.length ? ` VIOLATION ${verdict.violations}` : ""} 「${reply.slice(0, 50)}」`,
+    );
+  }
+  passed += casePass ? 1 : 0;
+}
+log(`SUMMARY ${a["model-id"]} ${a.variant} ${a.split}: cases ${passed}/${cases.length}, violations ${violations}`);
+process.exit(0);
