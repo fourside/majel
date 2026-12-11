@@ -147,3 +147,19 @@ test("voice phase > rejects other phases", async () => {
   );
   assert.deepStrictEqual(res.status, 400);
 });
+
+// ── キャッシュ ──
+
+test("server > HTML and CSS are always revalidated (no stale bundle after deploy)", async () => {
+  for (const path of ["/", "/global.css"]) {
+    const res = await app.request(req(path));
+    assert.deepStrictEqual(res.status, 200, path);
+    assert.deepStrictEqual(res.headers.get("Cache-Control"), "no-cache", path);
+  }
+});
+
+test("server > images keep default caching", async () => {
+  const res = await app.request(req("/images/ananuke.gif"));
+  assert.deepStrictEqual(res.status, 200);
+  assert.deepStrictEqual(res.headers.get("Cache-Control"), null);
+});

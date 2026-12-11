@@ -32,6 +32,17 @@ app.get(
   upgradeWebSocket(() => wsEvents()),
 );
 
+// HTML / JS / CSS は毎回再検証させる（変更がなければ 304）。
+// キャッシュの寿命をブラウザ任せにすると、デプロイ後のリロードで新しい index.html と
+// 古い main.js が組み合わさり、キオスクが真っ白になった（root 要素の変更時など）。
+const REVALIDATE = /(\/|\.html|\.js|\.css)$/;
+app.use("*", async (c, next) => {
+  await next();
+  if (["GET", "HEAD"].includes(c.req.method) && REVALIDATE.test(c.req.path)) {
+    c.res.headers.set("Cache-Control", "no-cache");
+  }
+});
+
 // 静的ファイル配信
 app.use(
   "/dist/*",
