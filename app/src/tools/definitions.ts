@@ -167,11 +167,10 @@ export function formatDuration(sec: number): string {
 /** set_display の結果文 */
 export function displayMessage(power?: boolean, brightness?: number): string {
   if (power === false) return "画面を消しました。";
-  const parts = [
-    power === true && "画面をつけ",
-    brightness !== undefined && `明るさを${brightness}%に`,
-  ].filter(Boolean);
-  return `${parts.join("、")}しました。`;
+  const level = brightness === undefined ? "" : `明るさを${brightness}%に`;
+  if (power === true)
+    return level ? `画面をつけて、${level}しました。` : "画面をつけました。";
+  return `${level}しました。`;
 }
 
 /** タイマーの結果文。ラベルが既定のときは「タイマーのタイマー」にならないようにする */

@@ -1,6 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { executeTool, toolDefinitions, validateArgs } from "./definitions.ts";
+import {
+  displayMessage,
+  executeTool,
+  toolDefinitions,
+  validateArgs,
+} from "./definitions.ts";
 
 // ── toolDefinitions structure ──
 
@@ -189,4 +194,15 @@ test("executeTool > get_environment returns error when no sensor data", async ()
     parsed.error,
     "環境センサーのデータが取得できませんでした。",
   );
+});
+
+test("displayMessage > reads naturally for every combination", () => {
+  assert.equal(displayMessage(false), "画面を消しました。");
+  assert.equal(displayMessage(true), "画面をつけました。");
+  assert.equal(displayMessage(undefined, 30), "明るさを30%にしました。");
+  assert.equal(
+    displayMessage(true, 80),
+    "画面をつけて、明るさを80%にしました。",
+  );
+  assert.equal(displayMessage(false, 80), "画面を消しました。");
 });
