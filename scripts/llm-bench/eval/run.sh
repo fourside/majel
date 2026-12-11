@@ -14,6 +14,11 @@ PORT=18081
 OUT=${OUT:-docs/local-llm/eval.jsonl}
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 
+# One llama-server on the Pi at a time, across sessions and worktrees on this machine: wait for
+# the lock (held until this script exits). Use the same lock for any other Pi measurement.
+exec 9>"${MAJEL_PI_LOCK:-$HOME/.cache/majel-pi.lock}"
+flock 9
+
 file=$(awk -F'\t' -v id="$MODEL_ID" '$1==id{print $4}' "$ROOT/scripts/llm-bench/models.tsv")
 [[ -n $file ]] || { echo "unknown model $MODEL_ID" >&2; exit 1; }
 args="-c 4096 -np 1 -t 4 -tb 4 --jinja --cache-prompt -cram 512"
