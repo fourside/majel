@@ -1,7 +1,7 @@
 import { config } from "../config.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
-import { claimsAction } from "./claims.ts";
+import { claimsAction, withoutActionClaims } from "./claims.ts";
 import { authorize } from "./gate.ts";
 import {
   analyze,
@@ -116,6 +116,26 @@ function actionReply(
   );
   // 繰り返しを省いた操作は同じ結果文になるので、1 回だけ読み上げる
   return texts.every((t) => t !== null) ? [...new Set(texts)].join("") : null;
+}
+
+/** 依頼に対応していない部分（画面）があったときに添える文 */
+export const DECLINED_NOTE = "画面の操作には対応していません。";
+
+/**
+ * このターンで実行した操作の結果を、実行記録だけから決まった文にする（成功は結果文、失敗は失敗の文）。
+ * 操作の成功を言えるのはこの文だけで、モデルの文章からは操作の主張を取り除く
+ */
+function receiptsReply(exchanges: ToolExchange[]): string {
+  // 引数の不備でモデルに選び直させた呼び出し（retry）は実行していないので含めない
+  const texts = exchanges
+    .filter((e) => ACTION_TOOLS.has(e.name))
+    .map(
+      (e) =>
+        resultText(e.result) ??
+        (failure(e.result) ? failureReply(e.name) : null),
+    )
+    .filter((t) => t !== null);
+  return [...new Set(texts)].join("");
 }
 
 /** モデルが出したツール呼び出し。args は未検証（executeTool が検証する） */
@@ -291,6 +311,7 @@ export async function chat(
   const emit = opts.onEvent ?? (() => {});
   const previous = previousContext(conversationHistory);
   const analysis = analyze(userMessage, previous);
+  const declinedNote = analysis.declined.size > 0 ? DECLINED_NOTE : "";
   const plan = route(analysis);
   emit({
     type: "route",
@@ -394,15 +415,20 @@ export async function chat(
           ? finish(spoken, "answered")
           : finish(EMPTY_REPLY, "error");
       }
-      // 操作が 1 つも成功していないのに「〜しました」と言う応答は、そのまま読み上げない
-      const acted = exchanges.some(
-        (e) => ACTION_TOOLS.has(e.name) && resultText(e.result) !== null,
-      );
-      if (!acted && claimsAction(reply.text)) {
+      const done = receiptsReply(exchanges);
+      if (done) {
+        // 操作の結果は実行記録から読み上げ、モデルの文章からは操作の主張を除く（読み取りの答えだけ残す）
+        const rest = withoutActionClaims(reply.text);
+        if (rest !== reply.text)
+          console.warn(`[llm] dropped action claims from: ${reply.text}`);
+        return finish(`${done}${rest}${declinedNote}`, "executed");
+      }
+      // 操作が 1 つも実行されていないのに「〜しました」と言う応答は、そのまま読み上げない
+      if (claimsAction(reply.text)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
         return finish(NOT_DONE_REPLY, "not_done");
       }
-      return finish(reply.text, "answered");
+      return finish(`${reply.text}${declinedNote}`, "answered");
     }
     // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
     const results: { call: ToolCall; result: string }[] = [];
@@ -473,14 +499,12 @@ export async function chat(
     // 実行そのものが失敗した（センサーや API、機器の失敗）なら、モデルに言い換えさせずに伝える
     const failed = results.filter(({ result }) => failure(result));
     if (failed.length > 0) {
-      const done = results
-        .filter(({ call }) => ACTION_TOOLS.has(call.name))
-        .map(({ result }) => resultText(result))
-        .filter((t) => t !== null);
+      // 操作は実行記録のすべて（前のラウンドの成功も含む）から、読み取りの失敗はここで伝える
+      const failedReads = failed
+        .filter(({ call }) => !ACTION_TOOLS.has(call.name))
+        .map(({ call }) => failureReply(call.name));
       return finish(
-        [...done, ...failed.map(({ call }) => failureReply(call.name))].join(
-          "",
-        ),
+        `${receiptsReply(exchanges)}${[...new Set(failedReads)].join("")}${declinedNote}`,
         "failed",
       );
     }
@@ -490,7 +514,7 @@ export async function chat(
       analysis.domains.size <= 1 && executed === results.length
         ? actionReply(results)
         : null;
-    if (spoken !== null) return finish(spoken, "executed");
+    if (spoken !== null) return finish(`${spoken}${declinedNote}`, "executed");
     session.addToolResults(results);
   }
 

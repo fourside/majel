@@ -21,3 +21,14 @@ export function claimsAction(reply: string): boolean {
       (sentence.trim().length <= 8 && CLAIM_VERB.test(sentence)),
   );
 }
+
+/**
+ * 応答から「操作をした」と言う文を取り除く（句読点は残す）。操作の結果は実行記録から決まった文で
+ * 読み上げるので、モデルの文章に残すのは読み取りの答えや会話の部分だけにする
+ */
+export function withoutActionClaims(reply: string): string {
+  return (reply.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
+    .filter((sentence) => !claimsAction(sentence))
+    .join("")
+    .trim();
+}

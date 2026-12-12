@@ -5,6 +5,7 @@ import {
   _trimHistory,
   chat,
   clearHistory,
+  DECLINED_NOTE,
   EMPTY_REPLY,
   NOT_DONE_REPLY,
   type TraceEvent,
@@ -355,7 +356,7 @@ test("chat > a two-part request is not cut short by the first successful action"
   );
 
   assert.deepEqual(ran, ["set_timer", "get_weather"]);
-  assert.equal(reply, "タイマーをセットしました。今日は晴れです。");
+  assert.equal(reply, "タイマーを5分にセットしました。今日は晴れです。");
   assert.equal(seen.toolResults.length, 2);
 });
 
@@ -665,4 +666,51 @@ test("chat > an English reply with nothing read is an error, not an answer", asy
   clearHistory();
   const { start } = fakeProvider([{ text: "Good night!", calls: [] }]);
   assert.equal(await chat("おやすみ", noTools, start), EMPTY_REPLY);
+});
+
+test("chat > after one real action, a claimed second action is not spoken (receipts decide)", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [
+        { id: "a", name: "set_timer", args: { duration: "5分" } },
+        { id: "b", name: "get_current_time", args: {} },
+      ],
+    },
+    {
+      text: "タイマーをセットして、画面も消しました。今は14時5分です。",
+      calls: [],
+    },
+  ]);
+  const run = async (name: string) =>
+    name === "set_timer"
+      ? JSON.stringify({ result: "タイマーを5分にセットしました。" })
+      : JSON.stringify({ datetime: "14:05" });
+
+  const reply = await chat("5分のタイマーと今何時か教えて", run, start);
+
+  assert.equal(reply, "タイマーを5分にセットしました。今は14時5分です。");
+});
+
+test("chat > a screen request next to a timer: the timer runs, the screen is declined in words", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "set_timer", args: { duration: "5分" } }],
+    },
+  ]);
+  const reply = await chat(
+    "画面消して、5分のタイマーかけて",
+    async (name) => {
+      ran.push(name);
+      return JSON.stringify({ result: "タイマーを5分にセットしました。" });
+    },
+    start,
+    { router: true, gate: true },
+  );
+  assert.deepEqual(ran, ["set_timer"]);
+  assert.equal(reply, `タイマーを5分にセットしました。${DECLINED_NOTE}`);
 });

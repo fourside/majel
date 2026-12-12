@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { claimsAction } from "./claims.ts";
+import { claimsAction, withoutActionClaims } from "./claims.ts";
 
 test("claimsAction > a completed device action", () => {
   assert.equal(claimsAction("タイマーをキャンセルしました。"), true);
@@ -28,4 +28,18 @@ test("claimsAction > an alarm that was never set", () => {
   assert.equal(claimsAction("明日午前6時のアラームを設定しました。"), true);
   assert.equal(claimsAction("午前4時のアラームは削除しました。"), true);
   assert.equal(claimsAction("アラームを開始しました。"), true);
+});
+
+test("withoutActionClaims > keeps answers, drops claimed actions, keeps punctuation", () => {
+  assert.equal(
+    withoutActionClaims(
+      "タイマーをセットして、画面も消しました。今は14時5分です。",
+    ),
+    "今は14時5分です。",
+  );
+  assert.equal(
+    withoutActionClaims("今日は晴れです！傘はいりません。"),
+    "今日は晴れです！傘はいりません。",
+  );
+  assert.equal(withoutActionClaims("アラームを設定しました。"), "");
 });
