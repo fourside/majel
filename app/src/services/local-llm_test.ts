@@ -43,6 +43,23 @@ test("local LLM > sends system, history and tools; returns the text", async () =
   ]);
   assert.equal(bodies[0]!.tools.length, toolDefinitions.length);
   assert.deepEqual(bodies[0]!.chat_template_kwargs, { enable_thinking: false });
+  assert.equal(bodies[0]!.temperature, 0);
+  assert.equal(bodies[0]!.max_tokens, 100);
+  assert.equal(bodies[0]!.thinking_budget_tokens, undefined);
+  mock.restoreAll();
+});
+
+test("local LLM > the thinking experiment turns thinking on and keeps the answer budget", async () => {
+  const bodies = fakeServer([{ content: "はい。" }]);
+  const exp = { budget: 64, temperature: 0.5, seed: 3, timeoutMs: 60_000 };
+
+  await startLocalSession(request, "http://llm.test", exp).next();
+
+  assert.deepEqual(bodies[0]!.chat_template_kwargs, { enable_thinking: true });
+  assert.equal(bodies[0]!.thinking_budget_tokens, 64);
+  assert.equal(bodies[0]!.max_tokens, 164);
+  assert.equal(bodies[0]!.temperature, 0.5);
+  assert.equal(bodies[0]!.seed, 3);
   mock.restoreAll();
 });
 

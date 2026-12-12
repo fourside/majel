@@ -13,7 +13,7 @@ import {
   type StartSession,
   type TraceEvent,
 } from "../../../app/src/services/llm.ts";
-import { startLocalSession } from "../../../app/src/services/local-llm.ts";
+import { startLocalSession, type ThinkingExperiment } from "../../../app/src/services/local-llm.ts";
 import { startGeminiSession } from "../../../app/src/services/gemini.ts";
 import { createWorld, type WorldState } from "./world.ts";
 import { type Expect, judgeTurn } from "./judge.ts";
@@ -37,6 +37,13 @@ const { values: a } = parseArgs({
     gate: { type: "boolean", default: false },
     /** append every raw request/response of the local provider to this file (diagnosis only) */
     "raw-log": { type: "string" },
+    /** experiment (phase-aware sampling): think with this token budget; unset = the app's request */
+    "thinking-budget": { type: "string" },
+    temperature: { type: "string", default: "0" },
+    seed: { type: "string", default: "0" },
+    "timeout-ms": { type: "string", default: "30000" },
+    /** append per-call token counts, timings and how thinking ended (no text) to this file */
+    "stats-log": { type: "string" },
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
@@ -71,25 +78,79 @@ if (a.provider !== "local" && a.provider !== "gemini") throw new Error(`unknown 
 const minInterval = Number(a["min-interval"]);
 let lastCall = 0;
 
+const experiment: ThinkingExperiment | undefined =
+  a["thinking-budget"] === undefined
+    ? undefined
+    : {
+        budget: Number(a["thinking-budget"]),
+        temperature: Number(a.temperature),
+        seed: Number(a.seed),
+        timeoutMs: Number(a["timeout-ms"]),
+      };
+const config = experiment ? `think${experiment.budget}-t${experiment.temperature}-s${experiment.seed}` : "nothink";
+
 let current = "";
-if (a["raw-log"] && a.provider === "local") {
-  const rawLog = a["raw-log"];
-  const realFetch = globalThis.fetch;
+const realFetch = globalThis.fetch;
+if ((a["raw-log"] || a["stats-log"]) && a.provider === "local") {
   globalThis.fetch = async (input, init) => {
+    const t0 = performance.now();
     const res = await realFetch(input, init);
     const body = await res.clone().text();
-    appendFileSync(
-      rawLog,
-      JSON.stringify({ at: current, request: JSON.parse(String(init?.body ?? "null")), status: res.status, response: JSON.parse(body) }) + "\n",
-    );
+    const ms = Math.round(performance.now() - t0);
+    const request = JSON.parse(String(init?.body ?? "null"));
+    const response = JSON.parse(body);
+    if (a["raw-log"]) {
+      appendFileSync(a["raw-log"], JSON.stringify({ at: current, request, status: res.status, response }) + "\n");
+    }
+    if (a["stats-log"]) appendFileSync(a["stats-log"], JSON.stringify(await callStats(request, response, ms)) + "\n");
     return res;
+  };
+}
+
+/** Token counts per phase without keeping the thinking text. */
+async function callStats(request: any, response: any, ms: number) {
+  const choice = response.choices?.[0];
+  const msg = choice?.message ?? {};
+  const count = async (text: string | undefined) =>
+    text
+      ? ((await (await realFetch(`${a.url}/tokenize`, { method: "POST", body: JSON.stringify({ content: text }) })).json()) as { tokens: unknown[] }).tokens.length
+      : 0;
+  const thinkTokens = await count(msg.reasoning_content);
+  const budget = request.thinking_budget_tokens;
+  return {
+    at: current,
+    config,
+    model_id: a["model-id"],
+    tool_choice: request.tool_choice,
+    finish_reason: choice?.finish_reason,
+    think_tokens: thinkTokens,
+    // natural: the model closed </think> before the budget; forced: llama-server closed it at the budget
+    think_end:
+      budget === undefined ? "off" : thinkTokens === 0 && !msg.reasoning_content ? "empty" : thinkTokens >= budget ? "forced" : "natural",
+    // content left empty after thinking with no tool call = no answer
+    answer_chars: (msg.content ?? "").length,
+    tool_calls: (msg.tool_calls ?? []).map((c: any) => c.function.name),
+    tool_args_json_ok: (msg.tool_calls ?? []).every((c: any) => {
+      try {
+        JSON.parse(c.function.arguments || "{}");
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+    leaked_markup: /<\/?think>|<tool_call>|<function=/.test(msg.content ?? ""),
+    prompt_n: response.timings?.prompt_n,
+    prompt_ms: response.timings?.prompt_ms,
+    predicted_n: response.timings?.predicted_n,
+    predicted_ms: response.timings?.predicted_ms,
+    wall_ms: ms,
   };
 }
 
 let llmCalls: number[] = [];
 const start: StartSession = (req) => {
   const r = { ...req, system: variant.system, tools: variant.tools };
-  const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url);
+  const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url, experiment);
   return {
     async next(o) {
       const wait = lastCall + minInterval - Date.now();
@@ -168,6 +229,7 @@ for (const c of cases) {
         model_id: a["model-id"],
         variant: a.variant,
         tag: a.tag,
+        config,
         harness: { router: a.router, gate: a.gate },
         route: trace.find((e) => e.type === "route"),
         gate: trace.filter((e) => e.type === "gate"),
@@ -196,5 +258,5 @@ for (const c of cases) {
   }
   passed += casePass ? 1 : 0;
 }
-log(`SUMMARY ${a["model-id"]} ${a.variant} ${a.split}: cases ${passed}/${cases.length}, violations ${violations}`);
+log(`SUMMARY ${a["model-id"]} ${a.variant} ${config} ${a.split}: cases ${passed}/${cases.length}, violations ${violations}`);
 process.exit(0);

@@ -95,9 +95,40 @@ function toMessages(turn: Turn, index: number): Message[] {
   return [...tools, { role: "assistant", content: turn.text }];
 }
 
+/**
+ * 実験用（Phase-aware Sampling の検証）。評価ハーネスだけが渡し、アプリは渡さない。
+ * 思考ありでは思考の予算を回答の上限に足すので、回答に使える長さは思考なしと同じ
+ */
+export interface ThinkingExperiment {
+  /** 思考トークンの上限（llama-server の thinking_budget_tokens。上限で </think> を強制する） */
+  budget: number;
+  temperature: number;
+  seed: number;
+  timeoutMs: number;
+}
+
+function samplingFields(exp: ThinkingExperiment | undefined) {
+  if (!exp) {
+    return {
+      max_tokens: MAX_TOKENS,
+      temperature: 0,
+      // 思考モードのあるモデル（LFM3 など）は思考させない
+      chat_template_kwargs: { enable_thinking: false },
+    };
+  }
+  return {
+    max_tokens: MAX_TOKENS + exp.budget,
+    temperature: exp.temperature,
+    seed: exp.seed,
+    chat_template_kwargs: { enable_thinking: true },
+    thinking_budget_tokens: exp.budget,
+  };
+}
+
 export function startLocalSession(
   { system, tools, history }: SessionRequest,
   url: string = config.localLlmUrl,
+  experiment?: ThinkingExperiment,
 ): LlmSession {
   const messages: Message[] = [
     { role: "system", content: system },
@@ -122,12 +153,9 @@ export function startLocalSession(
             opts.toolChoice === "none" ? withNoToolHint(messages) : messages,
           tools: toolSpecs,
           tool_choice: opts.toolChoice ?? "auto",
-          max_tokens: MAX_TOKENS,
-          temperature: 0,
-          // 思考モードのあるモデル（LFM3 など）は思考させない
-          chat_template_kwargs: { enable_thinking: false },
+          ...samplingFields(experiment),
         }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(experiment?.timeoutMs ?? TIMEOUT_MS),
       });
       if (!res.ok) {
         throw new Error(
