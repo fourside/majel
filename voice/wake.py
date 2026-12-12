@@ -37,12 +37,14 @@ class Detector:
 
     def _melspec(self, x: np.ndarray) -> np.ndarray:
         name = self._mel.get_inputs()[0].name
-        out = self._mel.run(None, {name: x.astype(np.float32)[None, :]})[0]
+        out = np.asarray(self._mel.run(None, {name: x.astype(np.float32)[None, :]})[0])
         return np.squeeze(out) / 10 + 2
 
     def _embed(self, mel76: np.ndarray) -> np.ndarray:
         name = self._emb.get_inputs()[0].name
-        out = self._emb.run(None, {name: mel76.astype(np.float32)[None, :, :, None]})[0]
+        out = np.asarray(
+            self._emb.run(None, {name: mel76.astype(np.float32)[None, :, :, None]})[0]
+        )
         return out.reshape(1, 96)
 
     def reset(self) -> None:
@@ -69,5 +71,5 @@ class Detector:
         self._feat = np.vstack([self._feat, self._embed(self._melbuf[-76:])])[-120:]
         self._n += 1
         x = self._feat[None, -self._n_feat :].astype(np.float32)
-        score = float(self._ww.run(None, {self._ww_in: x})[0].ravel()[0])
+        score = float(np.asarray(self._ww.run(None, {self._ww_in: x})[0]).ravel()[0])
         return 0.0 if self._n < 5 else score
