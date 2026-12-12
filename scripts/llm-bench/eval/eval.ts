@@ -17,6 +17,7 @@ import { startLocalSession } from "../../../app/src/services/local-llm.ts";
 import { startParser } from "../../../app/src/services/fast-path.ts";
 import { startGeminiSession } from "../../../app/src/services/gemini.ts";
 import { llamaVerifier } from "../../../app/src/services/verifier.ts";
+import { jevVerifier } from "./jev-verifier.ts";
 import { createWorld, type WorldState } from "./world.ts";
 import { type Expect, judgeTurn } from "./judge.ts";
 import { VARIANTS } from "./variants.ts";
@@ -94,10 +95,14 @@ if (a.provider !== "local" && a.provider !== "gemini") throw new Error(`unknown 
 const minInterval = Number(a["min-interval"]);
 let lastCall = 0;
 
-if (a.verifier && a.verifier !== "llama") throw new Error(`unknown verifier ${a.verifier}`);
-const verifier = a.verifier
-  ? llamaVerifier(a["verifier-url"] ?? a.url!, `llama@${a["verifier-url"] ?? "same"}`)
-  : undefined;
+if (a.verifier && a.verifier !== "llama" && a.verifier !== "jev") throw new Error(`unknown verifier ${a.verifier}`);
+// jev is hosted: only for synthetic / public case files, never for household data
+const verifier =
+  a.verifier === "jev"
+    ? jevVerifier()
+    : a.verifier
+      ? llamaVerifier(a["verifier-url"] ?? a.url!, `llama@${a["verifier-url"] ?? "same"}`)
+      : undefined;
 
 let current = "";
 if (a["raw-log"] && a.provider === "local") {

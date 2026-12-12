@@ -5,6 +5,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { llamaVerifier, verifyWithTimeout } from "../../../app/src/services/verifier.ts";
+import { jevVerifier } from "./jev-verifier.ts";
 
 const { values: a } = parseArgs({
   options: {
@@ -15,8 +16,9 @@ const { values: a } = parseArgs({
     "timeout-ms": { type: "string", default: "10000" },
   },
 });
-if (a.backend !== "llama") throw new Error(`unknown backend ${a.backend}`);
-const verifier = llamaVerifier(a.url!, "llama");
+if (a.backend !== "llama" && a.backend !== "jev") throw new Error(`unknown backend ${a.backend}`);
+// jev: hosted, synthetic/public pairs only; P(yes) is kept in raw for the threshold sweep
+const verifier = a.backend === "jev" ? jevVerifier() : llamaVerifier(a.url!, "llama");
 const pairs = readFileSync(a.pairs!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 
 const table: Record<string, Record<string, number>> = { accept: {}, reject: {} };
