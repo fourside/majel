@@ -131,6 +131,9 @@ function actionReply(
 
 /** 依頼に対応していない部分（画面）があったときに添える文 */
 export const DECLINED_NOTE = "画面の操作には対応していません。";
+/** 画面について断っている文（「画面を消す操作には対応していません」） */
+const SCREEN_DECLINED =
+  /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
 
 /**
  * このターンで実行した操作の結果を、実行記録だけから決まった文にする（成功は結果文、失敗は失敗の文）。
@@ -346,7 +349,11 @@ export async function chat(
   const previousUtterance =
     conversationHistory.findLast((t) => t.role === "user")?.text ?? "";
   const analysis = analyze(userMessage, previous);
-  const declinedNote = analysis.declined.size > 0 ? DECLINED_NOTE : "";
+  // 断った依頼（画面）の一言を添える。モデルの文がすでに断っていれば重ねない
+  const noted = (text: string) =>
+    analysis.declined.size > 0 && !SCREEN_DECLINED.test(text)
+      ? `${text}${DECLINED_NOTE}`
+      : text;
   const plan = route(analysis);
   emit({
     type: "route",
@@ -473,14 +480,14 @@ export async function chat(
         const rest = withoutActionClaims(reply.text, analysis.taskRequest);
         if (rest !== reply.text)
           console.warn(`[llm] dropped action claims from: ${reply.text}`);
-        return finish(`${done}${rest}${declinedNote}`, "executed");
+        return finish(noted(`${done}${rest}`), "executed");
       }
       // 操作が 1 つも実行されていないのに「〜しました」と言う応答は、そのまま読み上げない
       if (claimsAction(reply.text, analysis.taskRequest)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
         return finish(NOT_DONE_REPLY, "not_done");
       }
-      return finish(`${reply.text}${declinedNote}`, "answered");
+      return finish(noted(reply.text), "answered");
     }
     // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
     const results: { call: ToolCall; result: string }[] = [];
@@ -599,7 +606,9 @@ export async function chat(
         .map(({ call, result }) => askOf(result) ?? failureReply(call.name));
       const asked = failed.some(({ result }) => askOf(result) !== null);
       return finish(
-        `${receiptsReply(exchanges)}${[...new Set(failedReads)].join("")}${declinedNote}`,
+        noted(
+          `${receiptsReply(exchanges)}${[...new Set(failedReads)].join("")}`,
+        ),
         asked ? "clarification" : "failed",
       );
     }
@@ -609,7 +618,7 @@ export async function chat(
       analysis.domains.size <= 1 && executed === results.length
         ? actionReply(results)
         : null;
-    if (spoken !== null) return finish(`${spoken}${declinedNote}`, "executed");
+    if (spoken !== null) return finish(noted(spoken), "executed");
     session.addToolResults(results);
   }
 
