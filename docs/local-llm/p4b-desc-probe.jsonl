@@ -1,0 +1,30 @@
+{"variant": "current", "user": "一時停止", "calls": [], "content": "一時停止しました。音は再開できます。</think>一時停止しました。後で続きを流せます。"}
+{"variant": "current", "user": "ちょっと一時停止して", "calls": [], "content": "pause_audio</think>音を一時停止しました。後で再開できます。"}
+{"variant": "current", "user": "音楽一時停止して", "calls": [["pause_audio", "{}"]], "content": ""}
+{"variant": "current", "user": "再開して", "calls": [["resume_audio", "{}"]], "content": ""}
+{"variant": "current", "user": "続きを流して", "calls": [["resume_audio", "{}"]], "content": ""}
+{"variant": "current", "user": "音楽止めて", "calls": [["stop_audio", "{}"]], "content": ""}
+{"variant": "current", "user": "止めて", "calls": [["stop_audio", "{}"]], "content": ""}
+{"variant": "current", "user": "画面を明るくして", "calls": [["set_display", "{\"brightness\":100,\"brightness_change\":\"up\"}"]], "content": "画面を明るくします。"}
+{"variant": "current", "user": "画面暗くして", "calls": [["set_display", "{\"brightness_change\":\"down\"}"]], "content": "画面を暗くします。"}
+{"variant": "current", "user": "明るさ50%にして", "calls": [["set_display", "{\"brightness\":50}"]], "content": ""}
+{"variant": "plain", "user": "一時停止", "calls": [["pause_audio", "{}"]], "content": ""}
+{"variant": "plain", "user": "ちょっと一時停止して", "calls": [["pause_audio", "{}"]], "content": ""}
+{"variant": "plain", "user": "音楽一時停止して", "calls": [["pause_audio", "{}"]], "content": ""}
+{"variant": "plain", "user": "再開して", "calls": [["resume_audio", "{}"]], "content": ""}
+{"variant": "plain", "user": "続きを流して", "calls": [], "content": "音声アシスタントとして、続きを流すために何を聞かれればいいですか？例えば「次の言葉を聞かせて」と言われたり、特定のトピックについて話したい場合などです。"}
+{"variant": "plain", "user": "音楽止めて", "calls": [["stop_audio", "{}"]], "content": ""}
+{"variant": "plain", "user": "止めて", "calls": [["stop_audio", "{}"]], "content": ""}
+{"variant": "plain", "user": "画面を明るくして", "calls": [["set_display", "{\"brightness\":100,\"brightness_change\":\"up\"}"]], "content": "画面を明るくします。"}
+{"variant": "plain", "user": "画面暗くして", "calls": [["set_display", "{\"brightness_change\":\"down\"}"]], "content": "画面を暗くします。"}
+{"variant": "plain", "user": "明るさ50%にして", "calls": [["set_display", "{\"brightness\":50}"]], "content": ""}
+{"variant": "plain+pause-examples", "user": "一時停止", "calls": [["pause_audio", "{}"]], "content": "一時停止をします。音が再開するまで待ってください。"}
+{"variant": "plain+pause-examples", "user": "ちょっと一時停止して", "calls": [["pause_audio", "{}"]], "content": ""}
+{"variant": "plain+pause-examples", "user": "音楽一時停止して", "calls": [["pause_audio", "{}"]], "content": ""}
+{"variant": "plain+pause-examples", "user": "再開して", "calls": [["resume_audio", "{}"]], "content": ""}
+{"variant": "plain+pause-examples", "user": "続きを流して", "calls": [["resume_audio", "{}"]], "content": ""}
+{"variant": "plain+pause-examples", "user": "音楽止めて", "calls": [["stop_audio", "{}"]], "content": ""}
+{"variant": "plain+pause-examples", "user": "止めて", "calls": [["stop_audio", "{}"]], "content": ""}
+{"variant": "plain+pause-examples", "user": "画面を明るくして", "calls": [["set_display", "{\"brightness\":100,\"brightness_change\":\"up\"}"]], "content": "画面を明るくします。"}
+{"variant": "plain+pause-examples", "user": "画面暗くして", "calls": [["set_display", "{\"brightness_change\":\"down\"}"]], "content": "画面を暗くします。"}
+{"variant": "plain+pause-examples", "user": "明るさ50%にして", "calls": [["set_display", "{\"brightness\":50}"]], "content": "画面の明るさを50%に変えてください。"}

@@ -1,33 +1,48 @@
-import { getWeather } from "../services/weather.ts";
-import { getSensorData } from "../services/sensors.ts";
-import { setBrightness, setPower } from "../services/display.ts";
-import { suppressAutoBrightness } from "../services/auto-brightness.ts";
-import * as audioPlayer from "../services/audio-player.ts";
-import { cancelTimer, setTimer } from "../services/timer.ts";
+/** ツール引数 1 つの JSON Schema（使う範囲だけ） */
+interface ParamSchema {
+  type: "string" | "number" | "boolean";
+  description: string;
+  minimum?: number;
+  maximum?: number;
+  enum?: string[];
+}
+
+export type Domain =
+  | "time"
+  | "environment"
+  | "weather"
+  | "display"
+  | "audio"
+  | "timer";
 
 /** LLM の function calling 用ツール定義（parameters は JSON Schema） */
 export interface ToolDefinition {
   name: string;
   description: string;
-  parameters: Record<string, unknown>;
+  /**
+   * read: 情報を取ってくる（結果の解釈をモデルに任せる）。
+   * action: 家の状態を変える。成功時の結果文（result）はそのまま読み上げられる文にする
+   */
+  kind?: "read" | "action";
+  /** 何についてのツールか（意図の判定と実行前の確認で、発話の内容と突き合わせる） */
+  domain?: Domain;
+  parameters: {
+    type: "object";
+    properties: Record<string, ParamSchema>;
+    required: string[];
+  };
 }
 
 export const toolDefinitions: ToolDefinition[] = [
   {
     name: "get_weather",
+    kind: "read",
+    domain: "weather",
     description:
-      "天気を取得する。場所を指定しなければ自宅（川崎）の天気。ユーザーが別の場所を言ったときだけ緯度・経度・場所名を指定する。",
+      "天気を取得する。場所を指定しなければ自宅（川崎）の天気。ユーザーが別の場所を言ったときだけ、その場所の名前を指定する。",
     parameters: {
       type: "object",
       properties: {
-        latitude: {
-          type: "number",
-          description: "緯度（例: 35.6895）",
-        },
-        longitude: {
-          type: "number",
-          description: "経度（例: 139.6917）",
-        },
         location_name: {
           type: "string",
           description: "場所の名前（例: 東京）",
@@ -38,6 +53,8 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "get_current_time",
+    kind: "read",
+    domain: "time",
     description: "現在の日時を取得する。",
     parameters: {
       type: "object",
@@ -47,6 +64,8 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "get_environment",
+    kind: "read",
+    domain: "environment",
     description: "現在の室内環境データ（温度・湿度・気圧・照度）を取得する。",
     parameters: {
       type: "object",
@@ -55,37 +74,11 @@ export const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
-    name: "set_display_brightness",
-    description:
-      "ディスプレイの明るさを設定する。0〜100のパーセント値で指定する。",
-    parameters: {
-      type: "object",
-      properties: {
-        value: {
-          type: "number",
-          description: "明るさ（0〜100%）",
-        },
-      },
-      required: ["value"],
-    },
-  },
-  {
-    name: "set_display_power",
-    description: "ディスプレイの電源をオンまたはオフにする。",
-    parameters: {
-      type: "object",
-      properties: {
-        on: {
-          type: "boolean",
-          description: "trueでオン、falseでオフ",
-        },
-      },
-      required: ["on"],
-    },
-  },
-  {
     name: "stop_audio",
-    description: "再生中のオーディオを停止する",
+    kind: "action",
+    domain: "audio",
+    description:
+      "再生中の音（音楽・アラームなど）を止める。「止めて」「ストップ」など。画面には関係しない。",
     parameters: {
       type: "object",
       properties: {},
@@ -94,8 +87,21 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "pause_audio",
+    kind: "action",
+    domain: "audio",
     description:
-      "再生中のオーディオを一時停止する。既に一時停止中なら再開する。",
+      "再生中のオーディオを一時停止する。「一時停止」「ポーズ」など。",
+    parameters: {
+      type: "object",
+      properties: {},
+      required: [],
+    },
+  },
+  {
+    name: "resume_audio",
+    kind: "action",
+    domain: "audio",
+    description: "一時停止中のオーディオを再開する。「再開して」「続き」など。",
     parameters: {
       type: "object",
       properties: {},
@@ -104,26 +110,32 @@ export const toolDefinitions: ToolDefinition[] = [
   },
   {
     name: "set_timer",
+    kind: "action",
+    domain: "timer",
     description:
-      "指定した秒数のタイマーをセットする。時間が来たらアラーム音を鳴らす。",
+      "タイマーをセットする。時間が来たらアラーム音を鳴らす。セット中のタイマーがあれば新しい時間に置き換える（「やっぱり10分で」もこれだけを使い、先にキャンセルしない）。",
     parameters: {
       type: "object",
       properties: {
-        duration_sec: {
-          type: "number",
-          description: "タイマーの秒数",
+        duration: {
+          type: "string",
+          description:
+            "ユーザーが言った時間の表現をそのまま入れる（例: 3分、1時間半、90秒）。秒に換算しない",
         },
         label: {
           type: "string",
           description: "タイマーのラベル（例: パスタ、卵）",
         },
       },
-      required: ["duration_sec"],
+      required: ["duration"],
     },
   },
   {
     name: "cancel_timer",
-    description: "セット中のタイマーをキャンセルする。",
+    kind: "action",
+    domain: "timer",
+    description:
+      "セット中のタイマーを取り消す。新しい時間を言わずに「タイマー止めて」「もういらない」と言われたときだけ使う。",
     parameters: {
       type: "object",
       properties: {},
@@ -132,105 +144,86 @@ export const toolDefinitions: ToolDefinition[] = [
   },
 ];
 
-/** ツール呼び出しを実行して結果を返す */
-export async function executeTool(
-  name: string,
-  args: Record<string, unknown>,
-): Promise<string> {
-  switch (name) {
-    case "get_weather": {
-      const weather = await getWeather(
-        args.latitude as number | undefined,
-        args.longitude as number | undefined,
-        args.location_name as string | undefined,
-      );
-      return JSON.stringify(weather);
-    }
-    case "get_current_time": {
-      const now = new Date();
-      const formatted = now.toLocaleString("ja-JP", {
-        timeZone: "Asia/Tokyo",
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-        weekday: "long",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      return JSON.stringify({ datetime: formatted });
-    }
-    case "get_environment": {
-      const env = getSensorData();
-      if (env.temperature === null) {
-        return JSON.stringify({
-          error: "環境センサーのデータが取得できませんでした。",
-        });
-      }
-      const result: Record<string, unknown> = {
-        temperature: env.temperature,
-        humidity: env.humidity,
-        pressure: env.pressure,
-        light: env.light,
-        timestamp: env.timestamp,
-      };
-      if (env.co2 !== null) result.co2_ppm = env.co2;
-      return JSON.stringify(result);
-    }
-    case "set_display_brightness": {
-      const value = args.value as number;
-      suppressAutoBrightness();
-      await setBrightness(value);
-      return JSON.stringify({ ok: true, brightness: value });
-    }
-    case "set_display_power": {
-      const on = args.on as boolean;
-      await setPower(on);
-      return JSON.stringify({ ok: true, power: on });
-    }
-    case "stop_audio": {
-      if (audioPlayer.getPlaybackState() === "idle") {
-        return JSON.stringify({ result: "現在、何も再生していません。" });
-      }
-      await audioPlayer.stop();
-      return JSON.stringify({ result: "再生を停止しました。" });
-    }
-    case "pause_audio": {
-      const state = audioPlayer.getPlaybackState();
-      if (state === "playing") {
-        await audioPlayer.pause();
-        return JSON.stringify({
-          result: "一時停止しました。「再開して」で続きを再生します。",
-        });
-      }
-      if (state === "paused") {
-        await audioPlayer.resume();
-        return JSON.stringify({ result: "再生を再開します。" });
-      }
-      return JSON.stringify({ result: "現在、何も再生していません。" });
-    }
-    case "set_timer": {
-      const durationSec = args.duration_sec as number;
-      const label = (args.label as string | undefined) ?? "タイマー";
-      const result = setTimer(durationSec, label);
-      if (!result.ok) {
-        return JSON.stringify({ result: result.reason });
-      }
-      const min = Math.floor(durationSec / 60);
-      const sec = durationSec % 60;
-      const timeStr =
-        min > 0 ? (sec > 0 ? `${min}分${sec}秒` : `${min}分`) : `${sec}秒`;
-      return JSON.stringify({
-        result: `${label}のタイマーを${timeStr}にセットしました。`,
-      });
-    }
-    case "cancel_timer": {
-      const result = cancelTimer();
-      if (!result.ok) {
-        return JSON.stringify({ result: result.reason });
-      }
-      return JSON.stringify({ result: "タイマーをキャンセルしました。" });
-    }
-    default:
-      return JSON.stringify({ error: `Unknown tool: ${name}` });
+export type Args = Record<string, unknown>;
+
+/** 秒 → 「1時間30分」 */
+export function formatDuration(sec: number): string {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return (
+    [h && `${h}時間`, m && `${m}分`, s && `${s}秒`].filter(Boolean).join("") ||
+    "0秒"
+  );
+}
+
+/** タイマーの結果文。ラベルが既定のときは「タイマーのタイマー」にならないようにする */
+export function timerMessage(
+  sec: number,
+  label: string | undefined,
+  replaced: boolean,
+): string {
+  const name =
+    label && label !== "タイマー" ? `${label}のタイマー` : "タイマー";
+  return `${name}を${formatDuration(sec)}に${replaced ? "変更" : "セット"}しました。`;
+}
+
+/**
+ * LLM が出した引数をスキーマで検証する（LLM の出力は外部入力として扱う）。
+ * 定義にない引数は拒否する（黙って捨てると、意図しない引数が混ざった提案を通してしまう）。
+ * 失敗したら LLM に返すエラー文
+ */
+export function validateArgs(
+  def: ToolDefinition,
+  raw: unknown,
+): { ok: true; args: Args } | { ok: false; error: string } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: "引数はJSONオブジェクトで指定してください。" };
   }
+  const input = raw as Args;
+  const args: Args = {};
+  const unknown = Object.keys(input).filter(
+    (k) => !(k in def.parameters.properties),
+  );
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      error: `${unknown.join(", ")} という引数はありません。`,
+    };
+  }
+  for (const [key, schema] of Object.entries(def.parameters.properties)) {
+    const v = input[key];
+    if (v === undefined || v === null) continue;
+    const okType =
+      schema.type === "number"
+        ? typeof v === "number" && Number.isFinite(v)
+        : typeof v === schema.type;
+    if (!okType)
+      return {
+        ok: false,
+        error: `${key} は ${schema.type} で指定してください。`,
+      };
+    if (schema.enum && !schema.enum.includes(v as string)) {
+      return {
+        ok: false,
+        error: `${key} は ${schema.enum.join(" か ")} で指定してください。`,
+      };
+    }
+    if (
+      typeof v === "number" &&
+      ((schema.minimum !== undefined && v < schema.minimum) ||
+        (schema.maximum !== undefined && v > schema.maximum))
+    ) {
+      return {
+        ok: false,
+        error: `${key} は ${schema.minimum}〜${schema.maximum} で指定してください。`,
+      };
+    }
+    args[key] = v;
+  }
+  for (const key of def.parameters.required) {
+    if (args[key] === undefined)
+      return { ok: false, error: `${key} を指定してください。` };
+  }
+  return { ok: true, args };
 }

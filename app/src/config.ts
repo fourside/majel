@@ -1,9 +1,31 @@
+/** 環境変数 LLM_PROVIDER。打ち間違いで黙ってクラウドに送らないよう、不明な値では起動しない */
+export function parseProvider(value: string | undefined): "gemini" | "local" {
+  if (value === undefined || value === "" || value === "gemini")
+    return "gemini";
+  if (value === "local") return "local";
+  throw new Error(`LLM_PROVIDER must be "gemini" or "local", got "${value}"`);
+}
+
 export const config = {
   /** Gemini API キー（音声アシスタントの応答）。未設定なら /api/voice は 503 */
   geminiApiKey: process.env.GEMINI_API_KEY ?? "",
 
   /** サーバーポート */
   port: parseInt(process.env.PORT ?? "3000"),
+
+  /** LLM の接続先。local は llama-server（OpenAI 互換 API）。local のとき外部 LLM には送らない */
+  llmProvider: parseProvider(process.env.LLM_PROVIDER),
+  /** 意図の判定（intent.ts）を LLM の前に行う。評価が済むまで既定はオフ */
+  llmRouter: process.env.LLM_ROUTER === "on",
+  /** LLM が提案した操作を、発話に根拠があるときだけ実行する。評価が済むまで既定はオフ */
+  llmGate: process.env.LLM_GATE === "on",
+  /**
+   * 決定的な高速パス（hassil）の照合器を起動するコマンド（空白区切り）。空ならオフ（既定）。
+   * 例: "python3 -I /opt/majel/fastpath/parse.py --serve"。照合器は機器も認証情報も扱わない
+   */
+  fastPathCommand: (process.env.FASTPATH_CMD ?? "").split(" ").filter(Boolean),
+  /** local のときの llama-server の URL（同一 Pod 内の 127.0.0.1 を想定） */
+  localLlmUrl: process.env.LOCAL_LLM_URL ?? "http://127.0.0.1:8081",
 
   /** LLM モデル。先頭が混雑（503/429）していたら次を使う */
   llmModels: ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"],

@@ -26,24 +26,40 @@ voice コンテナのログ（本番は変更しない）
 - 画面には件数だけを出す。書き起こしは出さない
 - リポジトリには入れない。手元に持ってくるときもリポジトリの外に置く。外部の LLM やサービスには送らない
 
-## Pi で動かす手順（実行前に利用者の承認を得る）
+## Pi での動かし方（`scripts/shadow/pi/`）
 
-1. **Node の用意**（承認が必要）: Pi のホストには Node がない。`~/majel-shadow/node/` に公式の Node 26（linux-arm64）を展開して使う（sudo 不要、`rm -rf` で消せる）。チェックサムを確かめる
-2. **リポジトリの用意**: `~/majel-shadow/repo/` にこのブランチを置き、`app/` で `npm ci`。高速パスを使うなら `fastpath/requirements.txt` で venv を作る
-3. **llama-server の起動**（承認が必要）: `~/llm-bench` の LFM3 QAD-Q4_0 を `127.0.0.1:8081` で起動する（`scripts/llm-bench/eval/run.sh` と同じオプション）。常駐中は約 2.2 GB を使う
-4. **Shadow の起動**: `kubectl -n majel logs -f deploy/majel -c voice --since=1s | ~/majel-shadow/node/bin/node scripts/shadow/shadow.ts --url http://127.0.0.1:8081 [--fast-path <venv>/bin/python]`（tmux などで）
-5. **監視**: 本番の音声の応答時間（voice のログの `reply (llm …)`、`spoke (tts+play …)`）、`free -m`、温度（`vcgencmd measure_temp`、`get_throttled`）を、開始前と稼働中で比べる。本番の応答が遅くなるなら止める
-6. **期間**: まず数日。止めるときは Shadow と llama-server のプロセスを止め、必要なら `~/majel-shadow/` を消す
+```
+host:     kubectl logs -f (voice, --timestamps) ──> ~/majel-shadow/in.fifo
+sandbox:  nice 19 + unshare -rn（自分専用のネットワーク名前空間。loopback だけ）
+            llama-server 127.0.0.1:8091  <──  node --permission shadow.ts  <──  FIFO
+```
 
-## 注意
+- 起動: `~/majel-shadow/repo/scripts/shadow/pi/start.sh`、停止: `stop.sh`（start.sh が作った 2 つのプロセスグループだけを止める）
+- 置き場所: `~/majel-shadow/`（0700）。`node/`（公式の Node 26、チェックサム確認済み）、`repo/`（コード）、`venv/`（hassil）、`records/`（記録、0600）、`out-YYYY-MM-DD.log`（件数とエラーだけ）
+- すべて消すとき: 停止してから `~/majel-shadow/` を消す
 
-- llama-server（4 スレッド）と VOICEVOX（4 スレッド）は同じ 4 コアを使う。Shadow は本番の発話の直後に推論するので、本番の音声合成と重なりうる。開始後に本番の `spoke` の時間を必ず比べる
-- 本番では、書き起こしと応答がすでに voice・app のコンテナのログに出ている（Shadow とは別。k8s のログの保存期間に従う）
+### 隔離（なぜ届かないか）
+
+| 経路 | 仕組み | 確認 |
+|---|---|---|
+| 本物の実行部・機器 | `chat()` に実行部の既定値はなく、本番の API だけが `tools/executor.ts` を渡す。Shadow は偽の家を渡す | `shadow_test.ts` が import をたどり、実行部と機器のモジュールに届かないことを確かめる |
+| k8s の API・外部のネットワーク | llama-server と Node は `unshare -rn` の中。loopback 以外のインターフェースがない。kubectl は外側でログを FIFO に書くだけ | 名前空間の ID がホストと違う。中から 6443 と外部に届かない |
+| ファイル・資格情報 | Node の権限モデル: 読めるのはコードと記録、書けるのは記録だけ。環境変数は PATH と HOME だけ | `/etc/rancher/k3s/k3s.yaml` の読み取りとホームへの書き込みは `ERR_ACCESS_DENIED` |
+| 本番の応答 | 別プロセスで、本番はログを書くだけ。Shadow が止まっても落ちても本番は影響を受けない | — |
+
+注意: hassil の python（子プロセス）は Node の権限モデルの外だが、同じ名前空間の中なのでネットワークはない。
+Pi のユーザーは `/etc/rancher/k3s/k3s.yaml`（644）を読めるので、Pi の上で動く任意のプロセスが k3s の管理者権限を持てる。これは Shadow とは別のホストの問題（変えるには sudo が必要）。
+
+### キュー、時刻、保存
+
+- 発話の時刻は kubectl のタイムスタンプ（voice がログを書いた時刻）。会話の区切り（2 分）もこの時刻で決める
+- 待ち行列は 4 件まで。あふれたら古いものを捨てる。番が来たときに 60 秒より古い発話は、遅れて処理せずに捨てる
+- 捨てた発話は `{at, dropped: "queue_full" | "stale"}` として記録する（書き起こしは残さない）。成功率の分母から黙って外さない
+- 7 日より古い記録は、起動時、記録のたび、1 時間ごとに消す（発話がない日が続いても消える）。止めている間は消えない（再開時に消える）
+- 1 日のファイルは 20 MB まで。超えたら記録せず件数だけ数える
+- CPU: llama-server と Node は nice 19。VOICEVOX・Kanaria・ウェイクワードを優先する
 
 ## 稼働の記録
 
-- 2026-12-12 21:47（JST）に開始した（利用者の承認あり）。Node v26.14.0（公式の linux-arm64、SHASUMS256 で確認）、リポジトリは `feat/local-llm-phase5` の `a6b9bb6`、高速パスの venv は Pi の Python 3.13
-- llama-server は評価用（8081 番、`run.sh`）とぶつからないよう **8091 番**で常駐（PID は `~/majel-shadow/llama.pid`）。Pi で評価を流すときは、メモリと CPU を分け合う
-- 起動: `~/majel-shadow/run-shadow.sh`（`RUN` があるあいだ、kubectl logs → shadow.ts を繰り返す。本番の Pod が入れ替わってもつなぎ直す）
-- Shadow の画面出力（件数とエラー）は `~/majel-shadow/out-YYYY-MM-DD.log`。記録と同じく 7 日で消す
-- 停止: `~/majel-shadow/stop-shadow.sh`（`RUN` を消し、Shadow のプロセスグループと llama-server だけを止める）。すべて消すなら、停止のあとで `~/majel-shadow/` を消す
+- 2026-12-12 21:47（JST）開始（利用者の承認あり）。23:03 に上の隔離した構成で再起動した（`feat/phase6-p0`）
+- 本番の voice の timing の行（PR #191、#192 で 2026-12-12 22:5x にデプロイ）で、Shadow の有無による応答時間の差を比べる

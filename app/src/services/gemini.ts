@@ -1,4 +1,5 @@
 import { config } from "../config.ts";
+import type { LlmSession, SessionRequest } from "./llm.ts";
 
 /** Gemini API (generateContent) の REST クライアント。SDK は使わず fetch で呼ぶ */
 
@@ -41,6 +42,7 @@ export interface GenerateRequest {
     }[];
   }[];
   generationConfig?: Record<string, unknown>;
+  toolConfig?: { functionCallingConfig: { mode: "AUTO" | "ANY" | "NONE" } };
 }
 
 export interface GenerateResponse {
@@ -127,4 +129,67 @@ export function textOf(parts: Part[]): string {
     .map((p) => p.text)
     .join("")
     .trim();
+}
+
+/** Gemini 用のセッション。thoughtSignature を含む model の parts をそのまま返し続ける */
+export function startGeminiSession({
+  system,
+  tools,
+  history,
+}: SessionRequest): LlmSession {
+  // 過去ターンのツール実行（t.tools）は送らない。送り直すには thoughtSignature が要り、
+  // Gemini は文字列だけの履歴でもツールを使い続けるため
+  const contents: Content[] = history.map((t) => ({
+    role: t.role === "user" ? "user" : "model",
+    parts: [{ text: t.text }],
+  }));
+  const base = {
+    systemInstruction: { parts: [{ text: system }] },
+    tools: [
+      {
+        functionDeclarations: tools.map((t) => ({
+          name: t.name,
+          description: t.description,
+          parametersJsonSchema: t.parameters,
+        })),
+      },
+    ],
+    generationConfig: { maxOutputTokens: 1024, ...config.llmGenerationConfig },
+  };
+  return {
+    async next(opts = {}) {
+      const parts = partsOf(
+        await generateContent(config.llmModels, {
+          ...base,
+          contents,
+          ...(opts.toolChoice === "none" && {
+            toolConfig: { functionCallingConfig: { mode: "NONE" } },
+          }),
+        }),
+      );
+      const calls = parts.filter((p) => p.functionCall);
+      // モデルの応答は thoughtSignature ごとそのまま返す
+      if (calls.length > 0) contents.push({ role: "model", parts });
+      return {
+        text: textOf(parts),
+        calls: calls.map(({ functionCall }) => ({
+          id: functionCall!.id,
+          name: functionCall!.name,
+          args: functionCall!.args ?? {},
+        })),
+      };
+    },
+    addToolResults(results) {
+      contents.push({
+        role: "user",
+        parts: results.map(({ call, result }) => ({
+          functionResponse: {
+            id: call.id,
+            name: call.name,
+            response: JSON.parse(result),
+          },
+        })),
+      });
+    },
+  };
 }

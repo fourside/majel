@@ -11,6 +11,8 @@ PORT=8081
 # extra llama-server flags, e.g. SERVER_ARGS="-ub 128 -cms 0 -cram 512"; RUN tags the results
 SERVER_ARGS=${SERVER_ARGS:-}
 RUN=${RUN:-default}
+# prompt/cases variant: "" = baseline (prompt.json, cases.jsonl), "-v2" = prompt-v2.json, cases-v2.jsonl
+VARIANT=${VARIANT:-}
 mkdir -p "$WORK/results"
 ids=("$@")
 (( ${#ids[@]} )) || ids=(lfm25jp-q40 lfm3-qadq40 qwen35-08b-q40)
@@ -31,7 +33,7 @@ for id in "${ids[@]}"; do
   if ! curl -sf "http://127.0.0.1:$PORT/health" >/dev/null; then
     echo "FAILED $id server did not start"; tail -5 "$log"; kill $pid 2>/dev/null || true; continue
   fi
-  python3 -I "$HERE/probe.py" --model-id "$id" --run "$RUN" --out "$WORK/results/probe.jsonl" --url "http://127.0.0.1:$PORT" \
+  python3 -I "$HERE/probe.py" --model-id "$id" --run "$RUN" --prompt "prompt$VARIANT.json" --cases "cases$VARIANT.jsonl" --out "$WORK/results/probe.jsonl" --url "http://127.0.0.1:$PORT" \
     || echo "FAILED $id probe exited $?"
   kill $pid; wait $pid 2>/dev/null || true
   trap - EXIT

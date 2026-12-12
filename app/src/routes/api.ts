@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory } from "../services/llm.ts";
+import { executeTool } from "../tools/executor.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import {
   getBrightness,
@@ -46,7 +47,12 @@ apiRoutes.get("/weather", async (c) => {
     return c.json({ error: "name is too long" }, 400);
   }
 
-  const weather = await getWeather(lat, lon, name);
+  // ダッシュボードの表示用（座標で指定）。アシスタントの経路は場所の名前から resolvePlace() で決める
+  const weather = await getWeather({
+    name: name ?? config.weatherLocationName,
+    latitude: lat ?? config.weatherLat,
+    longitude: lon ?? config.weatherLon,
+  });
   return c.json(weather);
 });
 
@@ -78,7 +84,7 @@ const MAX_VOICE_TEXT = 500;
 /** 音声アシスタント: voice コンテナが文字起こしした依頼文 → LLM の応答文
  *  音声の録音・文字起こし・読み上げは voice コンテナ（Pi 上）で行う */
 apiRoutes.post("/voice", async (c) => {
-  if (!config.geminiApiKey) {
+  if (config.llmProvider === "gemini" && !config.geminiApiKey) {
     return c.json({ error: "GEMINI_API_KEY is not set" }, 503);
   }
   const body = await c.req.json().catch(() => null);
@@ -94,7 +100,7 @@ apiRoutes.post("/voice", async (c) => {
   try {
     broadcast("status", { phase: "thinking", transcription: text });
     const t0 = performance.now();
-    const response = await chat(text);
+    const response = await chat(text, executeTool);
     console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
     broadcast("status", { phase: "speaking", response });
     const skipFollowup = audioPlayer.getPlaybackState() === "playing";
