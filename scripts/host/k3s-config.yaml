@@ -1,0 +1,9 @@
+# /etc/rancher/k3s/config.yaml on the Pi (restart k3s after changing it)
+write-kubeconfig-mode: "0644"
+kubelet-arg:
+  # Every deploy pulls new app/sensors/voice images and the old ones used to pile up
+  # (88 images, 33 GB) because image GC only started at 85% disk usage.
+  - "image-gc-high-threshold=70"
+  - "image-gc-low-threshold=60"
+  # Note: imageMaximumGCAge (age-based cleanup) is a kubelet *config file* field, not a
+  # flag; passing --image-maximum-gc-age here makes the kubelet (and k3s) fail to start.

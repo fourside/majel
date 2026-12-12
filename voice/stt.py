@@ -55,22 +55,27 @@ class Recognizer:
     def transcribe(self, audio: np.ndarray) -> str:
         """16 kHz mono int16 audio (0.09-60 s) -> text (greedy RNN-T decoding)."""
         feats = _fbank(audio)
-        frames, lens = self._enc.run(
-            ["encoder_out", "encoder_out_lens"],
-            {"x": feats[None], "x_lens": np.array([len(feats)], dtype=np.int64)},
+        frames, lens = map(
+            np.asarray,
+            self._enc.run(
+                ["encoder_out", "encoder_out_lens"],
+                {"x": feats[None], "x_lens": np.array([len(feats)], dtype=np.int64)},
+            ),
         )
         # two-token context: -1 = zero padding, 0 = blank
         ctx = np.array([[-1, 0]], dtype=np.int64)
-        dec_out = self._dec.run(["decoder_out"], {"y": ctx})[0]
+        dec_out = np.asarray(self._dec.run(["decoder_out"], {"y": ctx})[0])
         out: list[str] = []
         for i in range(int(lens[0])):
-            logits = self._joi.run(
-                ["logit"],
-                {"encoder_out": frames[0, i : i + 1], "decoder_out": dec_out},
-            )[0]
+            logits = np.asarray(
+                self._joi.run(
+                    ["logit"],
+                    {"encoder_out": frames[0, i : i + 1], "decoder_out": dec_out},
+                )[0]
+            )
             tok = int(logits.argmax())
             if tok != 0:
                 out.append(self._tokens[tok])
                 ctx[0] = [ctx[0, 1], tok]
-                dec_out = self._dec.run(["decoder_out"], {"y": ctx})[0]
+                dec_out = np.asarray(self._dec.run(["decoder_out"], {"y": ctx})[0])
         return "".join(out).replace("▁", " ").strip()
