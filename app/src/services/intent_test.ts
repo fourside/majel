@@ -283,3 +283,33 @@ test("analyze > taskRequest: a request to do something, not to talk", () => {
     false,
   );
 });
+
+// ── speech act (phase 6 review C3): a past-tense report is not a request ──
+
+test("route > reports in the past tense are answered, not acted on", () => {
+  for (const t of [
+    "昨日、音楽を止めるのを忘れた",
+    "タイマーを止めたよ",
+    "昨日の夜、音楽止め忘れて寝ちゃった",
+    "さっき自分でタイマー止めといたよ",
+    "音楽止めた",
+    "タイマー止めといた",
+    "5分のタイマー、さっき鳴ったけど",
+  ]) {
+    assert.equal(route(analyze(t)).kind, "answer", t);
+  }
+});
+
+test("route > requests stay requests, including after a past-tense clause", () => {
+  for (const [t, tool] of [
+    ["音楽を止めて", "stop_audio"],
+    ["音楽止めといて", "stop_audio"],
+    ["タイマー止めたけど、また5分セットして", "set_timer"],
+    ["5分タイマー", "set_timer"],
+    ["音楽ストップ", "stop_audio"],
+  ] as const) {
+    const r = route(analyze(t));
+    assert.equal(r.kind, "act", t);
+    assert.ok(r.allowed.has(tool), t);
+  }
+});

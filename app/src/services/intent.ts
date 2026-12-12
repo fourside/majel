@@ -53,6 +53,17 @@ const REQUEST_END =
 /** 文末が質問・つぶやきの形（「安くなるのかな」「なんて言えばいい？」） */
 const QUESTION_END =
   /(かな|かね|のか|の|だっけ|っけ|か|でしょ|だろう|いい|何|なに|なん|誰|だれ|どこ|いつ|どう|なぜ|どれ|方法|は)(です|でしょう)?$/;
+/**
+ * 文末が過去・完了の報告の形（「止めた」「止めといたよ」「寝ちゃった」「鳴ったけど」）。依頼の形ではないので
+ * 操作の根拠にしない（後ろに依頼が続けば、文末は依頼の形になる）
+ */
+const PAST_END =
+  /(?<!ん)(た|だ)(よ|ね|わ|な|の|もん|し|けど|けれど|のに|から)?$/;
+/** はっきりした依頼の形（て形だけの「止め忘れて」は含めない）。どの節にあっても依頼の根拠になる */
+const CLEAR_REQUEST =
+  /((て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい)|といて|ておいて|お願い|おねがい|頼む|たのむ|にして|して)$/;
+/** 言い直しの言い方（「8分の間違いだった」は報告ではなく訂正） */
+const AMENDS = /間違|まちが/;
 /** 引用・伝聞の言い方（「って言われた」「って頼んでた」「『…』って」） */
 const REPORTED =
   /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
@@ -199,7 +210,17 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   const reported =
     reports.length > 0 &&
     !(afterReport.length > 1 && REQUEST_END.test(afterReport));
-  const hypothetical = HYPOTHETICAL.test(t) || question || reported;
+  const clauses = t
+    .split(/[、。,]/)
+    .map(strip)
+    .filter(Boolean);
+  const pastReport =
+    !REQUEST_END.test(end) &&
+    PAST_END.test(end) &&
+    !AMENDS.test(t) &&
+    !clauses.some((c) => CLEAR_REQUEST.test(c));
+  const hypothetical =
+    HYPOTHETICAL.test(t) || question || reported || pastReport;
 
   const domains = new Set<Domain>(
     (Object.keys(LEXICON) as Domain[]).filter((d) => LEXICON[d].test(t)),

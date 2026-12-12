@@ -94,12 +94,23 @@ export function authorize(
         );
       }
       const out: Args = { duration: a.lastDuration };
-      // ラベルは発話（か直前の発話）に出てきた語で、数字やほかの領域の語を含まないときだけ使う
-      const said = `${text} ${(ctx.previousUtterance ?? "").normalize("NFKC")}`;
+      // ラベルは、タイマーの節（時間・「タイマー」「名前」を言った節）か直前の発話に出てきた語で、
+      // 数字やほかの領域の語を含まないときだけ使う。別の依頼の節の語（「あと電気も消して」）は使わない
+      const timerClauses = text
+        .split(/[、。,]|あと|それから|ついでに/)
+        .filter(
+          (c) =>
+            c.includes(a.lastDuration!) ||
+            /タイマー|名前|ラベル|計って|はかって/.test(c),
+        );
+      const said = [
+        ...timerClauses,
+        (ctx.previousUtterance ?? "").normalize("NFKC"),
+      ];
       if (
         typeof args.label === "string" &&
         args.label.length > 0 &&
-        said.includes(args.label) &&
+        said.some((c) => c.includes(args.label as string)) &&
         !/[0-9]|明るさ|画面|音楽|天気|温度/.test(args.label)
       ) {
         out.label = args.label;

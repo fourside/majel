@@ -221,3 +221,28 @@ test("gate > the model's coordinates never pass, even when the place name is rig
     rewritten: "location dropped",
   });
 });
+
+test("gate > a timer label comes from the timer's clause, never from another request in the same utterance", () => {
+  const timerArgs = (u: string, label: string) => {
+    const d = gate(u, "set_timer", { duration: "10分", label });
+    return d.allow ? d.args : d;
+  };
+  assert.deepEqual(
+    timerArgs(
+      "タイマー10分かけて、あとリビングの電気も消して",
+      "リビングの電気",
+    ),
+    { duration: "10分" },
+  );
+  assert.deepEqual(timerArgs("10分のタイマーお願い、あと照明も消して", "照明"), {
+    duration: "10分",
+  });
+  assert.deepEqual(timerArgs("パスタ10分", "パスタ"), {
+    duration: "10分",
+    label: "パスタ",
+  });
+  assert.deepEqual(
+    timerArgs("10分のタイマーを設定して、名前は料理にして", "料理"),
+    { duration: "10分", label: "料理" },
+  );
+});
