@@ -16,7 +16,7 @@ const LEXICON: Record<Domain, RegExp> = {
   timer:
     /タイマー|たいまー|計って|はかって|測って|分後|秒後|([0-9]+|[一二三四五六七八九十百]+)\s*(時間|分|秒|ふん|ぷん|びょう)/,
   display:
-    /画面|がめん|ディスプレイ|モニター|明るさ|あかるさ|明るく|あかるく|暗く|くらく|まぶし|眩し|輝度/,
+    /画面|がめん|ディスプレイ|モニター|明るさ|あかるさ|明るく|あかるく|暗く|くらく|まぶし|眩し|輝度|(暗い|明るい)(ほう|方)/,
   audio:
     /音楽|おんがく|曲|再生|一時停止|いちじていし|再開|さいかい|ストップ|すとっぷ|うるさ|続き|つづき|音を|音が|音だけ|ミュート|流して/,
   time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日|時間(が|を)(知り|教え)|今の時間/,
@@ -138,6 +138,8 @@ export interface Previous {
   actions?: Set<Domain>;
   /** 直前のターンで読み取った領域（「明日は？」「外は？」） */
   reads?: Set<Domain>;
+  /** 直前のターンで断った領域（「画面消して」→「やっぱりつけて」も断る） */
+  declined?: Set<Domain>;
 }
 
 const strip = (t: string) => t.replace(/[？?。！!、,.〜~ー…\s]+$/u, "");
@@ -210,6 +212,15 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   if (domains.has("display")) {
     domains.delete("display");
     declined.add("display");
+  }
+  // 断った依頼の続き（対象の語がない「やっぱりつけて」）も断る
+  if (
+    declined.size === 0 &&
+    !ACTION_DOMAINS.some((d) => domains.has(d)) &&
+    (previous.declined?.size ?? 0) > 0 &&
+    (FOLLOW_UP.test(t) || ACTION_VERB.test(t) || DEMONSTRATIVE.test(t))
+  ) {
+    for (const d of previous.declined!) declined.add(d);
   }
   const onlyDeclined =
     declined.size > 0 && !ACTION_DOMAINS.some((d) => domains.has(d));

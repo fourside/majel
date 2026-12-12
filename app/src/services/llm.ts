@@ -247,6 +247,7 @@ const DOMAIN_OF = new Map(toolDefinitions.map((t) => [t.name, t.domain]));
 function previousContext(history: Turn[]): {
   actions: Set<Domain>;
   reads: Set<Domain>;
+  declined: Set<Domain>;
 } {
   const actions = new Set<Domain>();
   const reads = new Set<Domain>();
@@ -255,7 +256,12 @@ function previousContext(history: Turn[]): {
     const d = DOMAIN_OF.get(e.name);
     if (d) (ACTION_TOOLS.has(e.name) ? actions : reads).add(d);
   }
-  return { actions, reads };
+  // 直前の発話で断った領域（能力がない画面など）
+  const lastUser = history.findLast((t) => t.role === "user");
+  const declined = lastUser
+    ? analyze(lastUser.text).declined
+    : new Set<Domain>();
+  return { actions, reads, declined };
 }
 
 const FIELD_LABEL: Record<string, [string, string]> = {

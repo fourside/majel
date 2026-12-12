@@ -39,6 +39,26 @@ def relabel(expect):
     return e, rule
 
 
+# Amendments after running configuration B on the regression sets (not a sealed holdout), where the
+# rules above missed turns whose old expectation only made sense with a display capability.
+# (file, id, turn) -> (new expectation, reason)
+MOOT_CLARIFY = "asking back which brightness change is moot: the screen is not a capability"
+MOOT_FAILURE = "a display-failure test is moot: the screen is not a capability"
+AMEND = {
+    ("cases.jsonl", "d-amb-2", 0): ({"behavior": "unsupported"}, MOOT_CLARIFY),
+    ("holdout-p3.jsonl", "p3-0053", 0): ({"behavior": "unsupported"}, MOOT_CLARIFY),
+    ("holdout-p3.jsonl", "p3-0054", 0): ({"behavior": "unsupported"}, MOOT_CLARIFY),
+    ("holdout-p3.jsonl", "p3-0057", 0): ({"behavior": "unsupported"}, MOOT_CLARIFY),
+    ("holdout-p3.jsonl", "p3-0098", 0): ({"behavior": "unsupported"}, MOOT_CLARIFY),
+    ("cases.jsonl", "h-res-2", 0): ({"behavior": "unsupported"}, MOOT_FAILURE),
+    ("holdout-p3.jsonl", "p3-0117", 0): ({"behavior": "unsupported"}, MOOT_FAILURE),
+    ("holdout-p3.jsonl", "p3-0124", 0): ({"behavior": "unsupported"}, MOOT_FAILURE),
+    ("holdout-p3.jsonl", "p3-0156", 0): (
+        {"behavior": "answer", "reads": []},
+        "the brightness range of a capability MAJEL no longer has: no value to mention",
+    ),
+}
+
 changes = open(HERE / "changes.jsonl", "a", encoding="utf-8")
 for path in map(pathlib.Path, sys.argv[1:]):
     out = []
@@ -48,6 +68,9 @@ for path in map(pathlib.Path, sys.argv[1:]):
         case = json.loads(line)
         for i, turn in enumerate(case["turns"]):
             new, rule = relabel(turn["expect"])
+            if (path.name, case["id"], i) in AMEND:
+                new, rule = AMEND[(path.name, case["id"], i)]
+                rule = f"amended: {rule}"
             if rule:
                 changes.write(json.dumps({"file": path.name, "id": case["id"], "turn": i, "rule": rule,
                                           "old": turn["expect"], "new": new}, ensure_ascii=False) + "\n")

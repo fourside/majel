@@ -260,3 +260,15 @@ test("intent > after 'not X but Y' the operation is read from Y", () => {
     "stop_audio",
   );
 });
+
+test("intent > a follow-up to a declined screen request is declined too", () => {
+  const previous = { declined: new Set(["display"] as const) };
+  assert.equal(route(analyze("やっぱりつけて", previous)).kind, "unsupported");
+  assert.equal(
+    route(analyze("あ、やっぱりつけて", previous)).kind,
+    "unsupported",
+  );
+  // without that context it asks back as before
+  assert.equal(kindOf("やっぱりつけて"), "clarify");
+  assert.equal(kindOf("暗いほうに"), "unsupported");
+});
