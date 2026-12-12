@@ -71,13 +71,24 @@ const REPORTED =
 /** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
 const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
 const READ_DOMAINS: Domain[] = ["time", "environment", "weather"];
+/**
+ * 決まった文で直接答えてよい発話に出てくる語。これらを除いて漢字・カタカナが残れば（「札幌」「外」「明日」）、
+ * 発話は時刻・部屋の質問だけでは説明できないので、直接は答えない
+ */
+const DIRECT_WORDS =
+  /今日|今|現在|何|教|知|分か|部屋|へや|室内|家の中|中|温度|おんど|室温|湿度|しつど|気圧|照度|明るさ|あかるさ|時刻|時間|日付|曜日|何時|何度|時|度|分|暑|寒/g;
+const hasResidue = (t: string) =>
+  /[\p{Script=Han}\p{Script=Katakana}]/u.test(t.replace(DIRECT_WORDS, ""));
+/** 部屋の読み取りをはっきり指す語（「暑い」「寒い」だけでは、部屋か外か分からない） */
+const ROOM_EXPLICIT =
+  /部屋|へや|室内|家の中|温度|おんど|室温|湿度|しつど|気圧|照度|明るさ|あかるさ/;
 const ROOM_WORD = /部屋|へや|室内|家の中/;
 const LIGHT_WORD = /明るさ|あかるさ|照度/;
 /** 明るさを変える言い方（「部屋の明るさを上げる」は照明の操作で、読み取りではない） */
 const LIGHT_CHANGE = /上げ|下げ|明るく|暗く|変え|調整|つけ|消し/;
 const SCREEN_WORD = /画面|がめん|ディスプレイ|モニター/;
 /** 室内環境の項目を指す語（「部屋の湿度は？」→ humidity だけ答える） */
-const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
+export const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
   temperature: /温度|気温|暑|寒|何度/,
   humidity: /湿度|じめじめ|ジメジメ|乾燥/,
   pressure: /気圧/,
@@ -369,6 +380,8 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
     directRead:
       domains.size === 1 &&
       declined.size === 0 &&
+      !hasResidue(t) &&
+      (domains.has("time") || ROOM_EXPLICIT.test(t)) &&
       !negated &&
       !reported &&
       !pastReport &&

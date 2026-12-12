@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { toolsFor } from "../tools/definitions.ts";
+import { CANT_TELL_REPLY } from "./read-frame.ts";
 import assert from "node:assert/strict";
 import {
   _conversationHistory,
@@ -990,31 +991,6 @@ test("chat > a memory is never evidence for an action: only the user's words aut
   assert.doesNotMatch(reply, /セットしました/);
 });
 
-test("chat > a tool outside the capability set is skipped without counting as a denial; the read is still answered", async () => {
-  clearHistory();
-  const { start, seen } = fakeProvider([
-    { text: "", calls: [{ name: "set_timer", args: { duration: "5分" } }] },
-    { text: "", calls: [{ name: "get_weather", args: {} }] },
-    { text: "晴れです。", calls: [] },
-  ]);
-  const ran: string[] = [];
-  const reply = await chat(
-    "タイマー5分セットして、あと天気も",
-    async (name) => (
-      ran.push(name),
-      JSON.stringify({ location: "川崎", weatherDescription: "晴れ" })
-    ),
-    start,
-    { router: true, gate: true, tools: toolsFor("read-only") },
-  );
-  assert.deepEqual(ran, ["get_weather"]);
-  assert.equal(
-    reply,
-    "晴れです。タイマーや音の操作は、今のモードではできません。",
-  );
-  assert.deepEqual(seen.toolChoices, ["required", "auto", "auto"]);
-});
-
 test("chat > time and room questions are read directly, so a value cannot be made up", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([
@@ -1126,24 +1102,6 @@ test("chat > a weather question must call a tool first; if the model then says n
   );
 });
 
-test("chat > an operation plus a question keeps the read answer instead of replacing everything", async () => {
-  clearHistory();
-  const { start } = fakeProvider([
-    { text: "", calls: [{ name: "get_current_time", args: {} }] },
-    { text: "一時停止しました。今は0時30分です。", calls: [] },
-  ]);
-  const reply = await chat(
-    "一時停止して。で、今何時？",
-    async () => JSON.stringify({ datetime: "2026年12月13日日曜日 0:30" }),
-    start,
-    { router: true, gate: true, tools: toolsFor("read-only") },
-  );
-  assert.equal(
-    reply,
-    "今は2026年12月13日日曜日 0:30です。タイマーや音の操作は、今のモードではできません。",
-  );
-});
-
 test("chat > every read domain asked about is read before the model answers (「部屋の中と外」)", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([
@@ -1171,26 +1129,76 @@ test("chat > every read domain asked about is read before the model answers (「
   assert.equal(reply, "部屋は22.5度、外は晴れで最高12度です。");
 });
 
-test("chat > reads already made are spoken even if later proposals are denied (「タイマー5分と、天気も」 in read-only)", async () => {
+// ── read-only mode: the model only picks what to read (read-frame.ts) ──
+
+const lookup = (args: Record<string, unknown>) => ({
+  text: "",
+  calls: [{ id: "l", name: "lookup", args }],
+});
+const fakeHome = async (name: string, args: unknown) =>
+  name === "get_weather"
+    ? JSON.stringify({
+        location: (args as { location_name?: string }).location_name ?? "川崎",
+        today: "晴れ 最高12度 最低4度 降水確率10%",
+        tomorrow: "くもり 最高10度 最低5度 降水確率30%",
+      })
+    : name === "get_current_time"
+      ? JSON.stringify({ datetime: "2026年12月13日日曜日 22:05" })
+      : JSON.stringify({ temperature: 22.5, humidity: 45, pressure: 1013 });
+const ro = { router: true, gate: true, tools: toolsFor("read-only") };
+
+test("read-only frame > a place's cold is that place's weather, never the room", async () => {
+  clearHistory();
+  const { start } = fakeProvider([lookup({ room: true, place: "札幌" })]);
+  assert.equal(
+    await chat("札幌って今寒い？", fakeHome, start, ro),
+    "札幌の今日は晴れ 最高12度 最低4度 降水確率10%です。",
+  );
+});
+
+test("read-only frame > tomorrow is read as tomorrow; a place not in the words is ignored", async () => {
   clearHistory();
   const { start } = fakeProvider([
-    { text: "", calls: [{ name: "get_current_time", args: {} }] },
-    { text: "", calls: [{ name: "get_weather", args: {} }] },
-    { text: "", calls: [{ name: "get_environment", args: {} }] },
-    { text: "", calls: [{ name: "get_current_time", args: {} }] },
+    lookup({ weather: true, place: "東京", day: "明日" }),
   ]);
-  const reply = await chat(
-    "タイマー5分セットして、あと天気も",
-    async () =>
-      JSON.stringify({
-        location: "川崎",
-        today: "晴れ 最高12度 最低4度 降水確率10%",
-      }),
-    start,
-    { router: true, gate: true, tools: toolsFor("read-only") },
-  );
   assert.equal(
-    reply,
-    "川崎の今日の天気は晴れ 最高12度 最低4度 降水確率10%です。タイマーや音の操作は、今のモードではできません。",
+    await chat("明日の天気どう？", fakeHome, start, ro),
+    "川崎の明日はくもり 最高10度 最低5度 降水確率30%です。",
+  );
+});
+
+test("read-only frame > an indirect time question gets the time, and an operation is declined alongside", async () => {
+  clearHistory();
+  const { start } = fakeProvider([lookup({ time: true })]);
+  assert.equal(
+    await chat("もう遅い時間かな？", fakeHome, start, ro),
+    "今は2026年12月13日日曜日 22:05です。",
+  );
+  clearHistory();
+  const op = fakeProvider([lookup({ weather: true })]);
+  assert.equal(
+    await chat("タイマー5分セットして、あと天気も", fakeHome, op.start, ro),
+    "川崎の今日は晴れ 最高12度 最低4度 降水確率10%です。タイマーや音の操作は、今のモードではできません。",
+  );
+});
+
+test("read-only frame > small talk is spoken only without values or weather; otherwise an honest can't-tell", async () => {
+  clearHistory();
+  const ok = fakeProvider([
+    lookup({}),
+    { text: "こんばんは。今日もお疲れさまです。", calls: [] },
+  ]);
+  assert.equal(
+    await chat("こんばんは", fakeHome, ok.start, ro),
+    "こんばんは。今日もお疲れさまです。",
+  );
+  clearHistory();
+  const made = fakeProvider([
+    lookup({}),
+    { text: "今は午前ですよ。", calls: [] },
+  ]);
+  assert.equal(
+    await chat("今って午前？", noTools, made.start, ro),
+    CANT_TELL_REPLY,
   );
 });

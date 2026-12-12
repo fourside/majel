@@ -24,6 +24,14 @@ import {
 } from "./command.ts";
 import { type Parser, startParser } from "./fast-path.ts";
 import {
+  CANT_TELL_REPLY,
+  FRAME_PROMPT,
+  LOOKUP_TOOL,
+  normalizeFrame,
+  plainChat,
+  weatherSentence,
+} from "./read-frame.ts";
+import {
   type ToolDefinition,
   toolDefinitions,
   toolsFor,
@@ -579,6 +587,84 @@ export async function chat(
       if (failure(result)) return finish(failureReply(name), "failed");
       return finish(noted(readReply(command, result)), "answered");
     }
+  }
+
+  // 読み取り専用: モデルには何を読むかの枠だけを出させ、読むのも文を作るのもコードが行う（read-frame.ts）
+  if (opts.router && !tools.some((t) => t.kind === "action")) {
+    const session = start({
+      system: FRAME_PROMPT,
+      tools: [LOOKUP_TOOL],
+      history: [...conversationHistory],
+    });
+    const first = await session.next({ toolChoice: "required" });
+    const call = first.calls.find((c) => c.name === "lookup");
+    emit({ type: "proposal", name: "lookup", args: call?.args ?? null });
+    const frame = normalizeFrame(
+      call?.args,
+      userMessage,
+      previousUtterance,
+      config.weatherLocationName,
+    );
+    const read = async (name: string, args: Record<string, unknown>) => {
+      const result = await runTool(name, args);
+      emit({ type: "exec", name, result, source: "llm" });
+      exchanges.push({ name, args, result });
+      return result;
+    };
+    const parts: string[] = [];
+    if (frame.time) {
+      const r = await read("get_current_time", {});
+      parts.push(
+        failure(r)
+          ? failureReply("get_current_time")
+          : readReply({ kind: "read_time" }, r),
+      );
+    }
+    if (frame.room) {
+      const r = await read("get_environment", {});
+      parts.push(
+        failure(r)
+          ? failureReply("get_environment")
+          : readReply({ kind: "read_environment", fields: frame.fields }, r),
+      );
+    }
+    if (frame.weather) {
+      const r = await read(
+        "get_weather",
+        frame.place ? { location_name: frame.place } : {},
+      );
+      const ask = askOf(r);
+      if (ask) return finish(ask, "clarification");
+      parts.push(
+        (!failure(r) && weatherSentence(r, frame.day)) ||
+          failureReply("get_weather"),
+      );
+    }
+    if (parts.length > 0) return finish(noted(parts.join("")), "answered");
+    // 雑談: 読み取りが要らないなら、値や天気の様子を含まない短い返事だけを読み上げる
+    if (call)
+      session.addToolResults([
+        {
+          call,
+          result: JSON.stringify({
+            result:
+              "読み取りは要りません。ツールを使わずに短く答えてください。",
+          }),
+        },
+      ]);
+    const second = await session.next({ toolChoice: "none" });
+    const text = second.text.trim();
+    return finish(
+      noted(
+        text &&
+          JAPANESE.test(text) &&
+          plainChat(text) &&
+          !claimsAction(text, analysis.taskRequest)
+          ? text
+          : CANT_TELL_REPLY,
+      ),
+      "answered",
+    );
   }
 
   if (opts.fastPath) {

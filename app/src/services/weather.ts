@@ -234,3 +234,68 @@ export async function getWeather(place: Place = home()): Promise<WeatherData> {
   weatherCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
   return result;
 }
+
+export interface DayForecast {
+  /** その土地の日付（YYYY-MM-DD） */
+  date: string;
+  description: string;
+  max: number;
+  min: number;
+  /** 降水確率（%）。取れなければ undefined */
+  rainChance?: number;
+}
+
+const forecastCache = new Map<
+  string,
+  { data: DayForecast[]; fetchedAt: number }
+>();
+export { forecastCache as _forecastCache };
+
+/** 今日と明日の予報（Open-Meteo forecast の daily、その土地の日付）。キャッシュ 10 分 */
+export async function getForecast(
+  place: Place = home(),
+): Promise<DayForecast[]> {
+  const key = `${place.latitude},${place.longitude}`;
+  const cached = forecastCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS)
+    return cached.data;
+  const params = new URLSearchParams({
+    latitude: String(place.latitude),
+    longitude: String(place.longitude),
+    daily:
+      "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+    timezone: "auto",
+    forecast_days: "2",
+  });
+  const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`);
+  if (!res.ok) throw new Error(`Open-Meteo forecast error (${res.status})`);
+  const d = (await res.json()).daily as {
+    time: string[];
+    weather_code: number[];
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
+    precipitation_probability_max: (number | null)[];
+  };
+  const data = d.time.map((date, i) => ({
+    date,
+    description:
+      weatherLabels[d.weather_code[i]!] ?? `不明(${d.weather_code[i]})`,
+    max: d.temperature_2m_max[i]!,
+    min: d.temperature_2m_min[i]!,
+    ...(typeof d.precipitation_probability_max[i] === "number" && {
+      rainChance: d.precipitation_probability_max[i] as number,
+    }),
+  }));
+  if (forecastCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = forecastCache.keys().next().value;
+    if (oldest !== undefined) forecastCache.delete(oldest);
+  }
+  forecastCache.set(key, { data, fetchedAt: Date.now() });
+  return data;
+}
+
+/** 予報 1 日分の読み上げやすい要約（「晴れ 最高12度 最低4度 降水確率10%」）。評価の偽の家と同じ形 */
+export function forecastSummary(f: DayForecast): string {
+  const r = (n: number) => Math.round(n);
+  return `${f.description} 最高${r(f.max)}度 最低${r(f.min)}度${f.rainChance !== undefined ? ` 降水確率${f.rainChance}%` : ""}`;
+}

@@ -3,7 +3,12 @@
  * 本番の API（routes/api.ts）だけがこれを chat() に渡す。Shadow や評価は偽の家を渡すので、
  * ここに届かない（scripts/shadow/shadow_test.ts で import をたどって確かめる）
  */
-import { getWeather, resolvePlace } from "../services/weather.ts";
+import {
+  forecastSummary,
+  getForecast,
+  getWeather,
+  resolvePlace,
+} from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
@@ -44,7 +49,14 @@ async function runTool(name: string, args: Args): Promise<string> {
           error: "place not resolved",
           ask: resolved.ask,
         });
-      return JSON.stringify(await getWeather(resolved.place));
+      // 現在の天気に、今日と明日の予報の要約を添える（予報が取れなくても現在の天気は返す）
+      const now = await getWeather(resolved.place);
+      const days = await getForecast(resolved.place).catch(() => []);
+      return JSON.stringify({
+        ...now,
+        ...(days[0] && { today: forecastSummary(days[0]) }),
+        ...(days[1] && { tomorrow: forecastSummary(days[1]) }),
+      });
     }
     case "get_current_time": {
       const now = new Date();
