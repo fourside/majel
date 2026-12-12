@@ -70,6 +70,7 @@ const REPORTED =
   /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
 /** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
 const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
+const READ_DOMAINS: Domain[] = ["time", "environment", "weather"];
 /** 室内環境の項目を指す語（「部屋の湿度は？」→ humidity だけ答える） */
 const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
   temperature: /温度|気温|暑|寒|何度/,
@@ -159,6 +160,8 @@ export interface Analysis {
    * モデルを通さずに読んで答えてよい読み取り（時刻か室内環境だけを聞いていて、否定・方法の質問・引用・
    * 過去の報告ではない）。fields は聞かれた項目（空なら温度・湿度・気圧）
    */
+  /** 読み取り（時刻・室内環境・天気）を尋ねていて、否定・方法の質問・引用・過去の報告ではない */
+  readAsked: boolean;
   directRead:
     | { domain: "time" }
     | { domain: "environment"; fields: EnvironmentField[] }
@@ -342,6 +345,12 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
     audioOp,
     declined,
     declinedOther,
+    readAsked:
+      READ_DOMAINS.some((d) => domains.has(d)) &&
+      !negated &&
+      !reported &&
+      !pastReport &&
+      !HYPOTHETICAL.test(t),
     directRead:
       domains.size === 1 &&
       declined.size === 0 &&

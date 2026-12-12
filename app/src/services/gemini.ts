@@ -165,6 +165,9 @@ export function startGeminiSession({
           ...(opts.toolChoice === "none" && {
             toolConfig: { functionCallingConfig: { mode: "NONE" } },
           }),
+          ...(opts.toolChoice === "required" && {
+            toolConfig: { functionCallingConfig: { mode: "ANY" } },
+          }),
         }),
       );
       const calls = parts.filter((p) => p.functionCall);

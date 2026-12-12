@@ -186,7 +186,7 @@ export const DECLINED_NOTE = "画面の操作には対応していません。";
 /** 能力の集合にない操作（read-only モードのタイマーや音）を頼まれたとき */
 /** モデルの文の中の測定値・時刻（「24℃」「55%」「1013 hPa」「10時30分」） */
 const MEASURED =
-  /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})/g;
+  /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})|(\d{4})\s*年|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
 
 /**
  * 実行記録か利用者の発話に裏付けのない測定値・時刻。読み取りの値はツールの結果からしか言わせない
@@ -195,13 +195,11 @@ const MEASURED =
 export function ungroundedValues(
   text: string,
   exchanges: ToolExchange[],
-  utterance: string,
+  weatherAsked = false,
 ): string[] {
   const known = new Set<string>();
-  for (const src of [
-    utterance.normalize("NFKC"),
-    ...exchanges.map((e) => e.result),
-  ]) {
+  // 発話の数字は裏付けにしない（「今24度だよね？」に「はい24度です」と返させない）
+  for (const src of exchanges.map((e) => e.result)) {
     for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
       const v = Number(n);
       for (const k of [
@@ -215,10 +213,23 @@ export function ungroundedValues(
   }
   const bad: string[] = [];
   for (const m of text.normalize("NFKC").matchAll(MEASURED)) {
-    const nums = [m[1], m[2], m[3]].filter((x): x is string => x !== undefined);
+    const nums = [m[1], m[2], m[3], m[4], m[5], m[6]].filter(
+      (x): x is string => x !== undefined,
+    );
     if (nums.some((n) => !known.has(n) && !known.has(String(Number(n)))))
       bad.push(m[0]);
   }
+  // 曜日: 読み取りの結果にない曜日
+  const results = exchanges.map((e) => e.result).join(" ");
+  for (const m of text.matchAll(/([月火水木金土日])曜/g))
+    if (!results.includes(`${m[1]}曜`)) bad.push(m[0]);
+  // 天気の様子: 天気を尋ねられたのに読まずに言い切る
+  if (
+    weatherAsked &&
+    !exchanges.some((e) => e.name === "get_weather") &&
+    /晴れ|曇|くもり|雨が|雪が|快晴/.test(text)
+  )
+    bad.push("weather");
   return bad;
 }
 
@@ -266,10 +277,13 @@ export interface ModelReply {
   calls: ToolCall[];
 }
 
+/** auto: モデルが選ぶ。none: 呼ばせない。required: 必ずどれかを呼ばせる */
+export type ToolChoice = "auto" | "none" | "required";
+
 /** 1 回の依頼の間だけ続く、接続先ごとのやり取り（メッセージ形式は接続先が持つ） */
 export interface LlmSession {
   /** toolChoice "none": このターンはツールを呼ばせない（ツール定義はプロンプトに残すのでキャッシュは崩れない） */
-  next(opts?: { toolChoice?: "auto" | "none" }): Promise<ModelReply>;
+  next(opts?: { toolChoice?: ToolChoice }): Promise<ModelReply>;
   addToolResults(results: { call: ToolCall; result: string }[]): void;
 }
 
@@ -410,10 +424,7 @@ function readsReply(exchanges: ToolExchange[]): string | null {
   const reads = exchanges.filter((e) => !ACTION_TOOLS.has(e.name));
   const parts = reads.map((e) => {
     const c = fromToolCall(e.name, e.args);
-    return c.ok &&
-      (c.command.kind === "read_time" || c.command.kind === "read_environment")
-      ? readReply(c.command, e.result)
-      : null;
+    return c.ok ? readReply(c.command, e.result) : null;
   });
   return parts.length > 0 && parts.every((p) => p !== null)
     ? parts.join("")
@@ -438,6 +449,16 @@ export function readReply(c: Command, result: string): string {
       "できませんでしたです",
       "できませんでした",
     );
+  }
+  if (c.kind === "read_weather" && typeof r.location === "string") {
+    // 予報の形（今日・明日の要約）と、現在の天気の形（Open-Meteo の current）の両方
+    if (typeof r.today === "string")
+      return `${r.location}の今日の天気は${r.today}です。`;
+    if (
+      typeof r.weatherDescription === "string" &&
+      typeof r.temperature === "number"
+    )
+      return `${r.location}は${r.weatherDescription}、気温は${r.temperature}度です。`;
   }
   return "すみません、情報を取得できませんでした。";
 }
@@ -604,10 +625,14 @@ export async function chat(
     return finish(UNSUPPORTED_REPLY, "unsupported");
   if (opts.router && plan.kind === "clarify")
     return finish(plan.ask, "clarification");
-  let toolChoice: "auto" | "none" =
+  // 読み取りを尋ねているターンでは、最初の 1 回は必ずツールを呼ばせる（呼ばずに答える誤りを防ぐ。
+  // どのツールをどの場所で呼ぶかはモデルが選ぶ）
+  let toolChoice: ToolChoice =
     opts.router && plan.kind === "answer" && plan.allowed.size === 0
       ? "none"
-      : "auto";
+      : opts.router && analysis.readAsked && plan.allowed.size > 0
+        ? "required"
+        : "auto";
 
   const recalled = opts.recall?.(userMessage) ?? "";
   if (recalled)
@@ -629,8 +654,14 @@ export async function chat(
   const done = new Map<string, string>();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const reply = await session.next({ toolChoice });
+    if (toolChoice === "required") toolChoice = "auto";
     if (reply.calls.length === 0) {
-      if (!reply.text) return finish(EMPTY_REPLY, "error");
+      if (!reply.text) {
+        const spoken = readsReply(exchanges);
+        return spoken
+          ? finish(noted(spoken), "answered")
+          : finish(EMPTY_REPLY, "error");
+      }
       // 小さいモデルは日付などを英語で答えることがある。読み上げは日本語なので、
       // 読み取った結果から決まった文を作る（作れなければ答えられなかったとする）
       if (!JAPANESE.test(reply.text)) {
@@ -641,7 +672,11 @@ export async function chat(
           : finish(EMPTY_REPLY, "error");
       }
       // 測定値・時刻は実行記録（か発話）にあるものだけ。なければモデルの文は読み上げない
-      const ungrounded = ungroundedValues(reply.text, exchanges, userMessage);
+      const ungrounded = ungroundedValues(
+        reply.text,
+        exchanges,
+        analysis.readAsked && analysis.domains.has("weather"),
+      );
       if (ungrounded.length > 0) {
         console.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
         return finish(
@@ -662,7 +697,18 @@ export async function chat(
       // 操作が 1 つも実行されていないのに「〜しました」と言う応答は、そのまま読み上げない
       if (claimsAction(reply.text, analysis.taskRequest)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
-        return finish(NOT_DONE_REPLY, "not_done");
+        // 読み取りの答えは捨てずに、決まった文で添える（「一時停止して。で、今何時？」）
+        const reads = readsReply(exchanges);
+        return finish(
+          noted(
+            reads
+              ? unavailable.length > 0
+                ? reads
+                : `${NOT_DONE_REPLY}${reads}`
+              : NOT_DONE_REPLY,
+          ),
+          "not_done",
+        );
       }
       return finish(noted(reply.text), "answered");
     }

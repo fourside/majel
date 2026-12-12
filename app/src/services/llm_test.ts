@@ -1012,7 +1012,7 @@ test("chat > a tool outside the capability set is skipped without counting as a 
     reply,
     "晴れです。タイマーや音の操作は、今のモードではできません。",
   );
-  assert.deepEqual(seen.toolChoices, ["auto", "auto", "auto"]);
+  assert.deepEqual(seen.toolChoices, ["required", "auto", "auto"]);
 });
 
 test("chat > time and room questions are read directly, so a value cannot be made up", async () => {
@@ -1054,7 +1054,7 @@ test("chat > time and room questions are read directly, so a value cannot be mad
   );
 });
 
-test("ungroundedValues > a measured value or a time must come from this turn's reads or the user's words", () => {
+test("ungroundedValues > readings, times, dates and weekdays must come from this turn's reads", () => {
   const env = [
     {
       name: "get_environment",
@@ -1062,23 +1062,32 @@ test("ungroundedValues > a measured value or a time must come from this turn's r
       result: JSON.stringify({ temperature: 22.5, humidity: 45 }),
     },
   ];
-  assert.deepEqual(
-    ungroundedValues("室温は22.5度、湿度は45%です。", env, "部屋の温度は？"),
-    [],
-  );
-  assert.deepEqual(
-    ungroundedValues("だいたい22度です。", env, "部屋の温度は？"),
-    [],
-  );
-  assert.deepEqual(
-    ungroundedValues("室温は24℃、湿度は55%です。", [], "へやのおんどなんど"),
-    ["24°C", "55%"],
-  );
-  assert.deepEqual(ungroundedValues("今は10時30分です。", [], "時間教えて"), [
+  const time = [
+    {
+      name: "get_current_time",
+      args: {},
+      result: JSON.stringify({ datetime: "2026年12月13日日曜日 0:30" }),
+    },
+  ];
+  assert.deepEqual(ungroundedValues("室温は22.5度、湿度は45%です。", env), []);
+  assert.deepEqual(ungroundedValues("だいたい22度です。", env), []);
+  assert.deepEqual(ungroundedValues("室温は24℃、湿度は55%です。", []), [
+    "24°C",
+    "55%",
+  ]);
+  assert.deepEqual(ungroundedValues("今は2025年5月21日 10時30分です。", []), [
+    "2025年",
+    "5月21日",
     "10時30",
   ]);
+  assert.deepEqual(ungroundedValues("今日は12月13日の日曜です。", time), []);
+  assert.deepEqual(ungroundedValues("今日は火曜日です。", time), ["火曜"]);
+  // 発話の数字は裏付けにならない（「今24度だよね？」→「はい24度です」）
+  assert.deepEqual(ungroundedValues("はい、24度です。", []), ["24度"]);
+  // 天気を尋ねられたのに読まずに言い切る
+  assert.deepEqual(ungroundedValues("今日は晴れです。", [], true), ["weather"]);
   assert.deepEqual(
-    ungroundedValues("5分のタイマーですね。", [], "5分のタイマー"),
+    ungroundedValues("晴れの日は洗濯日和ですね。", [], false),
     [],
   );
 });
@@ -1091,5 +1100,46 @@ test("chat > a reply with made-up readings is not spoken", async () => {
   assert.equal(
     await chat("外ってどんな感じ", noTools, start),
     UNGROUNDED_REPLY,
+  );
+});
+
+test("chat > a weather question must call a tool first; if the model then says nothing, the read is spoken", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ name: "get_weather", args: {} }] },
+    { text: "", calls: [] },
+  ]);
+  const reply = await chat(
+    "今日傘いる？",
+    async () =>
+      JSON.stringify({
+        location: "川崎",
+        today: "晴れ 最高12度 最低4度 降水確率10%",
+      }),
+    start,
+    { router: true, gate: true },
+  );
+  assert.equal(seen.toolChoices[0], "required");
+  assert.equal(
+    reply,
+    "川崎の今日の天気は晴れ 最高12度 最低4度 降水確率10%です。",
+  );
+});
+
+test("chat > an operation plus a question keeps the read answer instead of replacing everything", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "", calls: [{ name: "get_current_time", args: {} }] },
+    { text: "一時停止しました。今は0時30分です。", calls: [] },
+  ]);
+  const reply = await chat(
+    "一時停止して。で、今何時？",
+    async () => JSON.stringify({ datetime: "2026年12月13日日曜日 0:30" }),
+    start,
+    { router: true, gate: true, tools: toolsFor("read-only") },
+  );
+  assert.equal(
+    reply,
+    "今は2026年12月13日日曜日 0:30です。タイマーや音の操作は、今のモードではできません。",
   );
 });
