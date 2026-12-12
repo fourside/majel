@@ -32,7 +32,13 @@ def command(text: str) -> dict:
 
 class ContrastTable(unittest.TestCase):
     def test_clear_command(self):
-        self.assertEqual(command("画面を消して"), {"intent": "DisplayOff", "slots": {}})
+        self.assertEqual(command("音楽を止めて"), {"intent": "StopAudio", "slots": {}})
+
+    def test_no_display_intents(self):
+        # the assistant has no display capability (phase 5 capability policy): nothing matches
+        for t in ["画面を消して", "画面消して", "画面つけて", "明るさを50%にして", "もうちょっと暗くして", "明るくして"]:
+            with self.subTest(t):
+                self.assertNotEqual(kind(t), "matched")
 
     def test_no_action(self):
         for t in [
@@ -51,11 +57,6 @@ class ContrastTable(unittest.TestCase):
             with self.subTest(t):
                 self.assertNotEqual(kind(t), "matched")
 
-    def test_relative_and_absolute_brightness(self):
-        self.assertEqual(command("もうちょっと暗くして")["slots"], {"change": "down"})
-        self.assertEqual(command("明るくして")["slots"], {"change": "up"})
-        self.assertEqual(command("明るさを50%にして")["slots"], {"brightness": 50})
-
     def test_durations(self):
         for t, sec in [
             ("1時間半のタイマーお願い", 5400),
@@ -69,13 +70,11 @@ class ContrastTable(unittest.TestCase):
                 self.assertEqual(command(t), {"intent": "SetTimer", "slots": {"seconds": sec}})
 
     def test_out_of_range(self):
-        self.assertNotEqual(kind("明るさを150%にして"), "matched")
         self.assertNotEqual(kind("24時間のタイマー"), "matched")
 
     def test_stop_vs_pause_vs_screen(self):
         self.assertEqual(command("音楽止めて")["intent"], "StopAudio")
         self.assertEqual(command("一時停止")["intent"], "PauseAudio")
-        self.assertEqual(command("画面消して")["intent"], "DisplayOff")
         self.assertEqual(command("タイマー止めて")["intent"], "CancelTimer")
 
 
@@ -96,7 +95,6 @@ class Numerals(unittest.TestCase):
                 self.assertEqual(kind(t), "unmatched")
         self.assertEqual(command("二十五分のタイマー")["slots"]["seconds"], 1500)
         self.assertEqual(command("０５分のタイマー")["slots"]["seconds"], 300)
-        self.assertEqual(command("明るさを五十%にして")["slots"], {"brightness": 50})
 
 
 class ReadIntents(unittest.TestCase):
@@ -121,12 +119,12 @@ class Serve(unittest.TestCase):
 
         p = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).with_name("parse.py")), "--serve"],
-            input='{"id": 1, "text": "画面消して"}\nnot json\n{"id": 2, "text": 3}\n',
+            input='{"id": 1, "text": "音楽止めて"}\nnot json\n{"id": 2, "text": 3}\n',
             capture_output=True, text=True, check=True,
         )
         lines = [json.loads(l) for l in p.stdout.splitlines()]
         self.assertEqual(lines[0], {"v": 1, "ready": True})
-        self.assertEqual(lines[1], {"v": 1, "id": 1, "kind": "matched", "intent": "DisplayOff", "slots": {}})
+        self.assertEqual(lines[1], {"v": 1, "id": 1, "kind": "matched", "intent": "StopAudio", "slots": {}})
         self.assertEqual(lines[2]["kind"], "error")
         self.assertEqual(lines[3], {"v": 1, "id": 2, "kind": "error", "reason": "ValueError"})
 

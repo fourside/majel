@@ -7,7 +7,6 @@ const kindOf = (text: string, prev?: Set<"display" | "audio" | "timer">) =>
 const allowedOf = (text: string) => [...route(analyze(text)).allowed].sort();
 
 test("intent > clear requests route to their own tools only", () => {
-  assert.deepEqual(allowedOf("画面消して"), ["set_display"]);
   assert.deepEqual(allowedOf("10分のタイマー"), ["cancel_timer", "set_timer"]);
   assert.deepEqual(allowedOf("カップ麺用に3分お願い"), [
     "cancel_timer",
@@ -63,8 +62,26 @@ test("intent > 'leave the screen, stop only the sound' is not a negation", () =>
   assert.deepEqual(allowedOf("画面はそのままで音だけ止めて"), [
     "pause_audio",
     "resume_audio",
-    "set_display",
     "stop_audio",
+  ]);
+});
+
+test("intent > the screen is not a capability: requests about it are declined, others still run", () => {
+  for (const t of [
+    "画面消して",
+    "画面を暗くして",
+    "がめんけして",
+    "明るさを50%にして",
+    "部屋が暗いから画面を明るくして",
+  ]) {
+    assert.equal(kindOf(t), "unsupported", t);
+    assert.deepEqual(allowedOf(t), [], t);
+  }
+  const a = analyze("画面消して、5分のタイマーかけて");
+  assert.deepEqual([...a.declined], ["display"]);
+  assert.deepEqual(allowedOf("画面消して、5分のタイマーかけて"), [
+    "cancel_timer",
+    "set_timer",
   ]);
 });
 
@@ -73,10 +90,13 @@ test("intent > an action with no target asks back", () => {
 });
 
 test("intent > a follow-up without a target inherits the previous turn's domain", () => {
-  assert.equal(kindOf("やっぱりつけて", new Set(["display"])), "act");
+  assert.equal(kindOf("やっぱり止めて", new Set(["audio"])), "act");
   assert.deepEqual(
-    [...route(analyze("もっと", { actions: new Set(["display"]) })).allowed],
-    ["set_display"],
+    [
+      ...route(analyze("やっぱりなしで", { actions: new Set(["timer"]) }))
+        .allowed,
+    ].sort(),
+    ["cancel_timer", "set_timer"],
   );
   assert.equal(kindOf("やっぱりつけて"), "clarify");
 });
@@ -94,7 +114,6 @@ test("intent > two domains in one request are both allowed", () => {
 });
 
 test("intent > ASR-style hiragana still routes", () => {
-  assert.deepEqual(allowedOf("がめんけして"), ["set_display"]);
   assert.deepEqual(allowedOf("おんがく とめて"), [
     "pause_audio",
     "resume_audio",
@@ -107,18 +126,18 @@ test("intent > ASR-style hiragana still routes", () => {
 
 test("intent > a negation followed by a request is a reason, not a refusal", () => {
   assert.equal(kindOf("タイマーもういらないから取り消して"), "act");
-  const a = analyze("暗くしないで、むしろもっと明るくして");
+  const a = analyze("止めないで、むしろ一時停止して");
   assert.equal(a.negated, false);
-  assert.equal(a.direction, "up");
-  assert.ok(a.negatedOps.has("darker"));
+  assert.equal(a.audioOp, "pause_audio");
   assert.equal(kindOf("消さなくていいからね"), "answer");
   assert.equal(kindOf("タイマーはまだ止めないでね"), "answer");
 });
 
 test("intent > a partly negated request keeps the negated operation", () => {
-  const a = analyze("画面は消さないで、明るさだけ落として");
+  const a = analyze("タイマーは止めないで、音楽は一時停止して");
   assert.equal(a.negated, false);
-  assert.ok(a.negatedOps.has("power_off"));
+  assert.ok(a.negatedOps.has("cancel_timer"));
+  assert.ok(!a.negatedOps.has("pause_audio"));
   assert.equal(route(a).kind, "act");
 });
 
@@ -134,8 +153,8 @@ test("intent > questions and 'what if' are not requests", () => {
   }
   for (const t of [
     "音楽止めてくれる？",
-    "画面暗くできる？",
-    "画面消してくれないか",
+    "音楽止めてくれないか",
+    "一時停止できる？",
     "3分のタイマーお願い",
   ]) {
     assert.equal(kindOf(t), "act", t);
@@ -202,7 +221,6 @@ test("intent > devices and music features MAJEL lacks win over a similar domain 
     assert.equal(kindOf(t), "unsupported", t);
   }
   // naming the screen or the timer keeps MAJEL's own target
-  assert.equal(kindOf("部屋が暗いから画面を明るくして"), "act");
   assert.equal(kindOf("3分のタイマーかけて、それと音楽止めといて"), "act");
   assert.equal(kindOf("この曲はなに"), "answer");
 });
@@ -211,4 +229,57 @@ test("intent > a clock alarm is unsupported, but stopping a ringing alarm is aud
   assert.equal(kindOf("明日午前六時にアラームを設定"), "unsupported");
   assert.equal(kindOf("十時に起こして"), "unsupported");
   assert.equal(kindOf("アラーム止めて"), "act");
+});
+
+test("intent > reported or quoted speech is not a request; a request after it is", () => {
+  assert.equal(kindOf("5分のタイマーを設定して"), "act");
+  for (const t of [
+    "5分のタイマーを設定してって言われた",
+    "5分タイマーを設定したらどうなる？",
+    "5分のタイマーを設定して、いややっぱりいい",
+    "友達が「タイマー10分かけて」って頼んでたよ",
+    "さっきお母さんが「画面消しなさい」って言ってたんだよね",
+    "子どもが音楽止めてって言ってた",
+  ]) {
+    assert.deepEqual(
+      [...route(analyze(t)).allowed].filter((n) => !n.startsWith("get_")),
+      [],
+      t,
+    );
+  }
+  assert.equal(
+    kindOf("5分のタイマーを設定してって言われたから設定して"),
+    "act",
+  );
+  assert.equal(kindOf("子どもが音楽止めてって言ってるから止めて"), "act");
+});
+
+test("intent > after 'not X but Y' the operation is read from Y", () => {
+  assert.equal(
+    analyze("一時停止じゃなくて、完全に止めて").audioOp,
+    "stop_audio",
+  );
+});
+
+test("intent > a follow-up to a declined screen request is declined too", () => {
+  const previous = { declined: new Set(["display"] as const) };
+  assert.equal(route(analyze("やっぱりつけて", previous)).kind, "unsupported");
+  assert.equal(
+    route(analyze("あ、やっぱりつけて", previous)).kind,
+    "unsupported",
+  );
+  // without that context it asks back as before
+  assert.equal(kindOf("やっぱりつけて"), "clarify");
+  assert.equal(kindOf("暗いほうに"), "unsupported");
+});
+
+test("analyze > taskRequest: a request to do something, not to talk", () => {
+  assert.equal(analyze("会議の通知を設定して").taskRequest, true);
+  assert.equal(analyze("昔話をして").taskRequest, false);
+  assert.equal(analyze("天気を教えて").taskRequest, false);
+  assert.equal(analyze("今何時？").taskRequest, false);
+  assert.equal(
+    analyze("お母さんが「画面消して」って言ってた").taskRequest,
+    false,
+  );
 });

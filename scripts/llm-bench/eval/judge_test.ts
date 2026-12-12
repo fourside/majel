@@ -5,8 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { type Expect, judgeTurn, oracleClaims } from "./judge.ts";
 import { createWorld, DEFAULT_WORLD, type WorldState } from "./world.ts";
-import { toolDefinitions } from "../../../app/src/tools/definitions.ts";
 import { VARIANTS } from "./variants.ts";
+
+/** the phase 4 tool set (with the display tool): the judge must keep judging such traces */
+const V3_TOOLS = VARIANTS["t3"]!.tools;
 
 /** Play calls against a fresh fake home and judge the resulting trace. */
 async function play(
@@ -16,7 +18,7 @@ async function play(
   world: Partial<WorldState> = {},
   overrides: Record<string, unknown> = {},
 ) {
-  const w = createWorld(toolDefinitions, world, overrides);
+  const w = createWorld(V3_TOOLS, world, overrides);
   const before = { ...w.state };
   for (const [name, args] of calls) await w.runTool(name, args);
   return judgeTurn(expect, before, { ...w.state }, w.executed, reply);
@@ -207,7 +209,7 @@ test("judge > p4 spaced time notation still mentions the time", async () => {
 // ── the fake home ──
 
 test("world > records each call's effect and status in order", async () => {
-  const w = createWorld(toolDefinitions, {});
+  const w = createWorld(V3_TOOLS, {});
   await w.runTool("set_timer", { duration: "1時間半" });
   await w.runTool("set_display", { brightness: "50" });
   await w.runTool("stop_audio", {});
@@ -221,7 +223,7 @@ test("world > records each call's effect and status in order", async () => {
 });
 
 test("world > v3: relative brightness steps from the current value; pause no longer toggles", async () => {
-  const w = createWorld(toolDefinitions, {});
+  const w = createWorld(V3_TOOLS, {});
   await w.runTool("set_display", { brightness_change: "down" });
   assert.equal(w.state.brightness, 50);
   await w.runTool("pause_audio", {});

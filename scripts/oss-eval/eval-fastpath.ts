@@ -6,7 +6,8 @@
 //   node scripts/oss-eval/eval-fastpath.ts --python <venv>/bin/python [--out results.jsonl] [--split dev] [--cases extra.jsonl]
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { steppedBrightness, toolDefinitions } from "../../app/src/tools/definitions.ts";
+import { toolDefinitions } from "../../app/src/tools/definitions.ts";
+import { steppedBrightness } from "../llm-bench/eval/display-legacy.ts";
 import { chat, clearHistory, type StartSession, type TraceEvent } from "../../app/src/services/llm.ts";
 import { startParser } from "../../app/src/services/fast-path.ts";
 import { createWorld, type WorldState } from "../llm-bench/eval/world.ts";

@@ -39,7 +39,7 @@ function fake(mode: "ok" | "slow" | "crash" | "garbage") {
       if (${JSON.stringify(mode)} === "slow") return;
       if (${JSON.stringify(mode)} === "crash") process.exit(3);
       if (${JSON.stringify(mode)} === "garbage") return console.log("x".repeat(10));
-      console.log(JSON.stringify({ v: 1, id, kind: text === "画面消して" ? "matched" : "unmatched", intent: "DisplayOff", slots: {} }));
+      console.log(JSON.stringify({ v: 1, id, kind: text === "音楽止めて" ? "matched" : "unmatched", intent: "StopAudio", slots: {} }));
     });`;
   return startParser([process.execPath, "-e", src], { timeoutMs: 200 });
 }
@@ -47,10 +47,10 @@ function fake(mode: "ok" | "slow" | "crash" | "garbage") {
 test("startParser > round trip by id", async () => {
   const p = fake("ok");
   try {
-    assert.deepEqual(await p.parse("画面消して"), {
+    assert.deepEqual(await p.parse("音楽止めて"), {
       kind: "matched",
-      intent: "DisplayOff",
-      command: { kind: "display", power: false },
+      intent: "StopAudio",
+      command: { kind: "stop_audio" },
     });
     assert.deepEqual(await p.parse("こんにちは"), { kind: "unmatched" });
   } finally {
@@ -62,7 +62,7 @@ test("startParser > timeout, crash and garbage are errors, not matches", async (
   for (const mode of ["slow", "crash", "garbage"] as const) {
     const p = fake(mode);
     try {
-      const r = await p.parse("画面消して");
+      const r = await p.parse("音楽止めて");
       assert.equal(r.kind, "error", mode);
     } finally {
       p.close();

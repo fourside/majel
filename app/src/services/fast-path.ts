@@ -58,18 +58,6 @@ export function intentToCommand(
     }
     case "CancelTimer":
       return { kind: "cancel_timer" };
-    case "DisplayOff":
-      return { kind: "display", power: false };
-    case "DisplayOn":
-      return { kind: "display", power: true };
-    case "BrightnessSet": {
-      const brightness = int(s.brightness, 0, 100);
-      return brightness === null ? null : { kind: "display", brightness };
-    }
-    case "BrightnessStep":
-      return s.change === "up" || s.change === "down"
-        ? { kind: "display", change: s.change }
-        : null;
     case "StopAudio":
       return { kind: "stop_audio" };
     case "PauseAudio":

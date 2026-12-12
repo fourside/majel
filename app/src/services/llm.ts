@@ -1,8 +1,13 @@
 import { config } from "../config.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
-import { claimsAction } from "./claims.ts";
+import { claimsAction, withoutActionClaims } from "./claims.ts";
 import { authorize } from "./gate.ts";
+import {
+  type Decision,
+  type SemanticVerifier,
+  verifyWithTimeout,
+} from "./verifier.ts";
 import {
   analyze,
   GATE_DENIED_REPLY,
@@ -18,11 +23,7 @@ import {
   toToolCall,
 } from "./command.ts";
 import { type Parser, startParser } from "./fast-path.ts";
-import {
-  executeTool,
-  type ToolDefinition,
-  toolDefinitions,
-} from "../tools/definitions.ts";
+import { type ToolDefinition, toolDefinitions } from "../tools/definitions.ts";
 
 export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
@@ -33,8 +34,7 @@ Mostly Adequate Japanese Environment Listener の略です。
 - 1応答は3文以内を目安にする。最初の1文は特に短く（15文字程度）する（読み上げを早く始めるため）
 - 数値やデータは読み上げやすい形で伝える
 - 天気や時刻を聞かれたらツールを使って正確な情報を返す
-- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio。画面を消すときはset_displayを使う
-- 数値のない「明るくして」「暗くして」はset_displayのbrightness_changeを使う
+- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio
 - タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる。時間の言い直しもset_timerだけで置き換わる
 - タイマーをキャンセルしてと言われたらcancel_timerツールを使う
 - 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）`;
@@ -87,6 +87,16 @@ const FAILURE_WHAT: Record<string, string> = {
 };
 
 /** 失敗をそのまま伝える文（モデルに任せると、失敗を伝えずに聞き返したり、値を作ったりする） */
+/** 実行部が利用者に聞き返す文（例: 同じ名前の場所が複数ある）。なければ null */
+function askOf(result: string): string | null {
+  try {
+    const r = JSON.parse(result) as { ask?: unknown };
+    return typeof r.ask === "string" ? r.ask : null;
+  } catch {
+    return null;
+  }
+}
+
 function failureReply(tool: string): string {
   const what = FAILURE_WHAT[DOMAIN_OF.get(tool) ?? ""] ?? "それを";
   return `すみません、${what}できませんでした。`;
@@ -117,6 +127,26 @@ function actionReply(
   );
   // 繰り返しを省いた操作は同じ結果文になるので、1 回だけ読み上げる
   return texts.every((t) => t !== null) ? [...new Set(texts)].join("") : null;
+}
+
+/** 依頼に対応していない部分（画面）があったときに添える文 */
+export const DECLINED_NOTE = "画面の操作には対応していません。";
+
+/**
+ * このターンで実行した操作の結果を、実行記録だけから決まった文にする（成功は結果文、失敗は失敗の文）。
+ * 操作の成功を言えるのはこの文だけで、モデルの文章からは操作の主張を取り除く
+ */
+function receiptsReply(exchanges: ToolExchange[]): string {
+  // 引数の不備でモデルに選び直させた呼び出し（retry）は実行していないので含めない
+  const texts = exchanges
+    .filter((e) => ACTION_TOOLS.has(e.name))
+    .map(
+      (e) =>
+        resultText(e.result) ??
+        (failure(e.result) ? failureReply(e.name) : null),
+    )
+    .filter((t) => t !== null);
+  return [...new Set(texts)].join("");
 }
 
 /** モデルが出したツール呼び出し。args は未検証（executeTool が検証する） */
@@ -174,7 +204,15 @@ export type TraceEvent =
       rewritten?: string;
     }
   | { type: "exec"; name: string; result: string; source: "fastpath" | "llm" }
-  | { type: "outcome"; kind: Outcome };
+  | { type: "outcome"; kind: Outcome }
+  | {
+      type: "verify";
+      name: string;
+      decision: Decision;
+      backend: string;
+      latencyMs: number;
+      error?: string;
+    };
 
 /**
  * ターンの終わり方。評価では正解として使わず、内訳を数えるためだけに記録する。
@@ -200,19 +238,22 @@ export interface ChatOptions {
    * 一致しない・Gate が通さない・照合器の失敗なら、いつもの経路（Router / LLM）に進む
    */
   fastPath?: Parser;
+  /**
+   * LLM が提案した操作を、Gate の後で判定器に確かめる（verifier.ts）。受け入れたときだけ実行し、
+   * 拒否・保留・エラー・時間切れは実行しない（fail closed）。高速パスの全文一致には使わない
+   */
+  verifier?: SemanticVerifier;
+  verifierTimeoutMs?: number;
   onEvent?: (e: TraceEvent) => void;
 }
 
 const DOMAIN_OF = new Map(toolDefinitions.map((t) => [t.name, t.domain]));
 
-/**
- * 直前のターンから引き継げること: 操作した領域（「やっぱりつけて」）、読み取った領域（「明日は？」）、
- * 明るさの向き（「もっと」）
- */
+/** 直前のターンから引き継げること: 操作した領域（「やっぱりやめて」）、読み取った領域（「明日は？」） */
 function previousContext(history: Turn[]): {
   actions: Set<Domain>;
   reads: Set<Domain>;
-  direction: "up" | "down" | null;
+  declined: Set<Domain>;
 } {
   const actions = new Set<Domain>();
   const reads = new Set<Domain>();
@@ -221,16 +262,13 @@ function previousContext(history: Turn[]): {
     const d = DOMAIN_OF.get(e.name);
     if (d) (ACTION_TOOLS.has(e.name) ? actions : reads).add(d);
   }
+  // 直前の発話で断った領域（能力がない画面など）
   const lastUser = history.findLast((t) => t.role === "user");
-  const direction =
-    lastUser && actions.has("display")
-      ? analyze(lastUser.text).direction
-      : null;
-  return { actions, reads, direction };
+  const declined = lastUser
+    ? analyze(lastUser.text).declined
+    : new Set<Domain>();
+  return { actions, reads, declined };
 }
-
-/** 「もっと」「さらに」: 向きを言わない続きは直前の向き */
-const MORE = /もっと|さらに|もう少し|もうちょっと/;
 
 const FIELD_LABEL: Record<string, [string, string]> = {
   temperature: ["室温", "度"],
@@ -293,7 +331,8 @@ function configuredFastPath(): Parser | undefined {
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
-  runTool: (name: string, args: unknown) => Promise<string> = executeTool,
+  /** ツールの実行部。本番は tools/executor.ts の executeTool、Shadow や評価は偽の家（既定はない） */
+  runTool: (name: string, args: unknown) => Promise<string>,
   start: StartSession = startSession,
   opts: ChatOptions = {
     router: config.llmRouter,
@@ -303,9 +342,11 @@ export async function chat(
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
   const previous = previousContext(conversationHistory);
+  // 直前の発話（言い直しの続きで、ラベルなどの根拠になる）
+  const previousUtterance =
+    conversationHistory.findLast((t) => t.role === "user")?.text ?? "";
   const analysis = analyze(userMessage, previous);
-  const direction =
-    analysis.direction ?? (MORE.test(userMessage) ? previous.direction : null);
+  const declinedNote = analysis.declined.size > 0 ? DECLINED_NOTE : "";
   const plan = route(analysis);
   emit({
     type: "route",
@@ -322,13 +363,20 @@ export async function chat(
   }
 
   const t0 = performance.now();
+  /** このターンの実行記録（結果は全文）。応答はこれから組み立て、履歴には finish() で切り詰めて残す */
   const exchanges: ToolExchange[] = [];
   const finish = (text: string, outcome: Outcome) => {
     emit({ type: "outcome", kind: outcome });
+    // 履歴（モデルに次のターンで見せるもの）には結果の先頭だけを残す。応答の組み立ては exchanges（全文）で行う
     conversationHistory.push({
       role: "assistant",
       text,
-      ...(exchanges.length > 0 && { tools: exchanges }),
+      ...(exchanges.length > 0 && {
+        tools: exchanges.map((e) => ({
+          ...e,
+          result: e.result.slice(0, MAX_RESULT_IN_HISTORY),
+        })),
+      }),
     });
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
@@ -347,7 +395,12 @@ export async function chat(
       // 高速パスも LLM と同じ Gate（gate.ts）を通す。全文一致は認可の代わりにならない
       const d = authorize(
         { name, args },
-        { analysis, allowed: plan.allowed, direction },
+        {
+          analysis,
+          allowed: plan.allowed,
+          utterance: userMessage,
+          previousUtterance,
+        },
       );
       emit({
         type: "gate",
@@ -366,9 +419,14 @@ export async function chat(
         exchanges.push({
           name,
           args: gatedArgs,
-          result: result.slice(0, MAX_RESULT_IN_HISTORY),
+          result,
         });
-        if (failure(result)) return finish(failureReply(name), "failed");
+        if (failure(result)) {
+          const ask = askOf(result);
+          return ask
+            ? finish(ask, "clarification")
+            : finish(failureReply(name), "failed");
+        }
         if (isAction(fp.command)) {
           return finish(resultText(result) ?? failureReply(name), "executed");
         }
@@ -409,15 +467,20 @@ export async function chat(
           ? finish(spoken, "answered")
           : finish(EMPTY_REPLY, "error");
       }
-      // 操作が 1 つも成功していないのに「〜しました」と言う応答は、そのまま読み上げない
-      const acted = exchanges.some(
-        (e) => ACTION_TOOLS.has(e.name) && resultText(e.result) !== null,
-      );
-      if (!acted && claimsAction(reply.text)) {
+      const done = receiptsReply(exchanges);
+      if (done) {
+        // 操作の結果は実行記録から読み上げ、モデルの文章からは操作の主張を除く（読み取りの答えだけ残す）
+        const rest = withoutActionClaims(reply.text, analysis.taskRequest);
+        if (rest !== reply.text)
+          console.warn(`[llm] dropped action claims from: ${reply.text}`);
+        return finish(`${done}${rest}${declinedNote}`, "executed");
+      }
+      // 操作が 1 つも実行されていないのに「〜しました」と言う応答は、そのまま読み上げない
+      if (claimsAction(reply.text, analysis.taskRequest)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
         return finish(NOT_DONE_REPLY, "not_done");
       }
-      return finish(reply.text, "answered");
+      return finish(`${reply.text}${declinedNote}`, "answered");
     }
     // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
     const results: { call: ToolCall; result: string }[] = [];
@@ -428,7 +491,8 @@ export async function chat(
         const d = authorize(call, {
           analysis,
           allowed: plan.allowed,
-          direction,
+          utterance: userMessage,
+          previousUtterance,
         });
         emit({
           type: "gate",
@@ -452,6 +516,42 @@ export async function chat(
         }
         call.args = d.args;
       }
+      if (opts.verifier && ACTION_TOOLS.has(call.name)) {
+        const v = await verifyWithTimeout(
+          opts.verifier,
+          {
+            utterance: userMessage,
+            previousUtterance,
+            call: {
+              name: call.name,
+              args: call.args as Record<string, unknown>,
+            },
+          },
+          opts.verifierTimeoutMs ?? 10_000,
+        );
+        emit({
+          type: "verify",
+          name: call.name,
+          decision: v.decision,
+          backend: v.backend,
+          latencyMs: v.latencyMs,
+          ...(v.error && { error: v.error }),
+        });
+        if (v.decision !== "accept") {
+          console.warn(
+            `[llm] verifier ${v.decision} ${call.name} for "${userMessage}"`,
+          );
+          results.push({
+            call,
+            result: JSON.stringify({
+              error:
+                "依頼の内容と合っているか確かめられなかったので実行しませんでした。",
+              retry: true,
+            }),
+          });
+          continue;
+        }
+      }
       // 意味が同じ操作（キーの順序、「3分」と「180秒」）は同じ鍵。失敗した結果は覚えない（やり直せるように）
       const parsed = fromToolCall(call.name, call.args);
       const key = parsed.ok
@@ -472,31 +572,35 @@ export async function chat(
       exchanges.push({
         name: call.name,
         args: call.args,
-        result: result.slice(0, MAX_RESULT_IN_HISTORY),
+        result,
       });
       results.push({ call, result });
       executed++;
     }
     if (executed === 0) {
-      // すべて拒否: 答えるだけの依頼ならツールなしで答えさせる。
-      // 操作の依頼なら、拒否されたことを伝えて 1 回だけ選び直させ、だめなら聞き返す
+      // すべて拒否: 拒否されたことを伝えて 1 回だけ選び直させる（読み取りを間違えたなら正しい読み取りを）。
+      // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
       session.addToolResults(results);
-      if (plan.kind === "answer") toolChoice = "none";
-      else if (deniedRounds++ > 0) return finish(GATE_DENIED_REPLY, "denied");
+      if (
+        deniedRounds++ > 0 ||
+        (plan.kind === "answer" && plan.allowed.size === 0)
+      ) {
+        if (plan.kind !== "answer") return finish(GATE_DENIED_REPLY, "denied");
+        toolChoice = "none";
+      }
       continue;
     }
     // 実行そのものが失敗した（センサーや API、機器の失敗）なら、モデルに言い換えさせずに伝える
     const failed = results.filter(({ result }) => failure(result));
     if (failed.length > 0) {
-      const done = results
-        .filter(({ call }) => ACTION_TOOLS.has(call.name))
-        .map(({ result }) => resultText(result))
-        .filter((t) => t !== null);
+      // 操作は実行記録のすべて（前のラウンドの成功も含む）から、読み取りの失敗はここで伝える
+      const failedReads = failed
+        .filter(({ call }) => !ACTION_TOOLS.has(call.name))
+        .map(({ call, result }) => askOf(result) ?? failureReply(call.name));
+      const asked = failed.some(({ result }) => askOf(result) !== null);
       return finish(
-        [...done, ...failed.map(({ call }) => failureReply(call.name))].join(
-          "",
-        ),
-        "failed",
+        `${receiptsReply(exchanges)}${[...new Set(failedReads)].join("")}${declinedNote}`,
+        asked ? "clarification" : "failed",
       );
     }
     // 1 つの領域の依頼で、操作がすべて成功したら結果文を読み上げる。
@@ -505,7 +609,7 @@ export async function chat(
       analysis.domains.size <= 1 && executed === results.length
         ? actionReply(results)
         : null;
-    if (spoken !== null) return finish(spoken, "executed");
+    if (spoken !== null) return finish(`${spoken}${declinedNote}`, "executed");
     session.addToolResults(results);
   }
 

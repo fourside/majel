@@ -9,3 +9,7 @@ k8s/base/secret.yaml
 # Sprite images (copyrighted; kept on the host, not in the repo)
 sample_images/
 __pycache__/
+
+# Shadow Mode logs copied from the Pi (household transcripts): never commit
+shadow-logs/
+majel-shadow/

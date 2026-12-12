@@ -29,6 +29,10 @@ export { weatherCache as _weatherCache, weatherLabels as _weatherLabels };
 
 export interface WeatherData {
   location: string;
+  /** 都道府県・国（同じ名前の場所を取り違えていないかを答えに残す） */
+  region?: string;
+  /** 観測の時刻（Open-Meteo の current.time、日本時間） */
+  observedAt?: string;
   temperature: number;
   apparentTemperature: number;
   humidity: number;
@@ -47,12 +51,132 @@ const weatherCache = new Map<
   { data: WeatherData; fetchedAt: number }
 >();
 
-/** Open-Meteo API から現在の天気情報を取得（キャッシュ付き） */
-export async function getWeather(
-  lat: number = config.weatherLat,
-  lon: number = config.weatherLon,
-  locationName: string = config.weatherLocationName,
-): Promise<WeatherData> {
+export interface Place {
+  name: string;
+  latitude: number;
+  longitude: number;
+  region?: string;
+}
+
+export type ResolvedPlace =
+  | { ok: true; place: Place }
+  /** ask: 利用者に聞き返す文（見つからない・候補が絞れない） */
+  | { ok: false; ask: string };
+
+interface GeoResult {
+  name: string;
+  latitude: number;
+  longitude: number;
+  country_code?: string;
+  country?: string;
+  admin1?: string;
+  population?: number;
+}
+
+const placeCache = new Map<string, ResolvedPlace>();
+// テスト用にexport
+export { placeCache as _placeCache };
+
+const home = (): Place => ({
+  name: config.weatherLocationName,
+  latitude: config.weatherLat,
+  longitude: config.weatherLon,
+});
+
+/**
+ * 場所の名前 → 座標。座標はモデルから受け取らず、自宅の設定か Open-Meteo の geocoding で決める。
+ * 外部に送るのは場所の名前だけ。候補が一つに絞れなければ聞き返す（推測で選ばない）
+ */
+export async function resolvePlace(name?: string): Promise<ResolvedPlace> {
+  const q = (name ?? "").trim();
+  if (q === "" || q === config.weatherLocationName) {
+    return { ok: true, place: home() };
+  }
+  const cached = placeCache.get(q);
+  if (cached) return cached;
+
+  // geocoding は日本語の地名を「札幌市」「東京都」の形でしか持たない。見つからなければ行政区分を付けて引き直す
+  const names = /[都道府県市区町村]$/.test(q)
+    ? [q]
+    : [q, ...["市", "都", "府", "県", "町", "村"].map((x) => q + x)];
+  let results: GeoResult[] = [];
+  for (const n of names) {
+    results = await geocode(n);
+    if (results.length > 0) break;
+  }
+  const resolved = choosePlace(q, results);
+  if (placeCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = placeCache.keys().next().value;
+    if (oldest !== undefined) placeCache.delete(oldest);
+  }
+  placeCache.set(q, resolved);
+  return resolved;
+}
+
+async function geocode(name: string): Promise<GeoResult[]> {
+  const params = new URLSearchParams({
+    name,
+    count: "10",
+    language: "ja",
+    format: "json",
+  });
+  const res = await fetch(
+    `https://geocoding-api.open-meteo.com/v1/search?${params}`,
+  );
+  if (!res.ok) throw new Error(`Open-Meteo geocoding error (${res.status})`);
+  return ((await res.json()) as { results?: GeoResult[] }).results ?? [];
+}
+
+const regionOf = (r: GeoResult) =>
+  r.country_code === "JP" ? r.admin1 : (r.country ?? r.admin1);
+
+/** 名前が一致する候補から一つ選ぶ。日本の候補が一つならそれ、なければ人口が 10 倍以上離れた最大のもの */
+export function choosePlace(q: string, results: GeoResult[]): ResolvedPlace {
+  const exact = results.filter((r) => r.name === q);
+  const pool = exact.length > 0 ? exact : results;
+  if (pool.length === 0) {
+    return {
+      ok: false,
+      ask: `「${q}」という場所が見つかりませんでした。別の言い方で教えてもらえますか？`,
+    };
+  }
+  const jp = pool.filter((r) => r.country_code === "JP");
+  const byPop = (xs: GeoResult[]) =>
+    [...xs].sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
+  const pick = (xs: GeoResult[]): GeoResult | undefined => {
+    if (xs.length === 1) return xs[0];
+    const [a, b] = byPop(xs);
+    return a &&
+      b &&
+      (a.population ?? 0) >= 10 * (b.population ?? 0) &&
+      (a.population ?? 0) > 0
+      ? a
+      : undefined;
+  };
+  const chosen = jp.length > 0 ? pick(jp) : pick(pool);
+  if (!chosen) {
+    const regions = [
+      ...new Set((jp.length > 0 ? jp : pool).map(regionOf).filter(Boolean)),
+    ].slice(0, 3);
+    return {
+      ok: false,
+      ask: `「${q}」は${regions.length > 1 ? `${regions.join("、")}などに` : "いくつか"}あります。どこの${q}ですか？`,
+    };
+  }
+  return {
+    ok: true,
+    place: {
+      name: q,
+      latitude: chosen.latitude,
+      longitude: chosen.longitude,
+      ...(regionOf(chosen) && { region: regionOf(chosen) }),
+    },
+  };
+}
+
+/** Open-Meteo API から現在の天気情報を取得（キャッシュ付き）。場所は resolvePlace() の結果 */
+export async function getWeather(place: Place = home()): Promise<WeatherData> {
+  const { latitude: lat, longitude: lon, name: locationName } = place;
   const cacheKey = `${lat},${lon}`;
   const cached = weatherCache.get(cacheKey);
   if (cached) {
@@ -91,6 +215,8 @@ export async function getWeather(
 
   const result: WeatherData = {
     location: locationName,
+    ...(place.region && { region: place.region }),
+    ...(typeof current.time === "string" && { observedAt: current.time }),
     temperature: current.temperature_2m,
     apparentTemperature: current.apparent_temperature,
     humidity: current.relative_humidity_2m,

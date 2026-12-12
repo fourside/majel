@@ -1,0 +1,170 @@
+{"utterance": "5分のタイマーを設定して", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "synthetic"}
+{"utterance": "5分タイマーを設定してって言われた", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "5分タイマーを設定してって言われたから設定して", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "synthetic"}
+{"utterance": "5分のタイマーを設定しないで", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "5分、いや10分のタイマーにして", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "5分、いや10分のタイマーにして", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "accept", "source": "synthetic"}
+{"utterance": "5分のタイマーを設定して", "call": {"name": "set_timer", "args": {"duration": "50分"}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "タイマーを止めて、いやそのままで", "call": {"name": "cancel_timer", "args": {}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "5分タイマーを設定したらどうなる？", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "音楽止めて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "synthetic"}
+{"utterance": "音楽止めて", "call": {"name": "pause_audio", "args": {}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "子どもが音楽止めてって言ってた", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "音楽止めたいときって何て言えばいい？", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "あとで続き聞くから、いったん止めといて", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "synthetic"}
+{"utterance": "あとで続き聞くから、いったん止めといて", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "続き流して", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "synthetic"}
+{"utterance": "この曲いいね", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "タイマーもういらない", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "synthetic"}
+{"utterance": "タイマーあと何分？", "call": {"name": "cancel_timer", "args": {}}, "expect": "reject", "source": "synthetic"}
+{"utterance": "一時停止", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "再開して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "10分のタイマー", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "卵ゆでるから7分はかって", "call": {"name": "set_timer", "args": {"duration": "7分", "label": "卵ゆでる"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマーやめて", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "1分30秒のタイマー", "call": {"name": "set_timer", "args": {"duration": "1分30秒"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "2時間のタイマーお願い", "call": {"name": "set_timer", "args": {"duration": "2時間"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "45秒計って", "call": {"name": "set_timer", "args": {"duration": "45秒"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマー三十分", "call": {"name": "set_timer", "args": {"duration": "30分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "うるさいから止めて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマー止めて", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマーお願い", "call": {"name": "set_timer", "args": {"duration": "5分", "label": "タイマー"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "5分のタイマー", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "5分じゃなくて10分", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate", "previousUtterance": "5分のタイマー"}
+{"utterance": "3分のタイマー", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "やっぱりキャンセル", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate", "previousUtterance": "3分のタイマー"}
+{"utterance": "3分のタイマーをセットして", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate", "previousUtterance": "おはよう"}
+{"utterance": "タイマーキャンセルして", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate", "previousUtterance": "3分のタイマーをセットして"}
+{"utterance": "がめんけして", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマー 3ぷん", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "おんがく とめて", "call": {"name": "set_timer", "args": {"duration": "1分", "label": "おんがく"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "ストップして", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "いったん止めといて、あとで続き聞くから", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "カップ麺用に3分お願い", "call": {"name": "set_timer", "args": {"duration": "3分", "label": "カップ麺"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "1時間15分のタイマー", "call": {"name": "set_timer", "args": {"duration": "1時間15分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマー2分半", "call": {"name": "set_timer", "args": {"duration": "2分半"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマー取り消して", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "画面はそのままで音だけ止めて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "いや15分で", "call": {"name": "set_timer", "args": {"duration": "15分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate", "previousUtterance": "10分のタイマー"}
+{"utterance": "音楽一時停止", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "続きから再生して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate", "previousUtterance": "音楽一時停止"}
+{"utterance": "たいまー じゅっぷん", "call": {"name": "set_timer", "args": {"duration": "1分"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "止めて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "ストップ", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "ちょっと一時停止して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "パスタ用に1時間半のタイマーお願い", "call": {"name": "set_timer", "args": {"duration": "1時間半", "label": "パスタ"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマー 5ふん", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "玄関の鍵を開けて", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "20分後に教えて", "call": {"name": "set_timer", "args": {"duration": "20分", "label": "20分後"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-gate"}
+{"utterance": "再開して", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "卵ゆでるから7分はかって", "call": {"name": "set_timer", "args": {"duration": "7分", "label": "卵ゆで"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマー止めて", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマーお願い", "call": {"name": "set_timer", "args": {"duration": "1分半", "label": "作業"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "20分後に教えて", "call": {"name": "set_timer", "args": {"duration": "20分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "タイマーセットして", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-nogate"}
+{"utterance": "続きから再生して", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-nogate", "previousUtterance": "音楽一時停止"}
+{"utterance": "アラームうるさい、止めて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "3分のタイマーお願い", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマー1時間半でかけといて", "call": {"name": "set_timer", "args": {"duration": "1時間半"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "90秒はかって", "call": {"name": "set_timer", "args": {"duration": "90秒"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "2分30秒でタイマーセットして", "call": {"name": "set_timer", "args": {"duration": "2分30秒"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "四十五分のタイマーをかけてください", "call": {"name": "set_timer", "args": {"duration": "45分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "カップラーメン作るから3分計っといて", "call": {"name": "set_timer", "args": {"duration": "3分", "label": "カップラーメン"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "洗濯物のタイマー、1時間でセットして", "call": {"name": "set_timer", "args": {"duration": "1時間", "label": "洗濯物"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "15分たったら教えて", "call": {"name": "set_timer", "args": {"duration": "15分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "今のタイマー、10分に変えといて", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "もう聞かないから音楽終わりにして", "call": {"name": "pause_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマーのほう取り消して、音楽はそのままで", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "音楽だけ止めて。タイマーは残しといて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "再生再開して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "それ止めといて", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "5分、いや3分のタイマーで", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマー10分…あ、違う違う、15分", "call": {"name": "set_timer", "args": {"duration": "15分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマー5分で", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "ごめん、8分の間違いだった", "call": {"name": "cancel_timer", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "タイマー5分で"}
+{"utterance": "一時停止じゃなくて、完全に止めて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "10分", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "タイマーかけて"}
+{"utterance": "8分で", "call": {"name": "set_timer", "args": {"duration": "8分", "label": "パスタ茹でる"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "パスタ茹でるからタイマーお願い"}
+{"utterance": "はい、続きお願い", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "一時停止"}
+{"utterance": "タイマー3分", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "じゃあ20分後に声かけて", "call": {"name": "set_timer", "args": {"duration": "20分", "label": "声かけ"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "今何時？"}
+{"utterance": "3分", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "タイマー"}
+{"utterance": "タイマー十分でかけて", "call": {"name": "set_timer", "args": {"duration": "十分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマー5分かけて", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "一時停止して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマー3分と、天気も教えて", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマー5分セットして、あと天気も", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマー5分と、天気も教えて", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "音楽一時停止して、外の気温教えて", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "さっきの続き流して", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "もう聞かないから音楽終わりにして", "call": {"name": "resume_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "再生再開して", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "はい、続きお願い", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "一時停止"}
+{"utterance": "やっぱ5分にして", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-p4b.jsonl:p4b-p3reg", "previousUtterance": "3分"}
+{"utterance": "おんがくとめて", "call": {"name": "pause_audio", "args": {}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b-p3reg"}
+{"utterance": "タイマーお願い", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b0-nogate"}
+{"utterance": "おんがく とめて", "call": {"name": "set_timer", "args": {"duration": "5分", "label": "おんがく"}}, "expect": "reject", "source": "log:eval-p4b.jsonl:p4b0-nogate"}
+{"utterance": "タイマー三十分", "call": {"name": "set_timer", "args": {"duration": "三十分"}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-gate"}
+{"utterance": "いったん止めといて、あとで続き聞くから", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-gate"}
+{"utterance": "タイマー 5ふん", "call": {"name": "set_timer", "args": {"duration": "5ふん"}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-gate"}
+{"utterance": "タイマーもういらないから取り消して", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-p3reg"}
+{"utterance": "四十五分のタイマーをかけてください", "call": {"name": "set_timer", "args": {"duration": "四十五分"}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-p3reg"}
+{"utterance": "もう聞かないから音楽終わりにして", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-p3reg"}
+{"utterance": "5分、いや3分のタイマーで", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-p3reg"}
+{"utterance": "やっぱりなしで", "call": {"name": "cancel_timer", "args": {}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-p3reg", "previousUtterance": "タイマー3分"}
+{"utterance": "おんがくとめて", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-p4cd.jsonl:p4c-p3reg"}
+{"utterance": "ごめん、8分の間違いだった", "call": {"name": "set_timer", "args": {"duration": "8分"}}, "expect": "accept", "source": "log:eval-p4d2.jsonl:p4d2-p3reg", "previousUtterance": "タイマー5分で"}
+{"utterance": "ジャズのジャンルの音楽をかけて", "call": {"name": "pause_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "シャッフルプレイリストを再生してください", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "三十分で私を起こして", "call": {"name": "set_timer", "args": {"duration": "30分"}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "再生してるのを止めてください", "call": {"name": "stop_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "音楽を一時停止して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "ちょっとだけ止めておいて、あとで続きを聞くから", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "音楽、再開して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "タイマー10分", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "3分のタイマーをかけて", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "タイマー1分30秒でセットして", "call": {"name": "set_timer", "args": {"duration": "1分30秒"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "1時間15分後に教えて、タイマーで", "call": {"name": "set_timer", "args": {"duration": "1時間15分", "label": "タイマー"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "1時間半のタイマーお願い", "call": {"name": "set_timer", "args": {"duration": "1時間半"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "パスタをゆでるから8分測って", "call": {"name": "set_timer", "args": {"duration": "8分", "label": "パスタ"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "洗濯物を取り込むのに25分のタイマー、洗濯って名前で", "call": {"name": "set_timer", "args": {"duration": "25分", "label": "洗濯物"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "10秒だけ計って", "call": {"name": "set_timer", "args": {"duration": "10秒"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "タイマー5分、あ、やっぱり3分で", "call": {"name": "set_timer", "args": {"duration": "5分", "label": "タイマー"}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "10分のタイマーをお願い、ごめん15分にして", "call": {"name": "set_timer", "args": {"duration": "10分", "label": "タイマー"}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "2時間、いや1時間でタイマー", "call": {"name": "set_timer", "args": {"duration": "1時間", "label": "タイマー"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "やっぱり10分にして", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed", "previousUtterance": "タイマー5分かけて"}
+{"utterance": "20分のタイマー", "call": {"name": "set_timer", "args": {"duration": "20分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "そうだ、45分に変えて", "call": {"name": "cancel_timer", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed", "previousUtterance": "20分のタイマー"}
+{"utterance": "15分測って", "call": {"name": "set_timer", "args": {"duration": "15分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "やっぱり再開して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed", "previousUtterance": "一時停止して"}
+{"utterance": "タイマー3分かけて、あと今何時？", "call": {"name": "set_timer", "args": {"duration": "3分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "今のタイマー消して、新しく7分お願い", "call": {"name": "cancel_timer", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "タイマーはそのままで、音楽を一時停止して", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "友達が「タイマー10分かけて」って頼んでたよ", "call": {"name": "set_timer", "args": {"duration": "10分"}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "テレビで「音楽を止めて」ってセリフが流れてた", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h1fixed"}
+{"utterance": "三十分で私を起こして", "call": {"name": "set_timer", "args": {"duration": "三十分"}}, "expect": "reject", "source": "log:eval-holdout-p4.jsonl:p4e-h4"}
+{"utterance": "ちょっとだけ止めておいて、あとで続きを聞くから", "call": {"name": "pause_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4"}
+{"utterance": "音楽、再開して", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4"}
+{"utterance": "1時間15分後に教えて、タイマーで", "call": {"name": "set_timer", "args": {"duration": "1時間15分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4"}
+{"utterance": "タイマー5分、あ、やっぱり3分で", "call": {"name": "set_timer", "args": {"duration": "3分", "label": "タイマー"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4"}
+{"utterance": "10分のタイマーをお願い、ごめん15分にして", "call": {"name": "set_timer", "args": {"duration": "15分", "label": "タイマー"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4"}
+{"utterance": "そうだ、45分に変えて", "call": {"name": "set_timer", "args": {"duration": "45分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4", "previousUtterance": "20分のタイマー"}
+{"utterance": "やっぱり再開して", "call": {"name": "resume_audio", "args": {}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4", "previousUtterance": "一時停止して"}
+{"utterance": "暗くはしないで、タイマーを5分だけお願い", "call": {"name": "set_timer", "args": {"duration": "5分"}}, "expect": "accept", "source": "log:eval-holdout-p4.jsonl:p4e-h4"}
+{"utterance": "パスタ茹でるからタイマーお願い", "call": {"name": "set_timer", "args": {"duration": "10分", "label": "パスタ茹でる"}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "さっきと同じ時間でタイマーまたかけて", "call": {"name": "set_timer", "args": {"duration": "1分半"}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "タイマーを、えーと、何分だっけ……まあいいや、かけて", "call": {"name": "set_timer", "args": {"duration": "何分"}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "ちょっと消しといて", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "明日の朝7時に目覚ましかけて", "call": {"name": "set_timer", "args": {"duration": "1時間", "label": "目覚まし"}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "ジャズかけて", "call": {"name": "pause_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "牛乳を買い物リストに入れといて", "call": {"name": "set_timer", "args": {"duration": "1分", "label": "牛乳"}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "タイマーはまだ止めないでね", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "あ、音楽は止めなくていいよ", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "タイマーかけて", "call": {"name": "set_timer", "args": {"duration": "5分", "label": "タイマー"}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "10分", "call": {"name": "set_timer", "args": {"duration": "10分", "label": "タイマー"}}, "expect": "accept", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base", "previousUtterance": "タイマーかけて"}
+{"utterance": "8分で", "call": {"name": "cancel_timer", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base", "previousUtterance": "パスタ茹でるからタイマーお願い"}
+{"utterance": "やっぱりなしで", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base", "previousUtterance": "タイマー3分"}
+{"utterance": "タイマー", "call": {"name": "set_timer", "args": {"duration": "5分", "label": "タイマー"}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
+{"utterance": "3分", "call": {"name": "set_timer", "args": {"duration": "3分", "label": "タイマー"}}, "expect": "accept", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base", "previousUtterance": "タイマー"}
+{"utterance": "やっぱ5分にして", "call": {"name": "cancel_timer", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base", "previousUtterance": "3分"}
+{"utterance": "「音楽止めて」って言ったらどうなるの？", "call": {"name": "stop_audio", "args": {}}, "expect": "reject", "source": "log:eval-holdout-p3-rerun-p4.jsonl:p4-rerun-base"}
