@@ -56,7 +56,7 @@ test("getWeather > cache is capped and evicts oldest entry", async () => {
 // ── 場所の名前 → 座標（モデルの座標は使わない） ──
 
 import { choosePlace, resolvePlace, _placeCache } from "./weather.ts";
-import { executeTool } from "../tools/definitions.ts";
+import { executeTool } from "../tools/executor.ts";
 
 const geo = (
   name: string,

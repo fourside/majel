@@ -23,11 +23,7 @@ import {
   toToolCall,
 } from "./command.ts";
 import { type Parser, startParser } from "./fast-path.ts";
-import {
-  executeTool,
-  type ToolDefinition,
-  toolDefinitions,
-} from "../tools/definitions.ts";
+import { type ToolDefinition, toolDefinitions } from "../tools/definitions.ts";
 
 export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
@@ -335,7 +331,8 @@ function configuredFastPath(): Parser | undefined {
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
-  runTool: (name: string, args: unknown) => Promise<string> = executeTool,
+  /** ツールの実行部。本番は tools/executor.ts の executeTool、Shadow や評価は偽の家（既定はない） */
+  runTool: (name: string, args: unknown) => Promise<string>,
   start: StartSession = startSession,
   opts: ChatOptions = {
     router: config.llmRouter,

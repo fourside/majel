@@ -37,7 +37,12 @@ test("shadow > a proposed action only changes the fake home; the turn is recorde
     req.on("end", () => {
       const message =
         n++ === 0
-          ? { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "stop_audio", arguments: "{}" } }] }
+          ? {
+              content: null,
+              tool_calls: [
+                { id: "c1", type: "function", function: { name: "stop_audio", arguments: "{}" } },
+              ],
+            }
           : { content: "止めました。" };
       res.end(JSON.stringify({ choices: [{ message }] }));
     });
@@ -69,17 +74,50 @@ test("shadow > a proposed action only changes the fake home; the turn is recorde
   assert.equal(statSync(file).mode & 0o777, 0o600);
   const rec = JSON.parse(readFileSync(file, "utf8").trim());
   assert.equal(rec.text, "音楽止めて");
-  assert.deepEqual(rec.executed_fake.map((e: { name: string }) => e.name), ["stop_audio"]);
+  assert.deepEqual(
+    rec.executed_fake.map((e: { name: string }) => e.name),
+    ["stop_audio"],
+  );
   assert.equal(rec.before.audio, "playing");
   assert.equal(rec.after.audio, "idle");
   assert.equal(rec.reply, "再生を停止しました。");
 });
 
-test("shadow > the runner cannot reach a real executor (no direct import of devices or executeTool)", () => {
-  const src = readFileSync(new URL("./shadow.ts", import.meta.url), "utf8");
-  for (const forbidden of ["executeTool", "audio-player", "services/timer", "services/display"]) {
-    assert.equal(src.includes(forbidden), false, forbidden);
+/** every module shadow.ts loads, following relative static and dynamic imports */
+function moduleGraph(entry: URL): Set<string> {
+  const seen = new Set<string>();
+  const visit = (u: URL) => {
+    if (seen.has(u.pathname)) return;
+    seen.add(u.pathname);
+    const src = readFileSync(u, "utf8");
+    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g))
+      visit(new URL(m[1]!, u));
+  };
+  visit(entry);
+  return seen;
+}
+
+test("shadow > the runner cannot even load a real executor or a device module", () => {
+  const graph = [...moduleGraph(new URL("./shadow.ts", import.meta.url))];
+  assert.ok(
+    graph.some((f) => f.endsWith("app/src/services/llm.ts")),
+    "the walk follows imports",
+  );
+  for (const forbidden of [
+    "tools/executor.ts",
+    "services/audio-player.ts",
+    "services/timer.ts",
+    "services/display.ts",
+    "services/sensors.ts",
+    "services/weather.ts",
+  ]) {
+    assert.deepEqual(
+      graph.filter((f) => f.endsWith(forbidden)),
+      [],
+      forbidden,
+    );
   }
   // every tool call goes to the fake home's runTool
+  const src = readFileSync(new URL("./shadow.ts", import.meta.url), "utf8");
   assert.match(src, /chat\(heard\.text, world\.runTool,/);
 });
