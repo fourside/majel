@@ -261,3 +261,27 @@ test("shadow > a full day file stops growing; further turns are counted as dropp
     server.close();
   }
 });
+
+test("review > classifies a turn by path and flags what needs a look", async () => {
+  const { summarize } = await import("./review.ts");
+  assert.deepEqual(summarize({ at: "t", dropped: "stale" }).flags, ["dropped"]);
+  const fast = summarize({
+    at: "t",
+    events: [
+      { type: "fastpath", kind: "matched" },
+      { type: "gate", name: "set_timer", allow: true, source: "fastpath" },
+      { type: "outcome", kind: "executed" },
+    ],
+    executed_fake: [{ name: "set_timer", args: { duration: "5分" } }],
+  });
+  assert.equal(fast.path, "fastpath");
+  assert.deepEqual(fast.flags, ["acted(fake)"]);
+  const chatTurn = summarize({
+    at: "t",
+    events: [
+      { type: "route", kind: "answer" },
+      { type: "outcome", kind: "answered" },
+    ],
+  });
+  assert.deepEqual([chatTurn.path, chatTurn.flags], ["llm:answer", []]);
+});
