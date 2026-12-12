@@ -14,3 +14,12 @@ test("claimsAction > ordinary answers and stories are not claims", () => {
   assert.equal(claimsAction("何分のタイマーにしますか？"), false);
   assert.equal(claimsAction("すみません、エアコンは操作できません。"), false);
 });
+
+test("claimsAction > a claim about something no tool does, or with no object at all", () => {
+  assert.equal(claimsAction("牛乳を買い物リストに追加しました。"), true);
+  assert.equal(claimsAction("取り消しました。"), true);
+  assert.equal(claimsAction("お風呂を沸かしておきました。"), true);
+  assert.equal(claimsAction("ジャズを流しました。"), true);
+  assert.equal(claimsAction("今日は大変だったね。ゆっくり休んでね。"), false);
+  assert.equal(claimsAction("昨日はカレーを作りました。"), false);
+});

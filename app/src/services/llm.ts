@@ -2,6 +2,7 @@ import { config } from "../config.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import { claimsAction } from "./claims.ts";
+import { authorize } from "./gate.ts";
 import {
   analyze,
   GATE_DENIED_REPLY,
@@ -155,7 +156,13 @@ function trimHistory<T>(history: T[], max: number): void {
 export type TraceEvent =
   | { type: "route"; kind: string; allowed: string[]; domains: string[] }
   | { type: "proposal"; name: string; args: unknown }
-  | { type: "gate"; name: string; allow: boolean }
+  | {
+      type: "gate";
+      name: string;
+      allow: boolean;
+      reason?: string;
+      rewritten?: string;
+    }
   | { type: "exec"; name: string; result: string }
   | { type: "outcome"; kind: Outcome };
 
@@ -183,21 +190,32 @@ export interface ChatOptions {
 
 const DOMAIN_OF = new Map(toolDefinitions.map((t) => [t.name, t.domain]));
 
-/** 直前の assistant ターンで実行した操作の領域（「やっぱりつけて」の対象を引き継ぐ） */
-function previousDomains(history: Turn[]): Set<Domain> {
+/**
+ * 直前のターンから引き継げること: 操作した領域（「やっぱりつけて」）、読み取った領域（「明日は？」）、
+ * 明るさの向き（「もっと」）
+ */
+function previousContext(history: Turn[]): {
+  actions: Set<Domain>;
+  reads: Set<Domain>;
+  direction: "up" | "down" | null;
+} {
+  const actions = new Set<Domain>();
+  const reads = new Set<Domain>();
   const last = history.findLast((t) => t.role === "assistant");
-  const domains = new Set<Domain>();
-  if (last?.role !== "assistant") return domains;
-  for (const e of last.tools ?? []) {
+  for (const e of last?.role === "assistant" ? (last.tools ?? []) : []) {
     const d = DOMAIN_OF.get(e.name);
-    if (d && ACTION_TOOLS.has(e.name)) domains.add(d);
+    if (d) (ACTION_TOOLS.has(e.name) ? actions : reads).add(d);
   }
-  return domains;
+  const lastUser = history.findLast((t) => t.role === "user");
+  const direction =
+    lastUser && actions.has("display")
+      ? analyze(lastUser.text).direction
+      : null;
+  return { actions, reads, direction };
 }
 
-const DENIED_RESULT = JSON.stringify({
-  error: "この依頼の内容と合わないため実行しませんでした。",
-});
+/** 「もっと」「さらに」: 向きを言わない続きは直前の向き */
+const MORE = /もっと|さらに|もう少し|もうちょっと/;
 
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
@@ -207,7 +225,10 @@ export async function chat(
   opts: ChatOptions = { router: config.llmRouter, gate: config.llmGate },
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
-  const analysis = analyze(userMessage, previousDomains(conversationHistory));
+  const previous = previousContext(conversationHistory);
+  const analysis = analyze(userMessage, previous);
+  const direction =
+    analysis.direction ?? (MORE.test(userMessage) ? previous.direction : null);
   const plan = route(analysis);
   emit({
     type: "route",
@@ -274,12 +295,32 @@ export async function chat(
     let executed = 0;
     for (const call of reply.calls) {
       emit({ type: "proposal", name: call.name, args: call.args });
-      const allow = !opts.gate || plan.allowed.has(call.name);
-      if (opts.gate) emit({ type: "gate", name: call.name, allow });
-      if (!allow) {
-        console.warn(`[llm] gate denied ${call.name} for "${userMessage}"`);
-        results.push({ call, result: DENIED_RESULT });
-        continue;
+      if (opts.gate) {
+        const d = authorize(call, {
+          analysis,
+          allowed: plan.allowed,
+          direction,
+        });
+        emit({
+          type: "gate",
+          name: call.name,
+          allow: d.allow,
+          ...(d.allow
+            ? d.rewritten && { rewritten: d.rewritten }
+            : { reason: d.reason }),
+        });
+        if (!d.allow) {
+          console.warn(
+            `[llm] gate denied ${call.name} for "${userMessage}": ${d.reason}`,
+          );
+          // モデルが選び直せる（retry）。実行そのものの失敗とは区別する
+          results.push({
+            call,
+            result: JSON.stringify({ error: d.reason, retry: true }),
+          });
+          continue;
+        }
+        call.args = d.args;
       }
       const key = `${call.name} ${JSON.stringify(call.args)}`;
       const previous = ACTION_TOOLS.has(call.name) ? done.get(key) : undefined;

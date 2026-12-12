@@ -411,7 +411,14 @@ test("chat > gate: an action proposed for small talk does not run; the model ans
   assert.deepEqual(seen.toolChoices, ["auto", "none"]);
   assert.deepEqual(
     events.filter((e) => e.type === "gate"),
-    [{ type: "gate", name: "set_display", allow: false }],
+    [
+      {
+        type: "gate",
+        name: "set_display",
+        allow: false,
+        reason: "この依頼の内容と合わないため実行しませんでした。",
+      },
+    ],
   );
 });
 
