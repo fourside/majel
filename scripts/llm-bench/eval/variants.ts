@@ -7,7 +7,7 @@ import {
   toolDefinitions,
   toolsFor,
 } from "../../../app/src/tools/definitions.ts";
-import { SYSTEM_PROMPT } from "../../../app/src/services/llm.ts";
+import { SYSTEM_PROMPT, systemPromptFor } from "../../../app/src/services/llm.ts";
 
 const phase1 = JSON.parse(readFileSync(new URL("../prompt.json", import.meta.url), "utf8")) as {
   system: string;
@@ -69,7 +69,7 @@ export const VARIANTS: Record<string, Variant> = {
   t5: { system: SYSTEM_PROMPT, tools: toolDefinitions },
   /** phase 6: ASSISTANT_MODE=read-only (time, room environment, weather), enforced by chat() too */
   t6ro: {
-    system: SYSTEM_PROMPT,
+    system: systemPromptFor(toolsFor("read-only")),
     tools: toolsFor("read-only"),
     capabilities: toolsFor("read-only"),
   },

@@ -29,19 +29,67 @@ import {
   toolsFor,
 } from "../tools/definitions.ts";
 
-export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
+const PROMPT_HEAD = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
 
-応答のルール:
-- 音声読み上げを前提に、簡潔で自然な日本語で応答する
-- マークダウン記法、箇条書き、記号は使わない
-- 1応答は3文以内を目安にする。最初の1文は特に短く（15文字程度）する（読み上げを早く始めるため）
-- 数値やデータは読み上げやすい形で伝える
-- 天気や時刻を聞かれたらツールを使って正確な情報を返す
-- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio
-- タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる。時間の言い直しもset_timerだけで置き換わる
-- タイマーをキャンセルしてと言われたらcancel_timerツールを使う
-- 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）`;
+応答のルール:`;
+
+/** 応答のルール。ツールの規則は、そのツールが能力の集合にあるときだけ入れる */
+const PROMPT_RULES: [needs: string[], rule: string][] = [
+  [[], "- 音声読み上げを前提に、簡潔で自然な日本語で応答する"],
+  [[], "- マークダウン記法、箇条書き、記号は使わない"],
+  [
+    [],
+    "- 1応答は3文以内を目安にする。最初の1文は特に短く（15文字程度）する（読み上げを早く始めるため）",
+  ],
+  [[], "- 数値やデータは読み上げやすい形で伝える"],
+  [
+    ["get_weather", "get_current_time"],
+    "- 天気や時刻を聞かれたらツールを使って正確な情報を返す",
+  ],
+  [
+    ["stop_audio", "pause_audio", "resume_audio"],
+    "- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio",
+  ],
+  [
+    ["set_timer"],
+    "- タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる。時間の言い直しもset_timerだけで置き換わる",
+  ],
+  [
+    ["cancel_timer"],
+    "- タイマーをキャンセルしてと言われたらcancel_timerツールを使う",
+  ],
+  [
+    ["get_weather"],
+    "- 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）",
+  ],
+];
+
+/**
+ * 能力の集合に合わせたシステムプロンプト。すべてのツールなら従来と同じ文（評価の基準線とプロンプトの
+ * キャッシュを変えない）。一部なら、ない能力の規則を外し、できることを一文で添える
+ */
+export function systemPromptFor(tools: ToolDefinition[]): string {
+  const names = new Set(tools.map((t) => t.name));
+  const rules = PROMPT_RULES.filter(([needs]) =>
+    needs.every((n) => names.has(n)),
+  ).map(([, rule]) => rule);
+  if (names.size < toolDefinitions.length) {
+    const can = tools.map((t) => CAPABILITY_WORDS[t.name] ?? t.name).join("、");
+    rules.push(
+      `- 今できるのは${can}だけ。それ以外の操作を頼まれたら、できないと短く伝える`,
+    );
+  }
+  return [PROMPT_HEAD, ...rules].join("\n");
+}
+
+const CAPABILITY_WORDS: Record<string, string> = {
+  get_current_time: "時刻",
+  get_environment: "部屋の温度や湿度",
+  get_weather: "天気",
+};
+
+export const SYSTEM_PROMPT = systemPromptFor(toolDefinitions);
 
 /** 1 回のツール実行（履歴用。result は長くなりうるので先頭だけ残す） */
 export interface ToolExchange {
@@ -479,7 +527,7 @@ export async function chat(
       : "auto";
 
   const session = start({
-    system: SYSTEM_PROMPT,
+    system: systemPromptFor(tools),
     tools,
     history: [...conversationHistory],
   });

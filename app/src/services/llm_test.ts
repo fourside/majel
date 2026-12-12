@@ -10,6 +10,8 @@ import {
   EMPTY_REPLY,
   NOT_DONE_REPLY,
   UNAVAILABLE_REPLY,
+  SYSTEM_PROMPT,
+  systemPromptFor,
   type TraceEvent,
   type LlmSession,
   type ModelReply,
@@ -925,4 +927,20 @@ test("chat > the supported part runs and the other device is declined in one sho
     reply,
     "再生を停止しました。そのほかの操作には対応していません。",
   );
+});
+
+test("systemPromptFor > the full set keeps the prompt; read-only drops the action rules and says what it can do", () => {
+  const ro = systemPromptFor(toolsFor("read-only"));
+  assert.equal(systemPromptFor(toolsFor("full")), SYSTEM_PROMPT);
+  for (const name of [
+    "set_timer",
+    "cancel_timer",
+    "stop_audio",
+    "pause_audio",
+    "resume_audio",
+  ]) {
+    assert.ok(SYSTEM_PROMPT.includes(name));
+    assert.ok(!ro.includes(name), name);
+  }
+  assert.match(ro, /今できるのは天気、時刻、部屋の温度や湿度だけ/);
 });

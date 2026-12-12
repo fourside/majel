@@ -234,9 +234,12 @@ test("gate > a timer label comes from the timer's clause, never from another req
     ),
     { duration: "10分" },
   );
-  assert.deepEqual(timerArgs("10分のタイマーお願い、あと照明も消して", "照明"), {
-    duration: "10分",
-  });
+  assert.deepEqual(
+    timerArgs("10分のタイマーお願い、あと照明も消して", "照明"),
+    {
+      duration: "10分",
+    },
+  );
   assert.deepEqual(timerArgs("パスタ10分", "パスタ"), {
     duration: "10分",
     label: "パスタ",
