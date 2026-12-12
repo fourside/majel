@@ -16,6 +16,7 @@ const caseFiles = [
   "holdout-p4.jsonl",
   "holdout-p5.jsonl",
   "holdout-p6.jsonl",
+  "holdout-p7.jsonl",
 ]
   .map((f) => new URL(caseDir + f, import.meta.url))
   .filter((u) => existsSync(u));
