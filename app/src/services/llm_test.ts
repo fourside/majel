@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { toolsFor } from "../tools/definitions.ts";
 import assert from "node:assert/strict";
 import {
   _conversationHistory,
@@ -8,6 +9,7 @@ import {
   DECLINED_NOTE,
   EMPTY_REPLY,
   NOT_DONE_REPLY,
+  UNAVAILABLE_REPLY,
   type TraceEvent,
   type LlmSession,
   type ModelReply,
@@ -873,4 +875,37 @@ test("chat > the screen refusal is said once, whether the model already said it 
       expected,
     );
   }
+});
+
+test("chat > read-only: an operation request gets a fixed reply; neither the model nor the executor is used", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "セットしました。", calls: [] },
+  ]);
+  const reply = await chat("5分のタイマーをセットして", noTools, start, {
+    tools: toolsFor("read-only"),
+  });
+  assert.equal(reply, UNAVAILABLE_REPLY);
+  assert.equal(seen.requests.length, 0);
+});
+
+test("chat > read-only: the model is shown only the read tools; a mixed request answers the read and notes the rest", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ name: "get_weather", args: {} }] },
+    { text: "晴れです。", calls: [] },
+  ]);
+  const reply = await chat(
+    "天気を教えて、あと音楽止めて",
+    async () =>
+      JSON.stringify({ location: "川崎", weatherDescription: "晴れ" }),
+    start,
+    { tools: toolsFor("read-only") },
+  );
+  assert.deepEqual(seen.requests[0]!.tools.map((t) => t.name).sort(), [
+    "get_current_time",
+    "get_environment",
+    "get_weather",
+  ]);
+  assert.match(reply, /晴れです。.*今のモードではできません。$/);
 });

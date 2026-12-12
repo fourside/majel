@@ -23,7 +23,11 @@ import {
   toToolCall,
 } from "./command.ts";
 import { type Parser, startParser } from "./fast-path.ts";
-import { type ToolDefinition, toolDefinitions } from "../tools/definitions.ts";
+import {
+  type ToolDefinition,
+  toolDefinitions,
+  toolsFor,
+} from "../tools/definitions.ts";
 
 export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
@@ -131,6 +135,10 @@ function actionReply(
 
 /** 依頼に対応していない部分（画面）があったときに添える文 */
 export const DECLINED_NOTE = "画面の操作には対応していません。";
+/** 能力の集合にない操作（read-only モードのタイマーや音）を頼まれたとき */
+export const UNAVAILABLE_REPLY =
+  "今は情報を答えるモードなので、タイマーや音の操作はできません。";
+const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
 /** 画面について断っている文（「画面を消す操作には対応していません」） */
 const SCREEN_DECLINED =
   /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
@@ -247,6 +255,11 @@ export interface ChatOptions {
    */
   verifier?: SemanticVerifier;
   verifierTimeoutMs?: number;
+  /**
+   * このやり取りで使える能力の集合（既定は toolDefinitions のすべて）。モデルに見せる一覧と Router の
+   * 許可はここから決める。実行部も同じ集合に限ったもの（executorFor）を渡すこと
+   */
+  tools?: ToolDefinition[];
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -331,17 +344,23 @@ function configuredFastPath(): Parser | undefined {
   return fastPathParser;
 }
 
+/** 本番の設定（環境変数）からの ChatOptions。能力の集合は ASSISTANT_MODE で決まる */
+export function configuredChatOptions(): ChatOptions {
+  return {
+    router: config.llmRouter,
+    gate: config.llmGate,
+    fastPath: configuredFastPath(),
+    tools: toolsFor(config.assistantMode),
+  };
+}
+
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
   /** ツールの実行部。本番は tools/executor.ts の executeTool、Shadow や評価は偽の家（既定はない） */
   runTool: (name: string, args: unknown) => Promise<string>,
   start: StartSession = startSession,
-  opts: ChatOptions = {
-    router: config.llmRouter,
-    gate: config.llmGate,
-    fastPath: configuredFastPath(),
-  },
+  opts: ChatOptions = configuredChatOptions(),
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
   const previous = previousContext(conversationHistory);
@@ -351,10 +370,13 @@ export async function chat(
   const analysis = analyze(userMessage, previous);
   // 断った依頼（画面）の一言を添える。モデルの文がすでに断っていれば重ねない
   const noted = (text: string) =>
-    analysis.declined.size > 0 && !SCREEN_DECLINED.test(text)
-      ? `${text}${DECLINED_NOTE}`
-      : text;
-  const plan = route(analysis);
+    `${analysis.declined.size > 0 && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
+  const tools = opts.tools ?? toolDefinitions;
+  // 能力の集合にない領域（read-only でのタイマーや音）。モデルにも実行部にも回さず、決まった文で断る
+  const unavailable = [...analysis.domains].filter(
+    (d) => !tools.some((t) => t.domain === d),
+  );
+  const plan = route(analysis, tools);
   emit({
     type: "route",
     kind: plan.kind,
@@ -388,6 +410,9 @@ export async function chat(
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
   };
+
+  if (unavailable.length > 0 && unavailable.length === analysis.domains.size)
+    return finish(UNAVAILABLE_REPLY, "unsupported");
 
   if (opts.fastPath) {
     const fp = await opts.fastPath.parse(userMessage);
@@ -453,7 +478,7 @@ export async function chat(
 
   const session = start({
     system: SYSTEM_PROMPT,
-    tools: toolDefinitions,
+    tools,
     history: [...conversationHistory],
   });
   console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);

@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
-import { chat, clearHistory } from "../services/llm.ts";
-import { executeTool } from "../tools/executor.ts";
+import { chat, clearHistory, configuredChatOptions } from "../services/llm.ts";
+import { executorFor } from "../tools/executor.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import {
   getBrightness,
@@ -100,7 +100,14 @@ apiRoutes.post("/voice", async (c) => {
   try {
     broadcast("status", { phase: "thinking", transcription: text });
     const t0 = performance.now();
-    const response = await chat(text, executeTool);
+    // 実行部もモデルに見せる一覧と同じ能力の集合に限る（ASSISTANT_MODE）
+    const opts = configuredChatOptions();
+    const response = await chat(
+      text,
+      executorFor(opts.tools ?? []),
+      undefined,
+      opts,
+    );
     console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
     broadcast("status", { phase: "speaking", response });
     const skipFollowup = audioPlayer.getPlaybackState() === "playing";

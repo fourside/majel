@@ -9,6 +9,7 @@ import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
 import { parseDuration } from "./duration.ts";
 import {
+  type ToolDefinition,
   timerMessage,
   toolDefinitions,
   validateArgs,
@@ -128,4 +129,18 @@ async function runTool(name: string, args: Args): Promise<string> {
     default:
       return JSON.stringify({ error: `Unknown tool: ${name}` });
   }
+}
+
+/**
+ * 能力の集合に限った実行部。集合にないツールは、名前が正しくても実行しない（モデルにも見せていない
+ * はずのツールを、プロンプトの外から呼ばれても届かない）
+ */
+export function executorFor(
+  tools: ToolDefinition[],
+): (name: string, rawArgs: unknown) => Promise<string> {
+  const allowed = new Set(tools.map((t) => t.name));
+  return async (name, rawArgs) =>
+    allowed.has(name)
+      ? executeTool(name, rawArgs)
+      : JSON.stringify({ error: `Unknown tool: ${name}` });
 }

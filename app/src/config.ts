@@ -6,6 +6,20 @@ export function parseProvider(value: string | undefined): "gemini" | "local" {
   throw new Error(`LLM_PROVIDER must be "gemini" or "local", got "${value}"`);
 }
 
+/**
+ * 環境変数 ASSISTANT_MODE。アシスタントの能力の集合（capability-policy.md）。
+ * full: 一覧のすべて（既定）。read-only: 読み取りだけ（時刻・室内環境・天気）。不明な値では起動しない
+ */
+export function parseAssistantMode(
+  value: string | undefined,
+): "full" | "read-only" {
+  if (value === undefined || value === "" || value === "full") return "full";
+  if (value === "read-only") return "read-only";
+  throw new Error(
+    `ASSISTANT_MODE must be "full" or "read-only", got "${value}"`,
+  );
+}
+
 export const config = {
   /** Gemini API キー（音声アシスタントの応答）。未設定なら /api/voice は 503 */
   geminiApiKey: process.env.GEMINI_API_KEY ?? "",
@@ -13,6 +27,8 @@ export const config = {
   /** サーバーポート */
   port: parseInt(process.env.PORT ?? "3000"),
 
+  /** アシスタントの能力の集合。read-only では操作のツールをモデルにも実行部にも渡さない */
+  assistantMode: parseAssistantMode(process.env.ASSISTANT_MODE),
   /** LLM の接続先。local は llama-server（OpenAI 互換 API）。local のとき外部 LLM には送らない */
   llmProvider: parseProvider(process.env.LLM_PROVIDER),
   /** 意図の判定（intent.ts）を LLM の前に行う。評価が済むまで既定はオフ */

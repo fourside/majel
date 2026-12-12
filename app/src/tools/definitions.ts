@@ -227,3 +227,13 @@ export function validateArgs(
   }
   return { ok: true, args };
 }
+
+/**
+ * モードごとの能力の集合。read-only は読み取りだけ: 時刻（副作用なし）、室内環境（センサーの最新値を読む
+ * だけ）、天気（Open-Meteo に場所の名前と座標を送って読む。家の中の状態は変えない）
+ */
+export function toolsFor(mode: "full" | "read-only"): ToolDefinition[] {
+  return mode === "full"
+    ? toolDefinitions
+    : toolDefinitions.filter((t) => t.kind === "read");
+}
