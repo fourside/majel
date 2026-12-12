@@ -3,6 +3,7 @@ import {
   type ToolDefinition,
   toolDefinitions,
 } from "../tools/definitions.ts";
+import { parseJapaneseNumber } from "../tools/duration.ts";
 
 /**
  * 発話のルールベース解析。LLM の前に「何についての依頼か」を決め、LLM が提案した操作を
@@ -53,10 +54,22 @@ const ACTION_DOMAINS: Domain[] = ["display", "audio", "timer"];
 const DURATION =
   /([0-9]+|[一二三四五六七八九十百]+)\s*(時間|分|秒|ふん|ぷん|びょう)|分後|秒後|半/;
 /** 時間の表現（言い直しでは最後のものを使う） */
-const DURATION_EXPR =
-  /([0-9]+|[一二三四五六七八九十百]+)\s*時間(\s*([0-9]+|[一二三四五六七八九十百]+)\s*分)?半?|([0-9]+|[一二三四五六七八九十百]+)\s*(分|秒|ふん|ぷん|びょう)半?/g;
+const N = "([0-9]+|[一二三四五六七八九十百千]+)";
+/** 「1時間15分」「1分30秒」は 1 つの時間として取る */
+const DURATION_EXPR = new RegExp(
+  `${N}\\s*時間(\\s*${N}\\s*(分|ふん|ぷん))?(\\s*${N}\\s*(秒|びょう))?半?` +
+    `|${N}\\s*(分|ふん|ぷん)(\\s*${N}\\s*(秒|びょう))?半?` +
+    `|${N}\\s*(秒|びょう)`,
+  "g",
+);
 const TIMER_STOP =
   /キャンセル|止め|とめ|やめ|取り消|とりけ|消して|けして|解除|いらない|なしで|なしに/;
+
+/** 画面の電源の向き（「明るさ落として」は電源ではないので、落とすは「画面を」のときだけ） */
+const POWER_OFF = /(消|け)し|オフ|切って|きって|画面(を)?落と/;
+const POWER_ON = /つけ|点け|オン/;
+/** 明るさの数値（「50%」「五十パーセント」） */
+const PERCENT = /([0-9]+|[一二三四五六七八九十百]+)\s*(%|パーセント)/;
 
 /** 明るさの方向。「まぶしい」は明るすぎるので下げる */
 const DOWN = /暗く|くらく|暗い|下げ|さげ|落と|弱く|まぶし|眩し/;
@@ -113,6 +126,10 @@ export interface Analysis {
   audioOp: "stop_audio" | "pause_audio" | "resume_audio" | null;
   /** 発話に数値（%）がある */
   hasNumber: boolean;
+  /** 発話で言った明るさの数値（%） */
+  percent: number | null;
+  /** 画面の電源の向き（言葉に根拠があるときだけ） */
+  power: "on" | "off" | null;
 }
 
 /** 直前の会話から引き継げる領域 */
@@ -121,6 +138,12 @@ export interface Previous {
   actions?: Set<Domain>;
   /** 直前のターンで読み取った領域（「明日は？」「外は？」） */
   reads?: Set<Domain>;
+}
+
+function percentOf(t: string): number | null {
+  const m = PERCENT.exec(t);
+  const n = m ? parseJapaneseNumber(m[1]!) : null;
+  return n !== null && n >= 0 && n <= 100 ? n : null;
 }
 
 const strip = (t: string) => t.replace(/[？?。！!、,.〜~ー…\s]+$/u, "");
@@ -220,7 +243,15 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
       (ACTION_VERB.test(t) || (demonstrative && REQUEST_END.test(end))),
     direction,
     audioOp,
-    hasNumber: /[0-9０-９]+\s*(%|％|パーセント)|[0-9]{2,3}(に|まで)/.test(t),
+    hasNumber: /[0-9]+\s*(%|パーセント)|[0-9]{2,3}(に|まで)/.test(t),
+    percent: percentOf(t),
+    power: POWER_OFF.test(affirmative)
+      ? POWER_ON.test(affirmative)
+        ? null
+        : "off"
+      : POWER_ON.test(affirmative)
+        ? "on"
+        : null,
   };
 }
 

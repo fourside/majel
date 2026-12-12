@@ -77,6 +77,29 @@ export function authorize(
   let args = (call.args ?? {}) as Args;
   let rewritten: string | undefined;
 
+  if (call.name === "set_display") {
+    // 「画面消して」に power: true のような、言葉と逆向きの電源操作
+    const power = args.power;
+    if (
+      (power === true && a.power === "off") ||
+      (power === false && a.power === "on")
+    ) {
+      return {
+        allow: false,
+        reason: `この依頼は画面を${a.power === "off" ? "消す" : "つける"}ことです。power は ${a.power === "off" ? "false" : "true"} です。`,
+      };
+    }
+    // 言った数値があれば、明るさはその値（「50%にして」に 100 が来ても 50）
+    if (
+      a.percent !== null &&
+      args.brightness !== undefined &&
+      args.brightness !== a.percent
+    ) {
+      args = { ...args, brightness: a.percent };
+      delete args.brightness_change;
+      rewritten = `brightness=${a.percent}`;
+    }
+  }
   if (call.name === "set_display" && ctx.direction) {
     const change = args.brightness_change;
     if (change !== undefined && change !== ctx.direction) {
@@ -87,7 +110,12 @@ export function authorize(
       };
     }
     // 数値を言っていない「暗くして」に絶対値が来たら、向きを付けて実行側で決定的に解決させる
-    if (change === undefined && args.brightness !== undefined && !a.hasNumber) {
+    if (
+      change === undefined &&
+      args.brightness !== undefined &&
+      !a.hasNumber &&
+      a.percent === null
+    ) {
       args = { ...args, brightness_change: ctx.direction };
       rewritten = `brightness_change=${ctx.direction}`;
     }

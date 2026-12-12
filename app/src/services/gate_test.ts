@@ -87,3 +87,46 @@ test("gate > the timer duration is the last one the user said; a correction is n
     true,
   );
 });
+
+test("gate > the power direction must match what was said", () => {
+  assert.equal(gate("画面消して", "set_display", { power: true }).allow, false);
+  assert.equal(
+    gate("画面つけて", "set_display", { power: false }).allow,
+    false,
+  );
+  assert.equal(gate("画面消して", "set_display", { power: false }).allow, true);
+  // 'lower the brightness' is not about power
+  assert.equal(
+    gate("明るさ落として", "set_display", { brightness_change: "down" }).allow,
+    true,
+  );
+});
+
+test("gate > an absolute brightness is the number the user said", () => {
+  assert.deepEqual(
+    gate("明るさを50%にして", "set_display", { brightness: 100 }),
+    {
+      allow: true,
+      args: { brightness: 50 },
+      rewritten: "brightness=50",
+    },
+  );
+  const d = gate("明るさ五十パーセントで", "set_display", { brightness: 50 });
+  assert.deepEqual(d, { allow: true, args: { brightness: 50 } });
+});
+
+test("gate > a compound duration is one duration", () => {
+  for (const [text, want] of [
+    ["1分30秒のタイマー", "1分30秒"],
+    ["1時間15分のタイマー", "1時間15分"],
+    ["1時間15分30秒計って", "1時間15分30秒"],
+    ["5分、いや3分", "3分"],
+  ] as const) {
+    const d = gate(text, "set_timer", { duration: "10分" });
+    assert.equal(
+      d.allow && (d.args as { duration: string }).duration,
+      want,
+      text,
+    );
+  }
+});
