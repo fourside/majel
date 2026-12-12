@@ -130,3 +130,12 @@ test("gate > a compound duration is one duration", () => {
     );
   }
 });
+
+test("gate > an audio or cancel operation needs words that ask for it", () => {
+  assert.equal(gate("この曲が好き", "stop_audio", {}).allow, false);
+  assert.equal(gate("はい、続きお願い", "resume_audio", {}).allow, true);
+  assert.equal(
+    gate("タイマーは何分残ってる？", "cancel_timer", {}).allow,
+    false,
+  );
+});

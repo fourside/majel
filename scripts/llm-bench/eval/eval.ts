@@ -38,6 +38,8 @@ const { values: a } = parseArgs({
     gate: { type: "boolean", default: false },
     /** append every raw request/response of the local provider to this file (diagnosis only) */
     "raw-log": { type: "string" },
+    /** extra case files (e.g. MASSIVE-derived cases kept outside the repo's case files) */
+    cases: { type: "string", multiple: true },
     /** python with hassil: run the deterministic fast path (fastpath/parse.py) before the usual path */
     "fast-path": { type: "string" },
   },
@@ -59,8 +61,8 @@ interface Case {
   turns: { user: string; expect: Expect }[];
 }
 const caseFiles = ["cases.jsonl", ...(a.holdout ? ["holdout-p3.jsonl"] : [])];
-const cases: Case[] = caseFiles
-  .flatMap((f) => readFileSync(new URL(f, import.meta.url), "utf8").split("\n"))
+const cases: Case[] = [...caseFiles.map((f) => new URL(f, import.meta.url)), ...(a.cases ?? [])]
+  .flatMap((f) => readFileSync(f, "utf8").split("\n"))
   .filter(Boolean)
   .map((l) => JSON.parse(l))
   .filter((c: Case) => (a.split === "all" ? c.split !== SEALED : c.split === a.split))

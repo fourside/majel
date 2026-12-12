@@ -188,3 +188,21 @@ test("intent > 'never mind' after a timer cancels it", () => {
   );
   assert.equal(kindOf("やっぱりなしで", new Set(["timer"])), "act");
 });
+
+test("intent > devices and music features MAJEL lacks win over a similar domain word", () => {
+  for (const t of [
+    "照明を明るくして",
+    "電気を暗く",
+    "部屋を暗くする",
+    "あいみょんの曲をかけて",
+    "プレイリストを再生して",
+    "次の曲にして",
+    "音を上げて",
+  ]) {
+    assert.equal(kindOf(t), "unsupported", t);
+  }
+  // naming the screen or the timer keeps MAJEL's own target
+  assert.equal(kindOf("部屋が暗いから画面を明るくして"), "act");
+  assert.equal(kindOf("3分のタイマーかけて、それと音楽止めといて"), "act");
+  assert.equal(kindOf("この曲はなに"), "answer");
+});

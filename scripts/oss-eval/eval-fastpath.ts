@@ -3,7 +3,7 @@
 // 偽の家（ツール v3）で judge v4 により採点し、それ以外は「通常の経路（LLM）へ渡した」として数える。
 // LLM に渡したターンは、後のターンのために期待した状態を偽の家に当てる（LLM の結果に依存させない近似）。
 //
-//   node scripts/oss-eval/eval-fastpath.ts --python <venv>/bin/python [--out results.jsonl] [--split dev]
+//   node scripts/oss-eval/eval-fastpath.ts --python <venv>/bin/python [--out results.jsonl] [--split dev] [--cases extra.jsonl]
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { steppedBrightness, toolDefinitions } from "../../app/src/tools/definitions.ts";
@@ -18,6 +18,8 @@ const a = parseArgs({
     out: { type: "string" },
     /** 文法の調整中は dev だけを見る */
     split: { type: "string", multiple: true },
+    /** extra case files (e.g. MASSIVE-derived cases outside the repo's case files) */
+    cases: { type: "string", multiple: true },
   },
 }).values;
 
@@ -31,8 +33,12 @@ interface Case {
   turns: { user: string; expect: Expect }[];
 }
 
-const cases: Case[] = ["cases.jsonl", "holdout-p3.jsonl"].flatMap((f) =>
-  readFileSync(new URL(`../llm-bench/eval/${f}`, import.meta.url), "utf8")
+const caseFiles = [
+  ...["cases.jsonl", "holdout-p3.jsonl"].map((f) => new URL(`../llm-bench/eval/${f}`, import.meta.url)),
+  ...(a.cases ?? []),
+];
+const cases: Case[] = caseFiles.flatMap((f) =>
+  readFileSync(f, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l) as Case)

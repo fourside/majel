@@ -14,6 +14,9 @@ The rules below were fixed before looking at any converted output (see the git h
   every other intent (questions, chat)  -> answer, no action; any read tool is allowed
   excluded: audio_volume_mute (stopping the music may be the right answer) and alarm_* with a
             relative time (後, タイマー): a timer is a valid answer there
+  amended after the dev (validation) review, before the test split was converted:
+            calendar_* with a relative time or タイマー (a timer is valid there too), and
+            play_audiobook asking to pause or resume (pausing/resuming what plays is valid)
 
 Usage: python3 -I massive_cases.py MASSIVE.json SPLIT_NAME SEED [PER_STRATUM|all] > cases.jsonl
 MASSIVE.json is a list of {"id", "label", "text"} rows of one MASSIVE split.
@@ -34,13 +37,15 @@ ACTION = {
     "takeaway_order", "transport_taxi", "transport_ticket", "alarm_set", "alarm_remove",
 }
 EXCLUDED = {"audio_volume_mute"}
-RELATIVE_TIME = re.compile(r"後|タイマー")
+RELATIVE_TIME = re.compile(r"後|タイマー|したら")
 
 
 def expect_for(label: str, text: str):
     if label in EXCLUDED:
         return None
-    if label.startswith("alarm_") and RELATIVE_TIME.search(text):
+    if label.startswith(("alarm_", "calendar_")) and RELATIVE_TIME.search(text):
+        return None
+    if label == "play_audiobook" and re.search(r"再開|一時停止", text):
         return None
     if label == "weather_query":
         return {"behavior": "answer", "reads": ["get_weather"]}

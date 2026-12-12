@@ -68,6 +68,20 @@ export function authorize(
       reason: "しないでと言われた操作なので実行しませんでした。",
     };
   }
+  // 音の操作は、止める・一時停止・再開の言い方があるときだけ（「この曲が好き」で止めない）
+  if (AUDIO_LABEL[call.name] && !a.audioOp) {
+    return {
+      allow: false,
+      reason:
+        "音を止める・一時停止する・再開する依頼ではないので実行しませんでした。",
+    };
+  }
+  if (call.name === "cancel_timer" && !a.stopsTimer) {
+    return {
+      allow: false,
+      reason: "タイマーを取り消す依頼ではないので実行しませんでした。",
+    };
+  }
   if (a.audioOp && AUDIO_LABEL[call.name] && call.name !== a.audioOp) {
     return {
       allow: false,
