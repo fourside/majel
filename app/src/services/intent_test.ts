@@ -328,3 +328,18 @@ test("route > a request for a device MAJEL lacks only declines its own clause (p
   }
   assert.equal(route(analyze("エアコンつけて")).kind, "unsupported");
 });
+
+test("analyze > the room's brightness is a reading; changing it is a device request; the screen stays declined", () => {
+  const a = analyze("部屋の気圧と明るさも知りたい");
+  assert.equal(route(a).kind, "act");
+  assert.deepEqual(a.directRead, {
+    domain: "environment",
+    fields: ["pressure", "light"],
+  });
+  assert.equal(route(analyze("この部屋の明るさを上げる")).kind, "unsupported");
+  assert.equal(route(analyze("画面の明るさ上げて")).kind, "unsupported");
+  assert.deepEqual(analyze("部屋の明るさどれくらい").directRead, {
+    domain: "environment",
+    fields: ["light"],
+  });
+});

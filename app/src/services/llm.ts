@@ -233,6 +233,17 @@ export function ungroundedValues(
   return bad;
 }
 
+/** 尋ねられた読み取りの領域のうち、このターンでまだ読んでいないもの */
+function unreadDomains(
+  domains: Set<Domain>,
+  exchanges: ToolExchange[],
+): Domain[] {
+  const read = new Set(exchanges.map((e) => DOMAIN_OF.get(e.name)));
+  return (["time", "environment", "weather"] as Domain[]).filter(
+    (d) => domains.has(d) && !read.has(d),
+  );
+}
+
 /** 裏付けのない値を言いかけたときの答え */
 export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
 
@@ -650,6 +661,7 @@ export async function chat(
 
   let deniedRounds = 0;
   let unavailableRounds = 0;
+  let requiredRounds = 0;
   // 同じターンで同じ操作をもう一度提案されたら、実行せずに前の結果を返す（相対操作の二重適用を防ぐ）
   const done = new Map<string, string>();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -869,6 +881,16 @@ export async function chat(
         : null;
     if (spoken !== null) return finish(noted(spoken), "executed");
     session.addToolResults(results);
+    // 尋ねられた読み取りの領域（「部屋の中と外」なら室内環境と天気）を全部読むまで、ツールを呼ばせる
+    if (
+      opts.router &&
+      analysis.readAsked &&
+      requiredRounds < 2 &&
+      unreadDomains(analysis.domains, exchanges).length > 0
+    ) {
+      requiredRounds++;
+      toolChoice = "required";
+    }
   }
 
   // MAX_TOOL_ROUNDS に達した場合のフォールバック

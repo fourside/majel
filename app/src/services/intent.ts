@@ -24,7 +24,7 @@ const LEXICON: Record<Domain, RegExp> = {
   environment:
     /温度|おんど|室温|湿度|しつど|気圧|部屋|へや|室内|家の中|暑い|寒い|あつい|さむい|照度/,
   weather:
-    /天気|てんき|雨|傘|晴れ|気温|予報|雪|降水|外の|外は|外って|服装|上着|コート|ジャケット|半袖|短パン|日焼け止め|重ね着/,
+    /天気|てんき|雨|傘|晴れ|気温|予報|雪|降水|外の|外は|外って|外も|と外|外と|外、|服装|何着て|着ていけ|着ていく|上着|コート|ジャケット|半袖|短パン|日焼け止め|重ね着|サングラス|日差し/,
 };
 
 /** 「止めて」だけなら音の停止（ほかの領域の語がないときだけ使う弱い根拠） */
@@ -71,12 +71,17 @@ const REPORTED =
 /** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
 const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
 const READ_DOMAINS: Domain[] = ["time", "environment", "weather"];
+const ROOM_WORD = /部屋|へや|室内|家の中/;
+const LIGHT_WORD = /明るさ|あかるさ|照度/;
+/** 明るさを変える言い方（「部屋の明るさを上げる」は照明の操作で、読み取りではない） */
+const LIGHT_CHANGE = /上げ|下げ|明るく|暗く|変え|調整|つけ|消し/;
+const SCREEN_WORD = /画面|がめん|ディスプレイ|モニター/;
 /** 室内環境の項目を指す語（「部屋の湿度は？」→ humidity だけ答える） */
 const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
   temperature: /温度|気温|暑|寒|何度/,
   humidity: /湿度|じめじめ|ジメジメ|乾燥/,
   pressure: /気圧/,
-  light: /照度/,
+  light: /照度|明るさ|あかるさ/,
 };
 /** 節の区切り（読点・句点と「あと」「ついでに」「それから」） */
 const CLAUSE = /[、。,]|あと|ついでに|それから/;
@@ -271,6 +276,16 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   // アシスタントは画面を操作しない（capability policy）。画面の依頼は対応していない依頼として扱い、
   // ほかの依頼と一緒なら、ほかの依頼だけを対象にする（「画面消して、5分のタイマー」）
   const declined = new Set<Domain>();
+  // 「部屋の明るさ」は画面ではなく照度の読み取り
+  if (
+    LIGHT_WORD.test(t) &&
+    (ROOM_WORD.test(t) || /照度/.test(t)) &&
+    !SCREEN_WORD.test(t) &&
+    !LIGHT_CHANGE.test(t)
+  ) {
+    domains.delete("display");
+    domains.add("environment");
+  }
   if (domains.has("display")) {
     domains.delete("display");
     declined.add("display");

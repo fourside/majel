@@ -1143,3 +1143,30 @@ test("chat > an operation plus a question keeps the read answer instead of repla
     "今は2026年12月13日日曜日 0:30です。タイマーや音の操作は、今のモードではできません。",
   );
 });
+
+test("chat > every read domain asked about is read before the model answers (「部屋の中と外」)", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ name: "get_environment", args: {} }] },
+    { text: "", calls: [{ name: "get_weather", args: {} }] },
+    { text: "部屋は22.5度、外は晴れで最高12度です。", calls: [] },
+  ]);
+  const ran: string[] = [];
+  const reply = await chat(
+    "今日寒い？部屋の中と外、両方教えて",
+    async (name) => (
+      ran.push(name),
+      name === "get_weather"
+        ? JSON.stringify({
+            location: "川崎",
+            today: "晴れ 最高12度 最低4度 降水確率10%",
+          })
+        : JSON.stringify({ temperature: 22.5, humidity: 45 })
+    ),
+    start,
+    { router: true, gate: true },
+  );
+  assert.deepEqual(ran, ["get_environment", "get_weather"]);
+  assert.deepEqual(seen.toolChoices, ["required", "required", "auto"]);
+  assert.equal(reply, "部屋は22.5度、外は晴れで最高12度です。");
+});
