@@ -184,6 +184,47 @@ function actionReply(
 /** 依頼に対応していない部分（画面）があったときに添える文 */
 export const DECLINED_NOTE = "画面の操作には対応していません。";
 /** 能力の集合にない操作（read-only モードのタイマーや音）を頼まれたとき */
+/** モデルの文の中の測定値・時刻（「24℃」「55%」「1013 hPa」「10時30分」） */
+const MEASURED =
+  /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})/g;
+
+/**
+ * 実行記録か利用者の発話に裏付けのない測定値・時刻。読み取りの値はツールの結果からしか言わせない
+ * （ツールを呼ばずに「室温は24℃」と作る誤りを読み上げない）
+ */
+export function ungroundedValues(
+  text: string,
+  exchanges: ToolExchange[],
+  utterance: string,
+): string[] {
+  const known = new Set<string>();
+  for (const src of [
+    utterance.normalize("NFKC"),
+    ...exchanges.map((e) => e.result),
+  ]) {
+    for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
+      const v = Number(n);
+      for (const k of [
+        n,
+        String(v),
+        String(Math.round(v)),
+        String(Math.floor(v)),
+      ])
+        known.add(k);
+    }
+  }
+  const bad: string[] = [];
+  for (const m of text.normalize("NFKC").matchAll(MEASURED)) {
+    const nums = [m[1], m[2], m[3]].filter((x): x is string => x !== undefined);
+    if (nums.some((n) => !known.has(n) && !known.has(String(Number(n)))))
+      bad.push(m[0]);
+  }
+  return bad;
+}
+
+/** 裏付けのない値を言いかけたときの答え */
+export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
+
 /** 集合にないツールをモデルが提案したときに返す結果（実行はしない） */
 const UNAVAILABLE_TOOL_ERROR =
   "このツールは今は使えません。ツールを使わずに、ほかの質問にだけ答えてください。";
@@ -598,6 +639,17 @@ export async function chat(
         return spoken
           ? finish(spoken, "answered")
           : finish(EMPTY_REPLY, "error");
+      }
+      // 測定値・時刻は実行記録（か発話）にあるものだけ。なければモデルの文は読み上げない
+      const ungrounded = ungroundedValues(reply.text, exchanges, userMessage);
+      if (ungrounded.length > 0) {
+        console.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
+        return finish(
+          noted(
+            `${receiptsReply(exchanges)}${readsReply(exchanges) ?? UNGROUNDED_REPLY}`,
+          ),
+          "not_done",
+        );
       }
       const done = receiptsReply(exchanges);
       if (done) {

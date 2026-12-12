@@ -10,6 +10,8 @@ import {
   EMPTY_REPLY,
   NOT_DONE_REPLY,
   UNAVAILABLE_REPLY,
+  UNGROUNDED_REPLY,
+  ungroundedValues,
   SYSTEM_PROMPT,
   systemPromptFor,
   type TraceEvent,
@@ -1049,5 +1051,45 @@ test("chat > time and room questions are read directly, so a value cannot be mad
       gate: true,
     }),
     "設定画面から合わせます。",
+  );
+});
+
+test("ungroundedValues > a measured value or a time must come from this turn's reads or the user's words", () => {
+  const env = [
+    {
+      name: "get_environment",
+      args: {},
+      result: JSON.stringify({ temperature: 22.5, humidity: 45 }),
+    },
+  ];
+  assert.deepEqual(
+    ungroundedValues("室温は22.5度、湿度は45%です。", env, "部屋の温度は？"),
+    [],
+  );
+  assert.deepEqual(
+    ungroundedValues("だいたい22度です。", env, "部屋の温度は？"),
+    [],
+  );
+  assert.deepEqual(
+    ungroundedValues("室温は24℃、湿度は55%です。", [], "へやのおんどなんど"),
+    ["24°C", "55%"],
+  );
+  assert.deepEqual(ungroundedValues("今は10時30分です。", [], "時間教えて"), [
+    "10時30",
+  ]);
+  assert.deepEqual(
+    ungroundedValues("5分のタイマーですね。", [], "5分のタイマー"),
+    [],
+  );
+});
+
+test("chat > a reply with made-up readings is not spoken", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "外は24℃で湿度55%くらいです。", calls: [] },
+  ]);
+  assert.equal(
+    await chat("外ってどんな感じ", noTools, start),
+    UNGROUNDED_REPLY,
   );
 });
