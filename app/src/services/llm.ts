@@ -254,6 +254,8 @@ function trimHistory<T>(history: T[], max: number): void {
 /** 評価・デバッグ用に、1 ターンの中で起きたことを順に通知する */
 export type TraceEvent =
   | { type: "route"; kind: string; allowed: string[]; domains: string[] }
+  /** このターンにモデルへ渡した記憶の件数と文字数（中身は残さない） */
+  | { type: "memory"; count: number; chars: number }
   | { type: "proposal"; name: string; args: unknown }
   | { type: "fastpath"; kind: string; intent?: string; reason?: string }
   | {
@@ -310,6 +312,11 @@ export interface ChatOptions {
    * 許可はここから決める。実行部も同じ集合に限ったもの（executorFor）を渡すこと
    */
   tools?: ToolDefinition[];
+  /**
+   * 発話に関係する記憶を、モデルに渡す参考の文にして返す（memory.ts の memoryContext）。空なら渡さない。
+   * そのターンのモデルへの入力だけに付け、会話の履歴には残さない（消した記憶が履歴から戻らない）
+   */
+  recall?: (utterance: string) => string;
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -392,6 +399,16 @@ function configuredFastPath(): Parser | undefined {
   if (config.fastPathCommand.length === 0) return undefined;
   fastPathParser ??= startParser(config.fastPathCommand);
   return fastPathParser;
+}
+
+/** モデルに渡す履歴の写し。最後の発話（このターン）の前にだけ記憶の参考文を付ける */
+function withRecall(history: Turn[], recalled: string): Turn[] {
+  if (!recalled) return [...history];
+  return history.map((t, i) =>
+    i === history.length - 1 && t.role === "user"
+      ? { ...t, text: `${recalled}\n\n${t.text}` }
+      : t,
+  );
 }
 
 /** 本番の設定（環境変数）からの ChatOptions。能力の集合は ASSISTANT_MODE で決まる */
@@ -526,10 +543,17 @@ export async function chat(
       ? "none"
       : "auto";
 
+  const recalled = opts.recall?.(userMessage) ?? "";
+  if (recalled)
+    emit({
+      type: "memory",
+      count: recalled.split("\n").length - 1,
+      chars: recalled.length,
+    });
   const session = start({
     system: systemPromptFor(tools),
     tools,
-    history: [...conversationHistory],
+    history: withRecall(conversationHistory, recalled),
   });
   console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
 

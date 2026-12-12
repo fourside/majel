@@ -29,6 +29,8 @@ export const config = {
 
   /** アシスタントの能力の集合。read-only では操作のツールをモデルにも実行部にも渡さない */
   assistantMode: parseAssistantMode(process.env.ASSISTANT_MODE),
+  /** 永続メモリの SQLite ファイル。空なら無効（既定）。登録・訂正・削除は /api/memory だけ */
+  memoryDb: process.env.MEMORY_DB ?? "",
   /** LLM の接続先。local は llama-server（OpenAI 互換 API）。local のとき外部 LLM には送らない */
   llmProvider: parseProvider(process.env.LLM_PROVIDER),
   /** 意図の判定（intent.ts）を LLM の前に行う。評価が済むまで既定はオフ */
