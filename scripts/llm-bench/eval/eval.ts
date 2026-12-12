@@ -138,7 +138,9 @@ if (a["raw-log"] && a.provider === "local") {
 
 let llmCalls: number[] = [];
 const start: StartSession = (req) => {
-  const r = { ...req, system: variant.system, tools: variant.tools };
+  // a variant with a capability set uses the app's own request (chat() builds the prompt and tools,
+  // including the read-only lookup frame); older variants override the prompt and tool list
+  const r = variant.capabilities ? req : { ...req, system: variant.system, tools: variant.tools };
   const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url);
   return {
     async next(o) {

@@ -1149,7 +1149,7 @@ const ro = { router: true, gate: true, tools: toolsFor("read-only") };
 
 test("read-only frame > a place's cold is that place's weather, never the room", async () => {
   clearHistory();
-  const { start } = fakeProvider([lookup({ room: true, place: "札幌" })]);
+  const { start } = fakeProvider([lookup({ read: "部屋", place: "札幌" })]);
   assert.equal(
     await chat("札幌って今寒い？", fakeHome, start, ro),
     "札幌の今日は晴れ 最高12度 最低4度 降水確率10%です。",
@@ -1159,7 +1159,7 @@ test("read-only frame > a place's cold is that place's weather, never the room",
 test("read-only frame > tomorrow is read as tomorrow; a place not in the words is ignored", async () => {
   clearHistory();
   const { start } = fakeProvider([
-    lookup({ weather: true, place: "東京", day: "明日" }),
+    lookup({ read: "天気", place: "東京", day: "明日" }),
   ]);
   assert.equal(
     await chat("明日の天気どう？", fakeHome, start, ro),
@@ -1169,36 +1169,56 @@ test("read-only frame > tomorrow is read as tomorrow; a place not in the words i
 
 test("read-only frame > an indirect time question gets the time, and an operation is declined alongside", async () => {
   clearHistory();
-  const { start } = fakeProvider([lookup({ time: true })]);
+  const { start } = fakeProvider([lookup({ read: "時刻" })]);
   assert.equal(
     await chat("もう遅い時間かな？", fakeHome, start, ro),
     "今は2026年12月13日日曜日 22:05です。",
   );
   clearHistory();
-  const op = fakeProvider([lookup({ weather: true })]);
+  const op = fakeProvider([lookup({ read: "天気" })]);
   assert.equal(
     await chat("タイマー5分セットして、あと天気も", fakeHome, op.start, ro),
     "川崎の今日は晴れ 最高12度 最低4度 降水確率10%です。タイマーや音の操作は、今のモードではできません。",
   );
 });
 
-test("read-only frame > small talk is spoken only without values or weather; otherwise an honest can't-tell", async () => {
+test("read-only frame > small talk is spoken only without values, weather or time judgements; otherwise an honest can't-tell", async () => {
+  // セッションごとに別の返事（1 つ目: 枠、2 つ目: 雑談の返事）
+  const sessions = (...replies: ModelReply[]) => {
+    let n = 0;
+    return () => ({
+      next: async () => replies[n++]!,
+      addToolResults: () => {},
+    });
+  };
   clearHistory();
-  const ok = fakeProvider([
-    lookup({}),
-    { text: "こんばんは。今日もお疲れさまです。", calls: [] },
-  ]);
   assert.equal(
-    await chat("こんばんは", fakeHome, ok.start, ro),
+    await chat(
+      "こんばんは",
+      fakeHome,
+      sessions(lookup({ read: "なし" }), {
+        text: "こんばんは。今日もお疲れさまです。",
+        calls: [],
+      }),
+      ro,
+    ),
     "こんばんは。今日もお疲れさまです。",
   );
-  clearHistory();
-  const made = fakeProvider([
-    lookup({}),
-    { text: "今は午前ですよ。", calls: [] },
-  ]);
-  assert.equal(
-    await chat("今って午前？", noTools, made.start, ro),
-    CANT_TELL_REPLY,
-  );
+  for (const made of [
+    "今は午前ですよ。",
+    "まだ遅い時間ではありません。",
+    "外は寒いです。",
+  ]) {
+    clearHistory();
+    assert.equal(
+      await chat(
+        "ねえ",
+        noTools,
+        sessions(lookup({ read: "なし" }), { text: made, calls: [] }),
+        ro,
+      ),
+      CANT_TELL_REPLY,
+      made,
+    );
+  }
 });

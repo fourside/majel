@@ -604,6 +604,12 @@ export async function chat(
       userMessage,
       previousUtterance,
       config.weatherLocationName,
+      {
+        time: analysis.readAsked && analysis.domains.has("time"),
+        room:
+          analysis.readAsked && analysis.directRead?.domain === "environment",
+        weather: analysis.readAsked && analysis.domains.has("weather"),
+      },
     );
     const read = async (name: string, args: Record<string, unknown>) => {
       const result = await runTool(name, args);
@@ -642,17 +648,12 @@ export async function chat(
     }
     if (parts.length > 0) return finish(noted(parts.join("")), "answered");
     // 雑談: 読み取りが要らないなら、値や天気の様子を含まない短い返事だけを読み上げる
-    if (call)
-      session.addToolResults([
-        {
-          call,
-          result: JSON.stringify({
-            result:
-              "読み取りは要りません。ツールを使わずに短く答えてください。",
-          }),
-        },
-      ]);
-    const second = await session.next({ toolChoice: "none" });
+    // 雑談の返事は、枠を選ばせるプロンプトではなく通常のプロンプトで、ツールなしで作らせる
+    const second = await start({
+      system: systemPromptFor(tools),
+      tools,
+      history: [...conversationHistory],
+    }).next({ toolChoice: "none" });
     const text = second.text.trim();
     return finish(
       noted(

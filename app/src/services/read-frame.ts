@@ -40,11 +40,11 @@ export const LOOKUP_TOOL: ToolDefinition = {
 };
 
 export const FRAME_PROMPT = `あなたは音声アシスタント MAJEL の読み取り係です。
-利用者の発話に答えるために、時刻・部屋（家の中の温度や湿度）・天気（外）のどれを読むかを選び、lookup を必ず 1 回呼びます。
+利用者の発話に答えるために、時刻・部屋（家の中の温度や湿度）・天気（外）のどれを読むかを選び、lookup を必ず 1 回呼びます。read には 時刻 / 部屋 / 天気 / なし を書きます。
 - 傘・服装・洗濯物・外出・「外」・ほかの地名は天気
 - 「遅い時間？」「お昼過ぎた？」のように時刻から分かることは時刻
 - 「部屋」「家の中」や加湿器・エアコンの判断に使う部屋の様子は部屋
-- どれも要らない雑談なら、すべて false`;
+- どれも要らない雑談なら なし`;
 
 export interface ReadFrame {
   time: boolean;
@@ -67,11 +67,18 @@ export function normalizeFrame(
   utterance: string,
   previousUtterance: string,
   home: string,
+  /** Router が語彙から見つけた読み取りの領域。モデルが省いても読む */
+  asked: { time: boolean; room: boolean; weather: boolean } = {
+    time: false,
+    room: false,
+    weather: false,
+  },
 ): ReadFrame {
   const a = (raw && typeof raw === "object" ? raw : {}) as Record<
     string,
     unknown
   >;
+  const picked = typeof a.read === "string" ? a.read : "";
   const said = utterance.normalize("NFKC");
   const before = previousUtterance.normalize("NFKC");
   const placeRaw = typeof a.place === "string" ? a.place.trim() : "";
@@ -81,14 +88,14 @@ export function normalizeFrame(
     (said.includes(placeRaw) || before.includes(placeRaw))
       ? placeRaw
       : undefined;
-  let room = a.room === true;
-  let weather = a.weather === true;
+  let room = /部屋|室内|へや/.test(picked) || asked.room;
+  let weather = /天気|外/.test(picked) || asked.weather || a.day === "明日";
   if (room && (place !== undefined || OUTSIDE.test(said))) {
     room = /部屋|へや|室内|家の中/.test(said);
     weather = true;
   }
   return {
-    time: a.time === true,
+    time: /時刻|時間|日付/.test(picked) || asked.time,
     room,
     weather: weather || place !== undefined,
     ...(place !== undefined && { place }),
@@ -121,13 +128,18 @@ export function weatherSentence(
   return `${r.location}の${day}の予報は取れませんでした。`;
 }
 
-/** 雑談の返事として読み上げてよいか。値・日付・曜日・天気の様子を含むものは、読んでいないので言わせない */
+/**
+ * 雑談の返事として読み上げてよいか。値・日付・曜日・天気の様子や、時刻・気温についての判断
+ * （「まだ遅い時間ではありません」「外は寒いです」）は、読んでいないので言わせない
+ */
 export function plainChat(text: string): boolean {
   const t = text.normalize("NFKC");
   return !(
     /\d/.test(t) ||
     /[月火水木金土日]曜/.test(t) ||
-    /晴|曇|くもり|雨|雪|台風|気温|室温|湿度|気圧|午前|午後/.test(t)
+    /晴|曇|くもり|雨|雪|台風|気温|室温|湿度|気圧|午前|午後|寒|暑|遅い|早い|過ぎ|時間|時刻|外/.test(
+      t,
+    )
   );
 }
 
