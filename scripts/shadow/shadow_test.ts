@@ -1,5 +1,5 @@
 // Run from app/: node --test ../scripts/shadow/shadow_test.ts
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -57,7 +57,7 @@ test("shadow > a proposed action only changes the fake home; the turn is recorde
   const log = console.log;
   console.log = () => {};
   try {
-    const recorded = await runShadow(lines(), {
+    const { recorded } = await runShadow(lines(), {
       url: `http://127.0.0.1:${port}`,
       dir,
       keepDays: 7,
@@ -120,4 +120,144 @@ test("shadow > the runner cannot even load a real executor or a device module", 
   // every tool call goes to the fake home's runTool
   const src = readFileSync(new URL("./shadow.ts", import.meta.url), "utf8");
   assert.match(src, /chat\(heard\.text, world\.runTool,/);
+});
+
+test("shadow > the utterance time comes from kubectl's timestamp, not from when it was processed", () => {
+  const h = parseHeard("2026-12-12T13:00:01.123456789Z [voice] heard (1.0s, stt 0.20s): '今何時'");
+  assert.equal(h?.at?.toISOString(), "2026-12-12T13:00:01.123Z");
+  assert.equal(h?.text, "今何時");
+});
+
+const quiet = async <T>(f: () => Promise<T>) => {
+  const log = console.log;
+  console.log = () => {};
+  try {
+    return await f();
+  } finally {
+    console.log = log;
+  }
+};
+const records = (dir: string) =>
+  readdirSync(dir)
+    .filter((f) => f.endsWith(".jsonl"))
+    .flatMap((f) =>
+      readFileSync(join(dir, f), "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l)),
+    );
+
+test("shadow > an utterance that waited too long is dropped and counted, without its transcript", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "shadow-"));
+  async function* lines() {
+    yield "2026-12-12T09:58:00.000000000Z [voice] heard (1.0s, stt 0.20s): '音楽止めて'";
+  }
+  const counts = await quiet(() =>
+    runShadow(lines(), {
+      url: "http://127.0.0.1:9",
+      dir,
+      keepDays: 7,
+      idleMs: 120_000,
+      maxAgeMs: 60_000,
+      now: () => new Date("2026-12-12T10:00:00Z"),
+    }),
+  );
+  assert.deepEqual(counts, { recorded: 0, dropped: 1 });
+  assert.deepEqual(records(dir), [{ at: "2026-12-12T09:58:00.000Z", dropped: "stale" }]);
+});
+
+test("shadow > a burst beyond the queue drops the oldest waiting utterances; every utterance is accounted for", async () => {
+  let release: () => void = () => {};
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      release = () => res.end(JSON.stringify({ choices: [{ message: { content: "はい。" } }] }));
+      setTimeout(() => release(), 20);
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  const dir = mkdtempSync(join(tmpdir(), "shadow-"));
+  async function* lines() {
+    for (let i = 0; i < 6; i++)
+      yield `2026-12-12T10:00:00.000000000Z [voice] heard (1.0s, stt 0.20s): 'こんにちは${i}'`;
+  }
+  try {
+    const counts = await quiet(() =>
+      runShadow(lines(), {
+        url: `http://127.0.0.1:${port}`,
+        dir,
+        keepDays: 7,
+        idleMs: 120_000,
+        maxQueue: 2,
+        now: () => new Date("2026-12-12T10:00:05Z"),
+      }),
+    );
+    assert.equal(counts.recorded + counts.dropped, 6);
+    assert.ok(counts.dropped >= 1);
+    const recs = records(dir);
+    assert.equal(recs.filter((r) => r.dropped === "queue_full").length, counts.dropped);
+    assert.ok(recs.every((r) => r.dropped === undefined || r.text === undefined));
+  } finally {
+    server.close();
+  }
+});
+
+test("shadow > old records are pruned hourly even when nobody speaks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "shadow-"));
+  let clock = new Date("2026-12-12T10:00:00Z");
+  let close: () => void = () => {};
+  const done = new Promise<void>((r) => (close = r));
+  async function* lines() {
+    await done;
+  }
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const run = runShadow(lines(), {
+      url: "http://127.0.0.1:9",
+      dir,
+      keepDays: 7,
+      idleMs: 120_000,
+      now: () => clock,
+    });
+    writeFileSync(join(dir, "2026-12-04.jsonl"), "");
+    clock = new Date("2026-12-12T11:00:00Z");
+    mock.timers.tick(3_600_000);
+    assert.deepEqual(readdirSync(dir), []);
+    close();
+    await run;
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("shadow > a full day file stops growing; further turns are counted as dropped", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "shadow-"));
+  writeFileSync(join(dir, "2026-12-12.jsonl"), "x".repeat(100));
+  async function* lines() {
+    yield "2026-12-12T10:00:00.000000000Z [voice] heard (1.0s, stt 0.20s): 'こんにちは'";
+  }
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => res.end(JSON.stringify({ choices: [{ message: { content: "はい。" } }] })));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const counts = await quiet(() =>
+      runShadow(lines(), {
+        url: `http://127.0.0.1:${port}`,
+        dir,
+        keepDays: 7,
+        idleMs: 120_000,
+        maxDayBytes: 100,
+        now: () => new Date("2026-12-12T10:00:01Z"),
+      }),
+    );
+    assert.deepEqual(counts, { recorded: 0, dropped: 1 });
+    assert.equal(statSync(join(dir, "2026-12-12.jsonl")).size, 100);
+  } finally {
+    server.close();
+  }
 });
