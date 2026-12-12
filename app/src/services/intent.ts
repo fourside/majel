@@ -53,6 +53,9 @@ const REQUEST_END =
 /** 文末が質問・つぶやきの形（「安くなるのかな」「なんて言えばいい？」） */
 const QUESTION_END =
   /(かな|かね|のか|の|だっけ|っけ|か|でしょ|だろう|いい|何|なに|なん|誰|だれ|どこ|いつ|どう|なぜ|どれ|方法|は)(です|でしょう)?$/;
+/** 引用・伝聞の言い方（「って言われた」「って頼んでた」「『…』って」） */
+const REPORTED =
+  /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
 /** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
 const CORRECTION = /じゃなくて|ではなくて|じゃなく、/;
 
@@ -180,7 +183,15 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
 
   const question =
     !REQUEST_END.test(end) && (/[？?]\s*$/.test(t) || QUESTION_END.test(end));
-  const hypothetical = HYPOTHETICAL.test(t) || question;
+  // 引用・伝聞（「〜って言われた」「『…』って頼んでた」）は報告。その後ろに依頼が続くときだけ依頼
+  const reports = [...t.matchAll(REPORTED)];
+  const afterReport = reports.length
+    ? strip(t.slice(reports.at(-1)!.index + reports.at(-1)![0].length))
+    : "";
+  const reported =
+    reports.length > 0 &&
+    !(afterReport.length > 1 && REQUEST_END.test(afterReport));
+  const hypothetical = HYPOTHETICAL.test(t) || question || reported;
 
   const domains = new Set<Domain>(
     (Object.keys(LEXICON) as Domain[]).filter((d) => LEXICON[d].test(t)),

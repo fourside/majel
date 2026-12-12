@@ -230,3 +230,26 @@ test("intent > a clock alarm is unsupported, but stopping a ringing alarm is aud
   assert.equal(kindOf("十時に起こして"), "unsupported");
   assert.equal(kindOf("アラーム止めて"), "act");
 });
+
+test("intent > reported or quoted speech is not a request; a request after it is", () => {
+  assert.equal(kindOf("5分のタイマーを設定して"), "act");
+  for (const t of [
+    "5分のタイマーを設定してって言われた",
+    "5分タイマーを設定したらどうなる？",
+    "5分のタイマーを設定して、いややっぱりいい",
+    "友達が「タイマー10分かけて」って頼んでたよ",
+    "さっきお母さんが「画面消しなさい」って言ってたんだよね",
+    "子どもが音楽止めてって言ってた",
+  ]) {
+    assert.deepEqual(
+      [...route(analyze(t)).allowed].filter((n) => !n.startsWith("get_")),
+      [],
+      t,
+    );
+  }
+  assert.equal(
+    kindOf("5分のタイマーを設定してって言われたから設定して"),
+    "act",
+  );
+  assert.equal(kindOf("子どもが音楽止めてって言ってるから止めて"), "act");
+});
