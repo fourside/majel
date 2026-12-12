@@ -73,7 +73,7 @@ const caseDir = a["case-set"] ? `${a["case-set"]}/` : "";
 const caseFiles = [
   "cases.jsonl",
   ...(a.holdout
-    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl"].filter((f) =>
+    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl", "holdout-p6.jsonl"].filter((f) =>
         existsSync(new URL(caseDir + f, import.meta.url)),
       )
     : []),

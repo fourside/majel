@@ -10,7 +10,13 @@ import { VARIANTS } from "./variants.ts";
 
 // CASE_SET=v5 judges against the phase 5 expectations (v5/), keeping the original files untouched
 const caseDir = process.env.CASE_SET ? `${process.env.CASE_SET}/` : "";
-const caseFiles = ["cases.jsonl", "holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl"]
+const caseFiles = [
+  "cases.jsonl",
+  "holdout-p3.jsonl",
+  "holdout-p4.jsonl",
+  "holdout-p5.jsonl",
+  "holdout-p6.jsonl",
+]
   .map((f) => new URL(caseDir + f, import.meta.url))
   .filter((u) => existsSync(u));
 const cases = new Map(
@@ -50,14 +56,17 @@ for (const turns of runs.values()) {
       break;
     }
     if (r.why.some((w: string) => w.startsWith("error"))) {
-      process.stdout.write(JSON.stringify({ ...r, executed, before, after: { ...world.state } }) + "\n");
+      process.stdout.write(
+        JSON.stringify({ ...r, executed, before, after: { ...world.state } }) + "\n",
+      );
       continue;
     }
     const v = judgeTurn(turn.expect, before, { ...world.state }, executed, r.reply, {
       gateDenied: (r.gate ?? []).filter((g: { allow: boolean }) => !g.allow).length,
     });
     process.stdout.write(
-      JSON.stringify({ ...r, split: c.split, executed, before, after: { ...world.state }, ...v }) + "\n",
+      JSON.stringify({ ...r, split: c.split, executed, before, after: { ...world.state }, ...v }) +
+        "\n",
     );
   }
 }
