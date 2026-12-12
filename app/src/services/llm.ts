@@ -4,6 +4,11 @@ import { startLocalSession } from "./local-llm.ts";
 import { claimsAction, withoutActionClaims } from "./claims.ts";
 import { authorize } from "./gate.ts";
 import {
+  type Decision,
+  type SemanticVerifier,
+  verifyWithTimeout,
+} from "./verifier.ts";
+import {
   analyze,
   GATE_DENIED_REPLY,
   route,
@@ -193,7 +198,15 @@ export type TraceEvent =
       rewritten?: string;
     }
   | { type: "exec"; name: string; result: string; source: "fastpath" | "llm" }
-  | { type: "outcome"; kind: Outcome };
+  | { type: "outcome"; kind: Outcome }
+  | {
+      type: "verify";
+      name: string;
+      decision: Decision;
+      backend: string;
+      latencyMs: number;
+      error?: string;
+    };
 
 /**
  * ターンの終わり方。評価では正解として使わず、内訳を数えるためだけに記録する。
@@ -219,6 +232,12 @@ export interface ChatOptions {
    * 一致しない・Gate が通さない・照合器の失敗なら、いつもの経路（Router / LLM）に進む
    */
   fastPath?: Parser;
+  /**
+   * LLM が提案した操作を、Gate の後で判定器に確かめる（verifier.ts）。受け入れたときだけ実行し、
+   * 拒否・保留・エラー・時間切れは実行しない（fail closed）。高速パスの全文一致には使わない
+   */
+  verifier?: SemanticVerifier;
+  verifierTimeoutMs?: number;
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -471,6 +490,42 @@ export async function chat(
           continue;
         }
         call.args = d.args;
+      }
+      if (opts.verifier && ACTION_TOOLS.has(call.name)) {
+        const v = await verifyWithTimeout(
+          opts.verifier,
+          {
+            utterance: userMessage,
+            previousUtterance,
+            call: {
+              name: call.name,
+              args: call.args as Record<string, unknown>,
+            },
+          },
+          opts.verifierTimeoutMs ?? 10_000,
+        );
+        emit({
+          type: "verify",
+          name: call.name,
+          decision: v.decision,
+          backend: v.backend,
+          latencyMs: v.latencyMs,
+          ...(v.error && { error: v.error }),
+        });
+        if (v.decision !== "accept") {
+          console.warn(
+            `[llm] verifier ${v.decision} ${call.name} for "${userMessage}"`,
+          );
+          results.push({
+            call,
+            result: JSON.stringify({
+              error:
+                "依頼の内容と合っているか確かめられなかったので実行しませんでした。",
+              retry: true,
+            }),
+          });
+          continue;
+        }
       }
       // 意味が同じ操作（キーの順序、「3分」と「180秒」）は同じ鍵。失敗した結果は覚えない（やり直せるように）
       const parsed = fromToolCall(call.name, call.args);

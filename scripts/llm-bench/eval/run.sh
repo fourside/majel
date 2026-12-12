@@ -24,6 +24,9 @@ file=$(awk -F'\t' -v id="$MODEL_ID" '$1==id{print $4}' "$ROOT/scripts/llm-bench/
 args="-c 4096 -np 1 -t 4 -tb 4 --jinja --cache-prompt -cram 512"
 # LFM2.5 (hybrid conv) reuses the prompt cache only at checkpoints: make them fine-grained
 [[ $MODEL_ID == lfm25* ]] && args="$args -ub 32 -cms 0"
+# extra server flags for an experiment (e.g. SERVER_ARGS_EXTRA="-np 2" so a verifier request does not
+# evict the main conversation's prompt cache); recorded in the run's log by the caller
+args="$args ${SERVER_ARGS_EXTRA:-}"
 
 ssh "$HOST" "cd ~/llm-bench && (nohup llama.cpp/build-nokleidi/bin/llama-server -m models/$file \
   --host 127.0.0.1 --port 8081 $args > results/server-eval-$MODEL_ID.log 2>&1 & echo \$! > eval-server.pid) && \

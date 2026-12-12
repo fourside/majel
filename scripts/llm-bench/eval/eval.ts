@@ -16,6 +16,7 @@ import {
 import { startLocalSession } from "../../../app/src/services/local-llm.ts";
 import { startParser } from "../../../app/src/services/fast-path.ts";
 import { startGeminiSession } from "../../../app/src/services/gemini.ts";
+import { llamaVerifier } from "../../../app/src/services/verifier.ts";
 import { createWorld, type WorldState } from "./world.ts";
 import { type Expect, judgeTurn } from "./judge.ts";
 import { VARIANTS } from "./variants.ts";
@@ -42,6 +43,9 @@ const { values: a } = parseArgs({
     cases: { type: "string", multiple: true },
     /** case set: "" = the original files next to this script, "v5" = phase 5 expectations (v5/) */
     "case-set": { type: "string", default: "" },
+    /** semantic verifier after the gate: "llama" = ask the same llama-server (or --verifier-url) */
+    verifier: { type: "string" },
+    "verifier-url": { type: "string" },
     /** python with hassil: run the deterministic fast path (fastpath/parse.py) before the usual path */
     "fast-path": { type: "string" },
   },
@@ -89,6 +93,11 @@ console.log = () => {};
 if (a.provider !== "local" && a.provider !== "gemini") throw new Error(`unknown provider ${a.provider}`);
 const minInterval = Number(a["min-interval"]);
 let lastCall = 0;
+
+if (a.verifier && a.verifier !== "llama") throw new Error(`unknown verifier ${a.verifier}`);
+const verifier = a.verifier
+  ? llamaVerifier(a["verifier-url"] ?? a.url!, `llama@${a["verifier-url"] ?? "same"}`)
+  : undefined;
 
 let current = "";
 if (a["raw-log"] && a.provider === "local") {
@@ -161,6 +170,7 @@ for (const c of cases) {
         router: a.router,
         gate: a.gate,
         fastPath,
+        ...(verifier && { verifier }),
         onEvent: (e) => trace.push(e),
       });
     } catch (e) {
@@ -194,6 +204,7 @@ for (const c of cases) {
         fastpath: trace.find((e) => e.type === "fastpath"),
         route: trace.find((e) => e.type === "route"),
         gate: trace.filter((e) => e.type === "gate"),
+        verify: trace.filter((e) => e.type === "verify"),
         outcome: trace.find((e) => e.type === "outcome")?.kind,
         split: c.split,
         category: c.category,

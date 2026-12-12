@@ -735,3 +735,67 @@ test("chat > a wrong read is denied once and the model can pick the right one", 
   assert.deepEqual(ran, ["get_weather"]);
   assert.equal(reply, "傘はいりません。");
 });
+
+// ── Semantic Verifier（任意。拒否・保留・失敗は実行しない）──
+const judge = (decision: "accept" | "reject" | "abstain") => ({
+  verify: async () => ({ decision, backend: "fake", latencyMs: 0 }),
+});
+
+test("chat > verifier: an action runs only when the verifier accepts it", async () => {
+  for (const [verifier, runs] of [
+    [judge("accept"), true],
+    [judge("reject"), false],
+    [judge("abstain"), false],
+    [
+      {
+        verify: async () => {
+          throw new Error("down");
+        },
+      },
+      false,
+    ],
+  ] as const) {
+    clearHistory();
+    const ran: string[] = [];
+    const { start } = fakeProvider([
+      { text: "", calls: [{ id: "a", name: "stop_audio", args: {} }] },
+    ]);
+    await chat(
+      "音楽止めて",
+      async (name) => {
+        ran.push(name);
+        return JSON.stringify({ result: "再生を停止しました。" });
+      },
+      start,
+      { router: true, gate: true, verifier },
+    );
+    assert.equal(ran.length > 0, runs);
+  }
+});
+
+test("chat > verifier: the fast path's exact match is not sent to the verifier", async () => {
+  clearHistory();
+  let asked = 0;
+  const reply = await chat(
+    "音楽止めて",
+    async () => JSON.stringify({ result: "再生を停止しました。" }),
+    noModel,
+    {
+      router: true,
+      gate: true,
+      verifier: {
+        verify: async () => {
+          asked++;
+          return { decision: "reject", backend: "fake", latencyMs: 0 };
+        },
+      },
+      fastPath: fakeParser({
+        kind: "matched",
+        intent: "StopAudio",
+        command: { kind: "stop_audio" },
+      }),
+    },
+  );
+  assert.equal(reply, "再生を停止しました。");
+  assert.equal(asked, 0);
+});
