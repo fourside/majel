@@ -72,6 +72,12 @@ const REPORTED =
 const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
 const READ_DOMAINS: Domain[] = ["time", "environment", "weather"];
 /**
+ * 方法・言葉の質問（読み取りの質問ではない）。HYPOTHETICAL より狭い:「今日って何日」「もし雨なら教えて」は
+ * 読み取りの質問として扱う
+ */
+const HOW_TO =
+  /どうやって|どうすれば|使い方|方法|説明して|意味|英語で|翻訳|って言ったら|と言ったら|なんて言え|何て言え/;
+/**
  * 決まった文で直接答えてよい発話に出てくる語。これらを除いて漢字・カタカナが残れば（「札幌」「外」「明日」）、
  * 発話は時刻・部屋の質問だけでは説明できないので、直接は答えない
  */
@@ -178,6 +184,8 @@ export interface Analysis {
    */
   /** 読み取り（時刻・室内環境・天気）を尋ねていて、否定・方法の質問・引用・過去の報告ではない */
   readAsked: boolean;
+  /** 部屋の読み取りをはっきり指している（温度・湿度・部屋など。「寒い」だけでは外か部屋か分からない） */
+  roomAsked: boolean;
   directRead:
     | { domain: "time" }
     | { domain: "environment"; fields: EnvironmentField[] }
@@ -268,6 +276,7 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
     .map(strip)
     .filter(Boolean);
   const pastReport =
+    !/[？?]\s*$/.test(t) &&
     !REQUEST_END.test(end) &&
     PAST_END.test(end) &&
     !AMENDS.test(t) &&
@@ -376,7 +385,8 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
       !negated &&
       !reported &&
       !pastReport &&
-      !HYPOTHETICAL.test(t),
+      !HOW_TO.test(t),
+    roomAsked: domains.has("environment") && ROOM_EXPLICIT.test(t),
     directRead:
       domains.size === 1 &&
       declined.size === 0 &&

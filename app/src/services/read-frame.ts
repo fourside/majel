@@ -46,6 +46,18 @@ export const FRAME_PROMPT = `あなたは音声アシスタント MAJEL の読�
 - 「部屋」「家の中」や加湿器・エアコンの判断に使う部屋の様子は部屋
 - どれも要らない雑談なら なし`;
 
+/** 今日・明日以外の日（その日の予報は持っていない） */
+const OTHER_DAY =
+  /明後日|あさって|しあさって|[月火水木金土日]曜|週末|来週|今週末/;
+
+export const OTHER_DAY_REPLY =
+  "すみません、その日の予報は分かりません。今日と明日の天気ならお答えできます。";
+
+/** 天気について、今日・明日以外の日を尋ねているか */
+export function asksOtherDay(utterance: string): boolean {
+  return OTHER_DAY.test(utterance.normalize("NFKC"));
+}
+
 export interface ReadFrame {
   time: boolean;
   room: boolean;

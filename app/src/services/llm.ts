@@ -25,6 +25,8 @@ import {
 import { type Parser, startParser } from "./fast-path.ts";
 import {
   CANT_TELL_REPLY,
+  OTHER_DAY_REPLY,
+  asksOtherDay,
   FRAME_PROMPT,
   LOOKUP_TOOL,
   normalizeFrame,
@@ -591,6 +593,9 @@ export async function chat(
 
   // 読み取り専用: モデルには何を読むかの枠だけを出させ、読むのも文を作るのもコードが行う（read-frame.ts）
   if (opts.router && !tools.some((t) => t.kind === "action")) {
+    // MAJEL にない機器への依頼は、雑談として扱わずに断る
+    if (plan.kind === "unsupported")
+      return finish(noted(UNSUPPORTED_REPLY), "unsupported");
     const session = start({
       system: FRAME_PROMPT,
       tools: [LOOKUP_TOOL],
@@ -606,8 +611,7 @@ export async function chat(
       config.weatherLocationName,
       {
         time: analysis.readAsked && analysis.domains.has("time"),
-        room:
-          analysis.readAsked && analysis.directRead?.domain === "environment",
+        room: analysis.readAsked && analysis.roomAsked,
         weather: analysis.readAsked && analysis.domains.has("weather"),
       },
     );
@@ -634,7 +638,9 @@ export async function chat(
           : readReply({ kind: "read_environment", fields: frame.fields }, r),
       );
     }
-    if (frame.weather) {
+    if (frame.weather && asksOtherDay(userMessage)) {
+      parts.push(OTHER_DAY_REPLY);
+    } else if (frame.weather) {
       const r = await read(
         "get_weather",
         frame.place ? { location_name: frame.place } : {},
@@ -660,7 +666,8 @@ export async function chat(
         text &&
           JAPANESE.test(text) &&
           plainChat(text) &&
-          !claimsAction(text, analysis.taskRequest)
+          // 読み取り専用の雑談では、何かをしたという言い方を一切読み上げない
+          !claimsAction(text, true)
           ? text
           : CANT_TELL_REPLY,
       ),

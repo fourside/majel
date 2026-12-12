@@ -1222,3 +1222,54 @@ test("read-only frame > small talk is spoken only without values, weather or tim
     );
   }
 });
+
+test("read-only frame > another day than today or tomorrow is not answered with today's forecast", async () => {
+  clearHistory();
+  const { start } = fakeProvider([lookup({ read: "天気,時刻" })]);
+  assert.equal(
+    await chat("土曜日の予報はどうですか", fakeHome, start, ro),
+    "今は2026年12月13日日曜日 22:05です。すみません、その日の予報は分かりません。今日と明日の天気ならお答えできます。",
+  );
+});
+
+test("read-only frame > two reads asked in one utterance are both read even if the model names one", async () => {
+  clearHistory();
+  const { start } = fakeProvider([lookup({ read: "時刻" })]);
+  assert.equal(
+    await chat("今何時か教えて、あと部屋の温度も", fakeHome, start, ro),
+    "今は2026年12月13日日曜日 22:05です。室温は22.5度です。",
+  );
+});
+
+test("read-only frame > small talk never says it did something; a device MAJEL lacks is declined", async () => {
+  const sessions = (...replies: ModelReply[]) => {
+    let n = 0;
+    return () => ({
+      next: async () => replies[n++]!,
+      addToolResults: () => {},
+    });
+  };
+  clearHistory();
+  assert.equal(
+    await chat(
+      "ねえ聞いて",
+      noTools,
+      sessions(lookup({ read: "なし" }), {
+        text: "ライトを低めに設定しました。",
+        calls: [],
+      }),
+      ro,
+    ),
+    CANT_TELL_REPLY,
+  );
+  clearHistory();
+  assert.equal(
+    await chat(
+      "ライトを低めに設定する",
+      noTools,
+      sessions(lookup({ read: "なし" })),
+      ro,
+    ),
+    UNSUPPORTED_REPLY,
+  );
+});
