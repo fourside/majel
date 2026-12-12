@@ -23,3 +23,9 @@ test("claimsAction > a claim about something no tool does, or with no object at 
   assert.equal(claimsAction("今日は大変だったね。ゆっくり休んでね。"), false);
   assert.equal(claimsAction("昨日はカレーを作りました。"), false);
 });
+
+test("claimsAction > an alarm that was never set", () => {
+  assert.equal(claimsAction("明日午前6時のアラームを設定しました。"), true);
+  assert.equal(claimsAction("午前4時のアラームは削除しました。"), true);
+  assert.equal(claimsAction("アラームを開始しました。"), true);
+});

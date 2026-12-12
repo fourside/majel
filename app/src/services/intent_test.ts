@@ -206,3 +206,9 @@ test("intent > devices and music features MAJEL lacks win over a similar domain 
   assert.equal(kindOf("3分のタイマーかけて、それと音楽止めといて"), "act");
   assert.equal(kindOf("この曲はなに"), "answer");
 });
+
+test("intent > a clock alarm is unsupported, but stopping a ringing alarm is audio", () => {
+  assert.equal(kindOf("明日午前六時にアラームを設定"), "unsupported");
+  assert.equal(kindOf("十時に起こして"), "unsupported");
+  assert.equal(kindOf("アラーム止めて"), "act");
+});
