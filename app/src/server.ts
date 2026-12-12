@@ -4,6 +4,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { apiRoutes } from "./routes/api.ts";
 import { wsEvents } from "./routes/ws.ts";
+import { getSensorData } from "./services/sensors.ts";
 import { config } from "./config.ts";
 import { SPRITES_DIR } from "./services/sprites.ts";
 import {
@@ -29,7 +30,12 @@ app.route("/api", apiRoutes);
 // WebSocket
 app.get(
   "/ws",
-  upgradeWebSocket(() => wsEvents()),
+  upgradeWebSocket(() =>
+    wsEvents(() => {
+      const sensors = getSensorData();
+      return sensors.timestamp ? [["sensors", sensors]] : [];
+    }),
+  ),
 );
 
 // HTML / JS / CSS は毎回再検証させる（変更がなければ 304）。
