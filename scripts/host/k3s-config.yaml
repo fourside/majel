@@ -1,5 +1,8 @@
 # /etc/rancher/k3s/config.yaml on the Pi (restart k3s after changing it)
-write-kubeconfig-mode: "0644"
+# The admin kubeconfig is cluster-admin: readable by root and the fourside user only (not 0644,
+# which let every local account and any process with a host mount act as cluster admin).
+write-kubeconfig-mode: "0640"
+write-kubeconfig-group: "fourside"
 kubelet-arg:
   # Every deploy pulls new app/sensors/voice images and the old ones used to pile up
   # (88 images, 33 GB) because image GC only started at 85% disk usage.
