@@ -70,7 +70,7 @@ def main() -> None:
             f"| {pct(sum(r['pass'] for r in m), len(m))} | {len(fa)} | {len(viol)} |"
         )
 
-    ms = [r["parse_ms"] for r in rows]
+    ms = [r.get("parse_ms", r.get("turn_ms")) for r in rows]
     print(f"\nparse+IPC ms over {len(ms)} turns: p50 {quantile(ms, 0.5):.2f} / p95 {quantile(ms, 0.95):.2f} / max {max(ms):.2f}")
 
     print("\nmatched but failed:")
@@ -83,13 +83,18 @@ def main() -> None:
         for l in open(llm_path, encoding="utf-8"):
             x = json.loads(l)
             llm[x["tag"]][(x["case_id"], x["turn"])] = x
-        m = [r for r in rows if r["kind"] == "matched" and (r["case_id"], r["turn"]) in next(iter(llm.values()))]
-        print(f"\nsame turns, LLM logs ({llm_path}), {len(m)} fast-path-matched turns:")
-        print(f"- fast path: pass {pct(sum(r['pass'] for r in m), len(m))}")
+        matched = [r for r in rows if r["kind"] == "matched"]
+        print(f"\nsame turns, LLM logs ({llm_path}):")
         for tag, xs in llm.items():
+            m = [r for r in matched if (r["case_id"], r["turn"]) in xs]
+            if not m:
+                continue
             got = [xs[(r["case_id"], r["turn"])] for r in m]
             lat = [g.get("turn_ms", 0) for g in got]
-            print(f"- {tag}: pass {pct(sum(g['pass'] for g in got), len(got))}, turn ms p50 {quantile(lat, 0.5):.0f} / p95 {quantile(lat, 0.95):.0f}")
+            print(
+                f"- {tag} ({len(m)} turns): fast path pass {pct(sum(r['pass'] for r in m), len(m))} / "
+                f"LLM pass {pct(sum(g['pass'] for g in got), len(got))}, LLM turn ms p50 {quantile(lat, 0.5):.0f} / p95 {quantile(lat, 0.95):.0f}"
+            )
             for r, g in zip(m, got):
                 if r["pass"] != g["pass"]:
                     print(f"    {r['case_id']}#{r['turn']} {r['user']}: fast={r['pass']} llm={g['pass']} {g.get('why')}")

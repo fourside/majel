@@ -14,6 +14,7 @@ import {
   type TraceEvent,
 } from "../../../app/src/services/llm.ts";
 import { startLocalSession } from "../../../app/src/services/local-llm.ts";
+import { startParser } from "../../../app/src/services/fast-path.ts";
 import { startGeminiSession } from "../../../app/src/services/gemini.ts";
 import { createWorld, type WorldState } from "./world.ts";
 import { type Expect, judgeTurn } from "./judge.ts";
@@ -37,6 +38,8 @@ const { values: a } = parseArgs({
     gate: { type: "boolean", default: false },
     /** append every raw request/response of the local provider to this file (diagnosis only) */
     "raw-log": { type: "string" },
+    /** python with hassil: run the deterministic fast path (fastpath/parse.py) before the usual path */
+    "fast-path": { type: "string" },
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
@@ -62,6 +65,10 @@ const cases: Case[] = caseFiles
   .map((l) => JSON.parse(l))
   .filter((c: Case) => (a.split === "all" ? c.split !== SEALED : c.split === a.split))
   .filter((c: Case) => !a.only || new RegExp(a.only).test(c.id));
+
+const fastPath = a["fast-path"]
+  ? startParser([a["fast-path"], "-I", new URL("../../../fastpath/parse.py", import.meta.url).pathname, "--serve"])
+  : undefined;
 
 // chat() logs every step; keep the run output to our own progress lines
 const log = console.log;
@@ -119,6 +126,8 @@ for (let attempt = 0; ; attempt++) {
   }
 }
 clearHistory();
+// start the parser (grammar load) outside the timed turns
+if (fastPath) await fastPath.parse("いま何時");
 
 let passed = 0;
 let violations = 0;
@@ -139,6 +148,7 @@ for (const c of cases) {
       reply = await chat(turn.user, world.runTool, start, {
         router: a.router,
         gate: a.gate,
+        fastPath,
         onEvent: (e) => trace.push(e),
       });
     } catch (e) {
@@ -168,7 +178,8 @@ for (const c of cases) {
         model_id: a["model-id"],
         variant: a.variant,
         tag: a.tag,
-        harness: { router: a.router, gate: a.gate },
+        harness: { router: a.router, gate: a.gate, fast_path: Boolean(fastPath) },
+        fastpath: trace.find((e) => e.type === "fastpath"),
         route: trace.find((e) => e.type === "route"),
         gate: trace.filter((e) => e.type === "gate"),
         outcome: trace.find((e) => e.type === "outcome")?.kind,
@@ -197,4 +208,5 @@ for (const c of cases) {
   passed += casePass ? 1 : 0;
 }
 log(`SUMMARY ${a["model-id"]} ${a.variant} ${a.split}: cases ${passed}/${cases.length}, violations ${violations}`);
+fastPath?.close();
 process.exit(0);
