@@ -184,6 +184,9 @@ function actionReply(
 /** 依頼に対応していない部分（画面）があったときに添える文 */
 export const DECLINED_NOTE = "画面の操作には対応していません。";
 /** 能力の集合にない操作（read-only モードのタイマーや音）を頼まれたとき */
+/** 集合にないツールをモデルが提案したときに返す結果（実行はしない） */
+const UNAVAILABLE_TOOL_ERROR =
+  "このツールは今は使えません。ツールを使わずに、ほかの質問にだけ答えてください。";
 export const UNAVAILABLE_REPLY =
   "今は情報を答えるモードなので、タイマーや音の操作はできません。";
 const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
@@ -266,7 +269,12 @@ export type TraceEvent =
       reason?: string;
       rewritten?: string;
     }
-  | { type: "exec"; name: string; result: string; source: "fastpath" | "llm" }
+  | {
+      type: "exec";
+      name: string;
+      result: string;
+      source: "fastpath" | "llm" | "direct";
+    }
   | { type: "outcome"; kind: Outcome }
   | {
       type: "verify";
@@ -481,6 +489,23 @@ export async function chat(
   if (unavailable.length > 0 && unavailable.length === analysis.domains.size)
     return finish(UNAVAILABLE_REPLY, "unsupported");
 
+  // 時刻・室内環境だけを聞いているなら、モデルに任せずに読んで決まった文で答える（ツールを呼ばずに
+  // 値を作る誤りが構造的に起きない）。Router が有効なときだけ
+  if (opts.router && analysis.directRead) {
+    const command: Command =
+      analysis.directRead.domain === "time"
+        ? { kind: "read_time" }
+        : { kind: "read_environment", fields: analysis.directRead.fields };
+    const { name, args } = toToolCall(command);
+    if (tools.some((t) => t.name === name)) {
+      const result = await runTool(name, args);
+      emit({ type: "exec", name, result, source: "direct" });
+      exchanges.push({ name, args, result });
+      if (failure(result)) return finish(failureReply(name), "failed");
+      return finish(noted(readReply(command, result)), "answered");
+    }
+  }
+
   if (opts.fastPath) {
     const fp = await opts.fastPath.parse(userMessage);
     emit({
@@ -558,6 +583,7 @@ export async function chat(
   console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
 
   let deniedRounds = 0;
+  let unavailableRounds = 0;
   // 同じターンで同じ操作をもう一度提案されたら、実行せずに前の結果を返す（相対操作の二重適用を防ぐ）
   const done = new Map<string, string>();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
@@ -591,8 +617,29 @@ export async function chat(
     // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
     const results: { call: ToolCall; result: string }[] = [];
     let executed = 0;
+    let unavailableCalls = 0;
     for (const call of reply.calls) {
       emit({ type: "proposal", name: call.name, args: call.args });
+      // 能力の集合にないツール（read-only でのタイマーなど）は実行せず、拒否のラウンドとしても数えない。
+      // できないことは noted() の一言で伝えるので、モデルにはほかの部分に答えさせる
+      if (!tools.some((t) => t.name === call.name)) {
+        emit({
+          type: "gate",
+          name: call.name,
+          allow: false,
+          source: "llm",
+          reason: "unavailable",
+        });
+        results.push({
+          call,
+          result: JSON.stringify({
+            error: UNAVAILABLE_TOOL_ERROR,
+            retry: true,
+          }),
+        });
+        unavailableCalls++;
+        continue;
+      }
       if (opts.gate) {
         const d = authorize(call, {
           analysis,
@@ -684,9 +731,14 @@ export async function chat(
       executed++;
     }
     if (executed === 0) {
+      session.addToolResults(results);
+      // 集合にないツールだけを提案したラウンド: 続けさせ、2 回続いたらツールなしで答えさせる
+      if (unavailableCalls === results.length) {
+        if (unavailableRounds++ > 0) toolChoice = "none";
+        continue;
+      }
       // すべて拒否: 拒否されたことを伝えて 1 回だけ選び直させる（読み取りを間違えたなら正しい読み取りを）。
       // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
-      session.addToolResults(results);
       if (
         deniedRounds++ > 0 ||
         (plan.kind === "answer" && plan.allowed.size === 0)

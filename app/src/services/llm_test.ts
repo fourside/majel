@@ -401,7 +401,7 @@ test("chat > gate: an action proposed for small talk does not run; the model ans
   const { start, seen } = fakeProvider([
     {
       text: "",
-      calls: [{ id: "x", name: "set_display", args: { power: false } }],
+      calls: [{ id: "x", name: "stop_audio", args: {} }],
     },
     { text: "おやすみなさい。", calls: [] },
   ]);
@@ -419,7 +419,7 @@ test("chat > gate: an action proposed for small talk does not run; the model ans
     [
       {
         type: "gate",
-        name: "set_display",
+        name: "stop_audio",
         allow: false,
         source: "llm",
         reason: "この依頼の内容と合わないため実行しませんでした。",
@@ -431,7 +431,7 @@ test("chat > gate: an action proposed for small talk does not run; the model ans
 test("chat > gate: an action proposed for an unsupported device asks back instead", async () => {
   clearHistory();
   const { start } = fakeProvider([
-    { text: "", calls: [{ name: "set_display", args: { brightness: 100 } }] },
+    { text: "", calls: [{ name: "stop_audio", args: {} }] },
   ]);
 
   const reply = await chat("テレビの音量上げて", noTools, start, {
@@ -986,4 +986,68 @@ test("chat > a memory is never evidence for an action: only the user's words aut
   );
   assert.deepEqual(ran, []);
   assert.doesNotMatch(reply, /セットしました/);
+});
+
+test("chat > a tool outside the capability set is skipped without counting as a denial; the read is still answered", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ name: "set_timer", args: { duration: "5分" } }] },
+    { text: "", calls: [{ name: "get_weather", args: {} }] },
+    { text: "晴れです。", calls: [] },
+  ]);
+  const ran: string[] = [];
+  const reply = await chat(
+    "タイマー5分セットして、あと天気も",
+    async (name) => (
+      ran.push(name),
+      JSON.stringify({ location: "川崎", weatherDescription: "晴れ" })
+    ),
+    start,
+    { router: true, gate: true, tools: toolsFor("read-only") },
+  );
+  assert.deepEqual(ran, ["get_weather"]);
+  assert.equal(
+    reply,
+    "晴れです。タイマーや音の操作は、今のモードではできません。",
+  );
+  assert.deepEqual(seen.toolChoices, ["auto", "auto", "auto"]);
+});
+
+test("chat > time and room questions are read directly, so a value cannot be made up", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "今は2025年5月21日 10時30分です。", calls: [] },
+  ]);
+  const ran: string[] = [];
+  const reply = await chat(
+    "時間教えてくれる？",
+    async (name) => (
+      ran.push(name),
+      JSON.stringify({ datetime: "2026年12月13日日曜日 0:30" })
+    ),
+    start,
+    { router: true, gate: true },
+  );
+  assert.equal(reply, "今は2026年12月13日日曜日 0:30です。");
+  assert.deepEqual(ran, ["get_current_time"]);
+  assert.equal(seen.requests.length, 0);
+  clearHistory();
+  const room = await chat(
+    "部屋の湿度は？",
+    async () =>
+      JSON.stringify({ temperature: 22.5, humidity: 45, pressure: 1013 }),
+    start,
+    { router: true, gate: true },
+  );
+  assert.equal(room, "湿度は45パーセントです。");
+  // 方法の質問はモデルに答えさせる
+  clearHistory();
+  const how = fakeProvider([{ text: "設定画面から合わせます。", calls: [] }]);
+  assert.equal(
+    await chat("時計ってどうやって合わせるの？", noTools, how.start, {
+      router: true,
+      gate: true,
+    }),
+    "設定画面から合わせます。",
+  );
 });

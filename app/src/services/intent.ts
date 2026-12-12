@@ -1,3 +1,4 @@
+import type { EnvironmentField } from "./command.ts";
 import {
   type Domain,
   type ToolDefinition,
@@ -19,7 +20,7 @@ const LEXICON: Record<Domain, RegExp> = {
     /画面|がめん|ディスプレイ|モニター|明るさ|あかるさ|明るく|あかるく|暗く|くらく|まぶし|眩し|輝度|(暗い|明るい)(ほう|方)/,
   audio:
     /音楽|おんがく|曲|再生|一時停止|いちじていし|再開|さいかい|ストップ|すとっぷ|うるさ|続き|つづき|音を|音が|音だけ|ミュート|流して/,
-  time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日|時間(が|を)(知り|教え)|今の時間/,
+  time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日|時間(が|を)?(知り|教え|わかる|分かる)|時間は[？?]?$|今の時間/,
   environment:
     /温度|室温|湿度|しつど|気圧|部屋|室内|家の中|暑い|寒い|あつい|さむい|照度/,
   weather:
@@ -69,6 +70,13 @@ const REPORTED =
   /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
 /** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
 const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
+/** 室内環境の項目を指す語（「部屋の湿度は？」→ humidity だけ答える） */
+const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
+  temperature: /温度|気温|暑|寒|何度/,
+  humidity: /湿度|じめじめ|ジメジメ|乾燥/,
+  pressure: /気圧/,
+  light: /照度/,
+};
 /** 節の区切り（読点・句点と「あと」「ついでに」「それから」） */
 const CLAUSE = /[、。,]|あと|ついでに|それから/;
 /** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
@@ -147,6 +155,14 @@ export interface Analysis {
   declinedOther: boolean;
   /** 作業の依頼の形（「〜して」）で、話すことの依頼（「話して」「教えて」）でも質問・仮定でもない */
   taskRequest: boolean;
+  /**
+   * モデルを通さずに読んで答えてよい読み取り（時刻か室内環境だけを聞いていて、否定・方法の質問・引用・
+   * 過去の報告ではない）。fields は聞かれた項目（空なら温度・湿度・気圧）
+   */
+  directRead:
+    | { domain: "time" }
+    | { domain: "environment"; fields: EnvironmentField[] }
+    | null;
   /** 音の操作の種類（言葉に根拠があるときだけ） */
   audioOp: "stop_audio" | "pause_audio" | "resume_audio" | null;
 }
@@ -326,6 +342,24 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
     audioOp,
     declined,
     declinedOther,
+    directRead:
+      domains.size === 1 &&
+      declined.size === 0 &&
+      !negated &&
+      !reported &&
+      !pastReport &&
+      !HYPOTHETICAL.test(t)
+        ? domains.has("time")
+          ? { domain: "time" }
+          : domains.has("environment")
+            ? {
+                domain: "environment",
+                fields: (Object.keys(FIELD_WORDS) as EnvironmentField[]).filter(
+                  (f) => FIELD_WORDS[f].test(t),
+                ),
+              }
+            : null
+        : null,
     taskRequest:
       REQUEST_END.test(end) && !hypothetical && !CONVERSATIONAL.test(t),
   };
