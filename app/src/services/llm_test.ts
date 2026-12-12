@@ -714,3 +714,24 @@ test("chat > a screen request next to a timer: the timer runs, the screen is dec
   assert.deepEqual(ran, ["set_timer"]);
   assert.equal(reply, `タイマーを5分にセットしました。${DECLINED_NOTE}`);
 });
+
+test("chat > a wrong read is denied once and the model can pick the right one", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const { start } = fakeProvider([
+    { text: "", calls: [{ id: "a", name: "get_environment", args: {} }] },
+    { text: "", calls: [{ id: "b", name: "get_weather", args: {} }] },
+    { text: "傘はいりません。", calls: [] },
+  ]);
+  const reply = await chat(
+    "傘いるかな",
+    async (name) => {
+      ran.push(name);
+      return JSON.stringify({ today: "晴れ" });
+    },
+    start,
+    { router: true, gate: true },
+  );
+  assert.deepEqual(ran, ["get_weather"]);
+  assert.equal(reply, "傘はいりません。");
+});

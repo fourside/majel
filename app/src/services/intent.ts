@@ -179,7 +179,9 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
     }
   }
   // 否定の後ろの依頼の部分（否定がなければ全体）から方向や操作を読む
-  const affirmative = lastNeg && !negated ? rest : t;
+  // 言い直し（「一時停止じゃなくて、完全に止めて」）なら後ろの部分から操作を読む
+  const affirmative =
+    corrected !== whole ? corrected : lastNeg && !negated ? rest : t;
 
   const question =
     !REQUEST_END.test(end) && (/[？?]\s*$/.test(t) || QUESTION_END.test(end));

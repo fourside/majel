@@ -310,6 +310,9 @@ export async function chat(
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
   const previous = previousContext(conversationHistory);
+  // 直前の発話（言い直しの続きで、ラベルなどの根拠になる）
+  const previousUtterance =
+    conversationHistory.findLast((t) => t.role === "user")?.text ?? "";
   const analysis = analyze(userMessage, previous);
   const declinedNote = analysis.declined.size > 0 ? DECLINED_NOTE : "";
   const plan = route(analysis);
@@ -353,7 +356,12 @@ export async function chat(
       // 高速パスも LLM と同じ Gate（gate.ts）を通す。全文一致は認可の代わりにならない
       const d = authorize(
         { name, args },
-        { analysis, allowed: plan.allowed, utterance: userMessage },
+        {
+          analysis,
+          allowed: plan.allowed,
+          utterance: userMessage,
+          previousUtterance,
+        },
       );
       emit({
         type: "gate",
@@ -440,6 +448,7 @@ export async function chat(
           analysis,
           allowed: plan.allowed,
           utterance: userMessage,
+          previousUtterance,
         });
         emit({
           type: "gate",
@@ -489,11 +498,16 @@ export async function chat(
       executed++;
     }
     if (executed === 0) {
-      // すべて拒否: 答えるだけの依頼ならツールなしで答えさせる。
-      // 操作の依頼なら、拒否されたことを伝えて 1 回だけ選び直させ、だめなら聞き返す
+      // すべて拒否: 拒否されたことを伝えて 1 回だけ選び直させる（読み取りを間違えたなら正しい読み取りを）。
+      // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
       session.addToolResults(results);
-      if (plan.kind === "answer") toolChoice = "none";
-      else if (deniedRounds++ > 0) return finish(GATE_DENIED_REPLY, "denied");
+      if (
+        deniedRounds++ > 0 ||
+        (plan.kind === "answer" && plan.allowed.size === 0)
+      ) {
+        if (plan.kind !== "answer") return finish(GATE_DENIED_REPLY, "denied");
+        toolChoice = "none";
+      }
       continue;
     }
     // 実行そのものが失敗した（センサーや API、機器の失敗）なら、モデルに言い換えさせずに伝える

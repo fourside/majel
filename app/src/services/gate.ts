@@ -14,6 +14,8 @@ export interface GateContext {
   allowed: Set<string>;
   /** 発話の原文（場所やラベルが発話に出てきたかを確かめる） */
   utterance: string;
+  /** 直前のターンの発話（「パスタのタイマー」→「8分で」の続きで、ラベルの根拠になる） */
+  previousUtterance?: string;
 }
 
 export type GateDecision =
@@ -92,8 +94,14 @@ export function authorize(
         );
       }
       const out: Args = { duration: a.lastDuration };
-      // ラベルは発話に出てきた語のときだけ使う
-      if (typeof args.label === "string" && text.includes(args.label)) {
+      // ラベルは発話（か直前の発話）に出てきた語で、数字やほかの領域の語を含まないときだけ使う
+      const said = `${text} ${(ctx.previousUtterance ?? "").normalize("NFKC")}`;
+      if (
+        typeof args.label === "string" &&
+        args.label.length > 0 &&
+        said.includes(args.label) &&
+        !/[0-9]|明るさ|画面|音楽|天気|温度/.test(args.label)
+      ) {
         out.label = args.label;
       }
       const rewritten =

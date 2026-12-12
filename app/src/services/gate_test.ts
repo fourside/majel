@@ -5,11 +5,21 @@ import { authorize } from "./gate.ts";
 import { analyze, route } from "./intent.ts";
 
 /** Gate the call as chat() does for this utterance */
-function gate(text: string, name: string, args: object) {
+function gate(
+  text: string,
+  name: string,
+  args: object,
+  previousUtterance?: string,
+) {
   const analysis = analyze(text);
   return authorize(
     { name, args },
-    { analysis, allowed: route(analysis).allowed, utterance: text },
+    {
+      analysis,
+      allowed: route(analysis).allowed,
+      utterance: text,
+      previousUtterance,
+    },
   );
 }
 
@@ -178,4 +188,19 @@ test("gate > allowed calls carry only fields the gate built (no unrequested extr
       );
     }),
   );
+});
+
+test("gate > a label from the previous turn is kept; a label that is a number or another domain is not", () => {
+  const d = gate(
+    "8分で",
+    "set_timer",
+    { duration: "8分", label: "パスタ" },
+    "パスタのタイマーかけて",
+  );
+  assert.equal(d.allow && d.args.label, "パスタ");
+  const e = gate("明るさ30にして、タイマー10分", "set_timer", {
+    duration: "10分",
+    label: "明るさ30",
+  });
+  assert.equal(e.allow && e.args.label, undefined);
 });

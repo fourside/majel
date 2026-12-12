@@ -253,3 +253,10 @@ test("intent > reported or quoted speech is not a request; a request after it is
   );
   assert.equal(kindOf("子どもが音楽止めてって言ってるから止めて"), "act");
 });
+
+test("intent > after 'not X but Y' the operation is read from Y", () => {
+  assert.equal(
+    analyze("一時停止じゃなくて、完全に止めて").audioOp,
+    "stop_audio",
+  );
+});
