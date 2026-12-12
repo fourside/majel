@@ -799,3 +799,61 @@ test("chat > verifier: the fast path's exact match is not sent to the verifier",
   assert.equal(reply, "再生を停止しました。");
   assert.equal(asked, 0);
 });
+
+test("chat > a place the executor cannot pin down is asked back, not reported as a failure", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [{ name: "get_weather", args: { location_name: "府中" } }],
+    },
+    { text: "晴れです。", calls: [] },
+  ]);
+  const reply = await chat(
+    "府中の天気は？",
+    async () =>
+      JSON.stringify({
+        error: "place not resolved",
+        ask: "「府中」は東京都、広島県などにあります。どこの府中ですか？",
+      }),
+    start,
+    { router: true, gate: true },
+  );
+  assert.equal(
+    reply,
+    "「府中」は東京都、広島県などにあります。どこの府中ですか？",
+  );
+});
+
+test("chat > a successful action with a long result is reported as done (receipts keep the full result; only history is cut)", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [
+        { name: "set_timer", args: { duration: "5分" } },
+        { name: "get_current_time", args: {} },
+      ],
+    },
+    { text: "セットしました。", calls: [] },
+  ]);
+  const long = JSON.stringify({
+    result: "タイマーを5分にセットしました。",
+    detail: "あ".repeat(400),
+  });
+  const reply = await chat(
+    "5分のタイマーをセットして、あと今何時",
+    async (name) =>
+      name === "set_timer"
+        ? long
+        : JSON.stringify({ datetime: "2026年12月12日土曜日 22:00" }),
+    start,
+  );
+  assert.match(reply, /^タイマーを5分にセットしました。/);
+  assert.doesNotMatch(reply, /できませんでした/);
+  const last = _conversationHistory.at(-1)!;
+  assert.ok(
+    last.role === "assistant" &&
+      last.tools!.every((t) => t.result.length <= 300),
+  );
+});

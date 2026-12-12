@@ -204,3 +204,20 @@ test("gate > a label from the previous turn is kept; a label that is a number or
   });
   assert.equal(e.allow && e.args.label, undefined);
 });
+
+test("gate > the model's coordinates never pass, even when the place name is right (Tokyo with London's coordinates)", () => {
+  assert.deepEqual(
+    gate("東京の天気を教えて", "get_weather", {
+      location_name: "東京",
+      latitude: 51.5074,
+      longitude: -0.1278,
+    }),
+    { allow: true, args: { location_name: "東京" } },
+  );
+  // 空の場所名は「言っていない」と同じ（"" はどの文字列にも含まれる）
+  assert.deepEqual(gate("天気は？", "get_weather", { location_name: " " }), {
+    allow: true,
+    args: {},
+    rewritten: "location dropped",
+  });
+});

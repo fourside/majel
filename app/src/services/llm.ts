@@ -23,11 +23,7 @@ import {
   toToolCall,
 } from "./command.ts";
 import { type Parser, startParser } from "./fast-path.ts";
-import {
-  executeTool,
-  type ToolDefinition,
-  toolDefinitions,
-} from "../tools/definitions.ts";
+import { type ToolDefinition, toolDefinitions } from "../tools/definitions.ts";
 
 export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
@@ -91,6 +87,16 @@ const FAILURE_WHAT: Record<string, string> = {
 };
 
 /** 失敗をそのまま伝える文（モデルに任せると、失敗を伝えずに聞き返したり、値を作ったりする） */
+/** 実行部が利用者に聞き返す文（例: 同じ名前の場所が複数ある）。なければ null */
+function askOf(result: string): string | null {
+  try {
+    const r = JSON.parse(result) as { ask?: unknown };
+    return typeof r.ask === "string" ? r.ask : null;
+  } catch {
+    return null;
+  }
+}
+
 function failureReply(tool: string): string {
   const what = FAILURE_WHAT[DOMAIN_OF.get(tool) ?? ""] ?? "それを";
   return `すみません、${what}できませんでした。`;
@@ -325,7 +331,8 @@ function configuredFastPath(): Parser | undefined {
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
-  runTool: (name: string, args: unknown) => Promise<string> = executeTool,
+  /** ツールの実行部。本番は tools/executor.ts の executeTool、Shadow や評価は偽の家（既定はない） */
+  runTool: (name: string, args: unknown) => Promise<string>,
   start: StartSession = startSession,
   opts: ChatOptions = {
     router: config.llmRouter,
@@ -356,13 +363,20 @@ export async function chat(
   }
 
   const t0 = performance.now();
+  /** このターンの実行記録（結果は全文）。応答はこれから組み立て、履歴には finish() で切り詰めて残す */
   const exchanges: ToolExchange[] = [];
   const finish = (text: string, outcome: Outcome) => {
     emit({ type: "outcome", kind: outcome });
+    // 履歴（モデルに次のターンで見せるもの）には結果の先頭だけを残す。応答の組み立ては exchanges（全文）で行う
     conversationHistory.push({
       role: "assistant",
       text,
-      ...(exchanges.length > 0 && { tools: exchanges }),
+      ...(exchanges.length > 0 && {
+        tools: exchanges.map((e) => ({
+          ...e,
+          result: e.result.slice(0, MAX_RESULT_IN_HISTORY),
+        })),
+      }),
     });
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
@@ -405,9 +419,14 @@ export async function chat(
         exchanges.push({
           name,
           args: gatedArgs,
-          result: result.slice(0, MAX_RESULT_IN_HISTORY),
+          result,
         });
-        if (failure(result)) return finish(failureReply(name), "failed");
+        if (failure(result)) {
+          const ask = askOf(result);
+          return ask
+            ? finish(ask, "clarification")
+            : finish(failureReply(name), "failed");
+        }
         if (isAction(fp.command)) {
           return finish(resultText(result) ?? failureReply(name), "executed");
         }
@@ -553,7 +572,7 @@ export async function chat(
       exchanges.push({
         name: call.name,
         args: call.args,
-        result: result.slice(0, MAX_RESULT_IN_HISTORY),
+        result,
       });
       results.push({ call, result });
       executed++;
@@ -577,10 +596,11 @@ export async function chat(
       // 操作は実行記録のすべて（前のラウンドの成功も含む）から、読み取りの失敗はここで伝える
       const failedReads = failed
         .filter(({ call }) => !ACTION_TOOLS.has(call.name))
-        .map(({ call }) => failureReply(call.name));
+        .map(({ call, result }) => askOf(result) ?? failureReply(call.name));
+      const asked = failed.some(({ result }) => askOf(result) !== null);
       return finish(
         `${receiptsReply(exchanges)}${[...new Set(failedReads)].join("")}${declinedNote}`,
-        "failed",
+        asked ? "clarification" : "failed",
       );
     }
     // 1 つの領域の依頼で、操作がすべて成功したら結果文を読み上げる。

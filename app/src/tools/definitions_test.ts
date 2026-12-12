@@ -2,11 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
 import {
-  executeTool,
   type ToolDefinition,
   toolDefinitions,
   validateArgs,
 } from "./definitions.ts";
+import { executeTool } from "./executor.ts";
 import { isDisplayOn } from "../services/display.ts";
 
 // ── the assistant's capabilities (capability-policy.md) ──

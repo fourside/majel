@@ -112,14 +112,13 @@ export function authorize(
     }
     case "get_weather": {
       // 場所は発話に出てきたときだけ（言っていなければ自宅の天気）
-      const place = args.location_name;
-      if (typeof place === "string" && text.includes(place)) {
-        return { allow: true, args };
+      // 許可するのは場所の名前だけ（座標は executor が名前から決める）
+      const place =
+        typeof args.location_name === "string" ? args.location_name.trim() : "";
+      if (place !== "" && text.includes(place)) {
+        return { allow: true, args: { location_name: place } };
       }
-      const hadPlace =
-        place !== undefined ||
-        args.latitude !== undefined ||
-        args.longitude !== undefined;
+      const hadPlace = Object.keys(args).length > 0;
       return {
         allow: true,
         args: {},

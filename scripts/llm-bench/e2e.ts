@@ -3,7 +3,7 @@
 // with its latency. Usage (from app/, with a tunnel to the Pi's llama-server):
 //   LLM_PROVIDER=local LOCAL_LLM_URL=http://127.0.0.1:18081 node ../scripts/llm-bench/e2e.ts
 const { chat, clearHistory } = await import("../../app/src/services/llm.ts");
-const { executeTool } = await import("../../app/src/tools/definitions.ts");
+const { executeTool } = await import("../../app/src/tools/executor.ts");
 
 const turns = [
   "おはよう",
