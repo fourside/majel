@@ -366,13 +366,20 @@ export async function chat(
   }
 
   const t0 = performance.now();
+  /** このターンの実行記録（結果は全文）。応答はこれから組み立て、履歴には finish() で切り詰めて残す */
   const exchanges: ToolExchange[] = [];
   const finish = (text: string, outcome: Outcome) => {
     emit({ type: "outcome", kind: outcome });
+    // 履歴（モデルに次のターンで見せるもの）には結果の先頭だけを残す。応答の組み立ては exchanges（全文）で行う
     conversationHistory.push({
       role: "assistant",
       text,
-      ...(exchanges.length > 0 && { tools: exchanges }),
+      ...(exchanges.length > 0 && {
+        tools: exchanges.map((e) => ({
+          ...e,
+          result: e.result.slice(0, MAX_RESULT_IN_HISTORY),
+        })),
+      }),
     });
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
@@ -415,7 +422,7 @@ export async function chat(
         exchanges.push({
           name,
           args: gatedArgs,
-          result: result.slice(0, MAX_RESULT_IN_HISTORY),
+          result,
         });
         if (failure(result)) {
           const ask = askOf(result);
@@ -568,7 +575,7 @@ export async function chat(
       exchanges.push({
         name: call.name,
         args: call.args,
-        result: result.slice(0, MAX_RESULT_IN_HISTORY),
+        result,
       });
       results.push({ call, result });
       executed++;
