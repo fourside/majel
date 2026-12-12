@@ -139,6 +139,8 @@ export const DECLINED_NOTE = "画面の操作には対応していません。";
 export const UNAVAILABLE_REPLY =
   "今は情報を答えるモードなので、タイマーや音の操作はできません。";
 const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
+/** MAJEL にない機器への依頼を、ほかの依頼と一緒に頼まれたとき */
+export const OTHER_DECLINED_NOTE = "そのほかの操作には対応していません。";
 /** 画面について断っている文（「画面を消す操作には対応していません」） */
 const SCREEN_DECLINED =
   /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
@@ -370,7 +372,7 @@ export async function chat(
   const analysis = analyze(userMessage, previous);
   // 断った依頼（画面）の一言を添える。モデルの文がすでに断っていれば重ねない
   const noted = (text: string) =>
-    `${analysis.declined.size > 0 && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
+    `${analysis.declined.size > 0 && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${analysis.declinedOther ? OTHER_DECLINED_NOTE : ""}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
   const tools = opts.tools ?? toolDefinitions;
   // 能力の集合にない領域（read-only でのタイマーや音）。モデルにも実行部にも回さず、決まった文で断る
   const unavailable = [...analysis.domains].filter(

@@ -313,3 +313,18 @@ test("route > requests stay requests, including after a past-tense clause", () =
     assert.ok(r.allowed.has(tool), t);
   }
 });
+
+test("route > a request for a device MAJEL lacks only declines its own clause (phase 6 review C2)", () => {
+  const cases = [
+    ["音楽止めて、ついでにエアコンもつけといて", "stop_audio", true],
+    ["ちょっと一時停止しといて、電話かかってきた", "pause_audio", false],
+    ["10分計って、あと照明も消して", "set_timer", true],
+    ["電気消して、あと天気は？", "get_weather", true],
+  ] as const;
+  for (const [t, tool, note] of cases) {
+    const a = analyze(t);
+    assert.ok(route(a).allowed.has(tool), t);
+    assert.equal(a.declinedOther, note, t);
+  }
+  assert.equal(route(analyze("エアコンつけて")).kind, "unsupported");
+});

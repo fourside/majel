@@ -69,6 +69,8 @@ const REPORTED =
   /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
 /** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
 const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
+/** 節の区切り（読点・句点と「あと」「ついでに」「それから」） */
+const CLAUSE = /[、。,]|あと|ついでに|それから/;
 /** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
 const CORRECTION = /じゃなくて|ではなくて|じゃなく、/;
 
@@ -141,6 +143,8 @@ export interface Analysis {
   vagueAction: boolean;
   /** 対応していない（能力のない）領域の依頼が含まれていた（例: 画面） */
   declined: Set<Domain>;
+  /** MAJEL にない機器への依頼の節を外して読んだ（「…、ついでにエアコンもつけといて」） */
+  declinedOther: boolean;
   /** 作業の依頼の形（「〜して」）で、話すことの依頼（「話して」「教えて」）でも質問・仮定でもない */
   taskRequest: boolean;
   /** 音の操作の種類（言葉に根拠があるときだけ） */
@@ -163,11 +167,25 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   const whole = text.normalize("NFKC");
   // 言い直しは後ろだけを依頼として扱う（後ろに対象の語があるときだけ）
   const corrected = whole.split(CORRECTION).at(-1)!;
-  const t =
+  const scoped =
     corrected !== whole &&
     Object.values(LEXICON).some((re) => re.test(corrected))
       ? corrected
       : whole;
+  // 対応していない機器の語は、その語がある節だけに効かせる。別の節に MAJEL の操作の依頼があれば、
+  // その節だけを依頼として読む（「音楽止めて、ついでにエアコンもつけといて」→ 音楽を止める）
+  const parts = scoped.split(CLAUSE).map(strip).filter(Boolean);
+  const otherParts = parts.filter((p) => UNSUPPORTED.test(p));
+  const ownParts = parts.filter((p) => !UNSUPPORTED.test(p));
+  const splitOther =
+    otherParts.length > 0 &&
+    ownParts.length > 0 &&
+    Object.values(LEXICON).some((re) => re.test(ownParts.join("、")));
+  const t = splitOther ? ownParts.join("、") : scoped;
+  /** 外した節が依頼の形（「エアコンもつけといて」）なら、できないことを一言添える。理由の節（「電話かかってきた」）には添えない */
+  const declinedOther =
+    splitOther &&
+    otherParts.some((p) => REQUEST_END.test(p) || CLEAR_REQUEST.test(p));
   const end = strip(t);
 
   // 否定の後ろに依頼が続くなら、否定は理由や一部の条件（「いらないから取り消して」）
@@ -307,6 +325,7 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
       (ACTION_VERB.test(t) || (demonstrative && REQUEST_END.test(end))),
     audioOp,
     declined,
+    declinedOther,
     taskRequest:
       REQUEST_END.test(end) && !hypothetical && !CONVERSATIONAL.test(t),
   };

@@ -909,3 +909,20 @@ test("chat > read-only: the model is shown only the read tools; a mixed request 
   ]);
   assert.match(reply, /晴れです。.*今のモードではできません。$/);
 });
+
+test("chat > the supported part runs and the other device is declined in one short note", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "", calls: [{ name: "stop_audio", args: {} }] },
+  ]);
+  const reply = await chat(
+    "音楽止めて、ついでにエアコンもつけといて",
+    async () => JSON.stringify({ result: "再生を停止しました。" }),
+    start,
+    { router: true, gate: true },
+  );
+  assert.equal(
+    reply,
+    "再生を停止しました。そのほかの操作には対応していません。",
+  );
+});
