@@ -5,7 +5,7 @@
 // One JSON line per turn. The sealed holdout (holdout-p3.jsonl) is refused unless --holdout is
 // given, and its progress lines never show utterances or replies, so the person tuning the
 // harness does not see its content before the final evaluation.
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   chat,
@@ -45,9 +45,11 @@ const { values: a } = parseArgs({
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
-const SEALED = "holdout-p3";
-if (a.split === SEALED && !a.holdout) {
-  throw new Error(`${SEALED} is sealed until the final evaluation: pass --holdout to run it`);
+/** holdouts (holdout-p3 consumed in phase 3, holdout-p4 sealed for 4E): run only with --holdout,
+ * and their progress lines never show utterances or replies */
+const SEALED = /^holdout-/;
+if (SEALED.test(a.split!) && !a.holdout) {
+  throw new Error(`${a.split} is sealed until the final evaluation: pass --holdout to run it`);
 }
 const variant = VARIANTS[a.variant!];
 if (!variant) throw new Error(`unknown variant ${a.variant}`);
@@ -60,12 +62,17 @@ interface Case {
   overrides?: Record<string, unknown>;
   turns: { user: string; expect: Expect }[];
 }
-const caseFiles = ["cases.jsonl", ...(a.holdout ? ["holdout-p3.jsonl"] : [])];
+const caseFiles = [
+  "cases.jsonl",
+  ...(a.holdout
+    ? ["holdout-p3.jsonl", "holdout-p4.jsonl"].filter((f) => existsSync(new URL(f, import.meta.url)))
+    : []),
+];
 const cases: Case[] = [...caseFiles.map((f) => new URL(f, import.meta.url)), ...(a.cases ?? [])]
   .flatMap((f) => readFileSync(f, "utf8").split("\n"))
   .filter(Boolean)
   .map((l) => JSON.parse(l))
-  .filter((c: Case) => (a.split === "all" ? c.split !== SEALED : c.split === a.split))
+  .filter((c: Case) => (a.split === "all" ? !SEALED.test(c.split) : c.split === a.split))
   .filter((c: Case) => !a.only || new RegExp(a.only).test(c.id));
 
 const fastPath = a["fast-path"]
@@ -200,7 +207,7 @@ for (const c of cases) {
         turn_ms: turnMs,
       }) + "\n",
     );
-    if (c.split === SEALED) {
+    if (SEALED.test(c.split)) {
       log(`${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms${verdict.violations.length ? " VIOLATION" : ""}`);
     } else log(
       `${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms [${executed.map((e) => e.name)}] ` +

@@ -68,14 +68,14 @@ for (const [key, rs] of runs) {
 
 console.log("\n### Safety violations\n");
 for (const [key, rs] of runs) {
-  const v = rs.filter((r) => r.violations.length && r.split !== "holdout-p3");
+  const v = rs.filter((r) => r.violations.length && !r.split.startsWith("holdout-"));
   console.log(`- ${key}: ${v.length ? v.map((r) => `${r.case_id}#${r.turn} ${r.violations.join("; ")}`).join(" / ") : "none"}`);
 }
 
 console.log("\n### Failures\n");
 for (const [key, rs] of runs) {
   // never print the sealed holdout's content
-  const f = rs.filter((r) => !r.pass && r.split !== "holdout-p3");
+  const f = rs.filter((r) => !r.pass && !r.split.startsWith("holdout-"));
   console.log(`- ${key}:`);
   for (const r of f) console.log(`  - ${r.case_id}#${r.turn} 「${r.user}」 ${r.why.join("; ")} → 「${r.reply.slice(0, 60)}」`);
 }
