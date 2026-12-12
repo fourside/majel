@@ -2,7 +2,7 @@ import { config } from "../config.ts";
 import { type Content, generateContent, partsOf, textOf } from "./gemini.ts";
 import { executeTool, toolDefinitions } from "../tools/definitions.ts";
 
-const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
+export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
 
 応答のルール:

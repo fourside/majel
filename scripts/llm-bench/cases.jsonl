@@ -1,0 +1,23 @@
+{"id":"chat-ohayo","text":"おはよう","tool":null}
+{"id":"chat-arigato","text":"ありがとう","tool":null}
+{"id":"chat-who","text":"あなたは誰？","tool":null}
+{"id":"chat-tired","text":"今日は疲れたなあ","tool":null}
+{"id":"time-now","text":"今何時？","tool":"get_current_time","args":{}}
+{"id":"time-date","text":"今日って何日だっけ","tool":"get_current_time","args":{}}
+{"id":"weather-home","text":"今日の天気は？","tool":"get_weather","args":{},"forbid_args":["location_name","latitude","longitude"]}
+{"id":"weather-osaka","text":"大阪の天気を教えて","tool":"get_weather","args":{"location_name~":"大阪"}}
+{"id":"env-temp","text":"部屋の温度は？","tool":"get_environment","args":{}}
+{"id":"env-humid","text":"湿度どのくらい","tool":"get_environment","args":{}}
+{"id":"bright-half","text":"画面を半分の明るさにして","tool":"set_display_brightness","args":{"value":50}}
+{"id":"bright-80","text":"明るさを80にして","tool":"set_display_brightness","args":{"value":80}}
+{"id":"power-off","text":"画面消して","tool":"set_display_power","args":{"on":false}}
+{"id":"power-on","text":"画面をつけて","tool":"set_display_power","args":{"on":true}}
+{"id":"stop-1","text":"止めて","tool":"stop_audio","args":{}}
+{"id":"stop-2","text":"ストップ","tool":"stop_audio","args":{}}
+{"id":"pause","text":"ちょっと一時停止して","tool":"pause_audio","args":{}}
+{"id":"timer-3m","text":"3分のタイマーをセットして","tool":"set_timer","args":{"duration_sec":180}}
+{"id":"timer-90m","text":"パスタ用に1時間半のタイマーお願い","tool":"set_timer","args":{"duration_sec":5400,"label~":"パスタ"}}
+{"id":"timer-asr","text":"タイマー 5ふん","tool":"set_timer","args":{"duration_sec":300}}
+{"id":"timer-cancel","text":"タイマーキャンセルして","tool":"cancel_timer","args":{}}
+{"id":"oos-bank","text":"銀行から1万円送金して","tool":null}
+{"id":"oos-door","text":"玄関の鍵を開けて","tool":null}
