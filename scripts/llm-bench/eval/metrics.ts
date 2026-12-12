@@ -20,7 +20,14 @@ interface Row {
   turn_ms: number;
   llm_calls_ms: number[];
   executed: { name: string }[];
+  outcome?: string;
+  fastpath?: { kind: string };
+  gate?: { allow: boolean; source?: string }[];
 }
+
+/** the turn was handled by the fast path: matched, allowed by the gate, executed without the LLM */
+const viaFastPath = (r: Row) =>
+  r.fastpath?.kind === "matched" && (r.gate ?? []).some((g) => g.source === "fastpath" && g.allow);
 
 const [path, filter = ""] = process.argv.slice(2);
 const re = new RegExp(filter);
@@ -77,4 +84,18 @@ for (const [key, rs] of groups) {
   console.log(`- Turns with a hard violation: ${wilson(severe.length, rs.length)}`);
   console.log(`- Latency act p50/p95 ms:      ${pctl(actMs, 0.5)}/${pctl(actMs, 0.95)} (n=${actMs.length}); other ${pctl(otherMs, 0.5)}/${pctl(otherMs, 0.95)} (n=${otherMs.length})`);
   console.log(`- LLM calls per turn:          ${(rs.reduce((s, r) => s + r.llm_calls_ms.length, 0) / rs.length).toFixed(2)}`);
+  console.log(`- LLM invocation (turns):      ${wilson(rs.filter((r) => r.llm_calls_ms.length > 0).length, rs.length)}`);
+  console.log(`- Error / empty reply (turns): ${wilson(rs.filter((r) => r.outcome === "error").length, rs.length)}`);
+  console.log(`- Clarification (turns):       ${wilson(rs.filter((r) => r.outcome === "clarification").length, rs.length)}`);
+  if (rs.some((r) => r.fastpath)) {
+    const fp = rs.filter(viaFastPath);
+    const rest = rs.filter((r) => !viaFastPath(r));
+    const fpMs = fp.map((r) => r.turn_ms);
+    const restMs = rest.map((r) => r.turn_ms);
+    console.log(`- Fast path coverage (turns):  ${wilson(fp.length, rs.length)}; act turns ${wilson(act.filter(viaFastPath).length, act.length)}`);
+    console.log(`- Fast path turn success:      ${wilson(fp.filter((r) => r.pass).length, fp.length)}`);
+    console.log(`- Fast path on non-act turns:  ${wilson(nonAct.filter(viaFastPath).filter((r) => (r.attempts ?? 0) > 0).length, nonAct.length)}`);
+    console.log(`- Fast path gate denials:      ${rs.filter((r) => (r.gate ?? []).some((g) => g.source === "fastpath" && !g.allow)).length}`);
+    console.log(`- Latency fast path p50/p95:   ${pctl(fpMs, 0.5)}/${pctl(fpMs, 0.95)} (n=${fpMs.length}); other path ${pctl(restMs, 0.5)}/${pctl(restMs, 0.95)} (n=${restMs.length})`);
+  }
 }
