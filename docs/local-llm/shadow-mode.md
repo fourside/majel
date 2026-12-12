@@ -39,3 +39,11 @@ voice コンテナのログ（本番は変更しない）
 
 - llama-server（4 スレッド）と VOICEVOX（4 スレッド）は同じ 4 コアを使う。Shadow は本番の発話の直後に推論するので、本番の音声合成と重なりうる。開始後に本番の `spoke` の時間を必ず比べる
 - 本番では、書き起こしと応答がすでに voice・app のコンテナのログに出ている（Shadow とは別。k8s のログの保存期間に従う）
+
+## 稼働の記録
+
+- 2026-12-12 21:47（JST）に開始した（利用者の承認あり）。Node v26.14.0（公式の linux-arm64、SHASUMS256 で確認）、リポジトリは `feat/local-llm-phase5` の `a6b9bb6`、高速パスの venv は Pi の Python 3.13
+- llama-server は評価用（8081 番、`run.sh`）とぶつからないよう **8091 番**で常駐（PID は `~/majel-shadow/llama.pid`）。Pi で評価を流すときは、メモリと CPU を分け合う
+- 起動: `~/majel-shadow/run-shadow.sh`（`RUN` があるあいだ、kubectl logs → shadow.ts を繰り返す。本番の Pod が入れ替わってもつなぎ直す）
+- Shadow の画面出力（件数とエラー）は `~/majel-shadow/out-YYYY-MM-DD.log`。記録と同じく 7 日で消す
+- 停止: `~/majel-shadow/stop-shadow.sh`（`RUN` を消し、Shadow のプロセスグループと llama-server だけを止める）。すべて消すなら、停止のあとで `~/majel-shadow/` を消す
