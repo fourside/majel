@@ -46,7 +46,12 @@ apiRoutes.get("/weather", async (c) => {
     return c.json({ error: "name is too long" }, 400);
   }
 
-  const weather = await getWeather(lat, lon, name);
+  // ダッシュボードの表示用（座標で指定）。アシスタントの経路は場所の名前から resolvePlace() で決める
+  const weather = await getWeather({
+    name: name ?? config.weatherLocationName,
+    latitude: lat ?? config.weatherLat,
+    longitude: lon ?? config.weatherLon,
+  });
   return c.json(weather);
 });
 

@@ -1,4 +1,4 @@
-import { getWeather } from "../services/weather.ts";
+import { getWeather, resolvePlace } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
@@ -45,18 +45,10 @@ export const toolDefinitions: ToolDefinition[] = [
     kind: "read",
     domain: "weather",
     description:
-      "天気を取得する。場所を指定しなければ自宅（川崎）の天気。ユーザーが別の場所を言ったときだけ緯度・経度・場所名を指定する。",
+      "天気を取得する。場所を指定しなければ自宅（川崎）の天気。ユーザーが別の場所を言ったときだけ、その場所の名前を指定する。",
     parameters: {
       type: "object",
       properties: {
-        latitude: {
-          type: "number",
-          description: "緯度（例: 35.6895）",
-        },
-        longitude: {
-          type: "number",
-          description: "経度（例: 139.6917）",
-        },
         location_name: {
           type: "string",
           description: "場所の名前（例: 東京）",
@@ -261,12 +253,16 @@ export async function executeTool(
 async function runTool(name: string, args: Args): Promise<string> {
   switch (name) {
     case "get_weather": {
-      const weather = await getWeather(
-        args.latitude as number | undefined,
-        args.longitude as number | undefined,
+      // 座標はモデルから受け取らない。場所の名前から決め、決まらなければ聞き返す
+      const resolved = await resolvePlace(
         args.location_name as string | undefined,
       );
-      return JSON.stringify(weather);
+      if (!resolved.ok)
+        return JSON.stringify({
+          error: "place not resolved",
+          ask: resolved.ask,
+        });
+      return JSON.stringify(await getWeather(resolved.place));
     }
     case "get_current_time": {
       const now = new Date();
