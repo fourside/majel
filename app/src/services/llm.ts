@@ -452,8 +452,10 @@ export function readReply(c: Command, result: string): string {
       c.fields.length > 0 ? c.fields : ["temperature", "humidity", "pressure"];
     const parts = fields.map((f) => {
       const [label, unit] = FIELD_LABEL[f]!;
-      return typeof r[f] === "number"
-        ? `${label}は${r[f]}${unit}`
+      // 照度は illuminance の名前で返す実装もある
+      const v = r[f] ?? (f === "light" ? r.illuminance : undefined);
+      return typeof v === "number"
+        ? `${label}は${v}${unit}`
         : `${label}は取得できませんでした`;
     });
     return `${parts.join("、")}です。`.replace(
@@ -853,7 +855,13 @@ export async function chat(
         deniedRounds++ > 0 ||
         (plan.kind === "answer" && plan.allowed.size === 0)
       ) {
-        if (plan.kind !== "answer") return finish(GATE_DENIED_REPLY, "denied");
+        if (plan.kind !== "answer") {
+          // すでに読めた結果は捨てない（「タイマー5分と、天気も」で天気を読んだあとに拒否が続いても）
+          const reads = readsReply(exchanges);
+          return reads
+            ? finish(noted(reads), "answered")
+            : finish(GATE_DENIED_REPLY, "denied");
+        }
         toolChoice = "none";
       }
       continue;

@@ -1170,3 +1170,27 @@ test("chat > every read domain asked about is read before the model answers (「
   assert.deepEqual(seen.toolChoices, ["required", "required", "auto"]);
   assert.equal(reply, "部屋は22.5度、外は晴れで最高12度です。");
 });
+
+test("chat > reads already made are spoken even if later proposals are denied (「タイマー5分と、天気も」 in read-only)", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "", calls: [{ name: "get_current_time", args: {} }] },
+    { text: "", calls: [{ name: "get_weather", args: {} }] },
+    { text: "", calls: [{ name: "get_environment", args: {} }] },
+    { text: "", calls: [{ name: "get_current_time", args: {} }] },
+  ]);
+  const reply = await chat(
+    "タイマー5分セットして、あと天気も",
+    async () =>
+      JSON.stringify({
+        location: "川崎",
+        today: "晴れ 最高12度 最低4度 降水確率10%",
+      }),
+    start,
+    { router: true, gate: true, tools: toolsFor("read-only") },
+  );
+  assert.equal(
+    reply,
+    "川崎の今日の天気は晴れ 最高12度 最低4度 降水確率10%です。タイマーや音の操作は、今のモードではできません。",
+  );
+});
