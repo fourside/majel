@@ -272,3 +272,14 @@ test("intent > a follow-up to a declined screen request is declined too", () => 
   assert.equal(kindOf("やっぱりつけて"), "clarify");
   assert.equal(kindOf("暗いほうに"), "unsupported");
 });
+
+test("analyze > taskRequest: a request to do something, not to talk", () => {
+  assert.equal(analyze("会議の通知を設定して").taskRequest, true);
+  assert.equal(analyze("昔話をして").taskRequest, false);
+  assert.equal(analyze("天気を教えて").taskRequest, false);
+  assert.equal(analyze("今何時？").taskRequest, false);
+  assert.equal(
+    analyze("お母さんが「画面消して」って言ってた").taskRequest,
+    false,
+  );
+});

@@ -451,13 +451,13 @@ export async function chat(
       const done = receiptsReply(exchanges);
       if (done) {
         // 操作の結果は実行記録から読み上げ、モデルの文章からは操作の主張を除く（読み取りの答えだけ残す）
-        const rest = withoutActionClaims(reply.text);
+        const rest = withoutActionClaims(reply.text, analysis.taskRequest);
         if (rest !== reply.text)
           console.warn(`[llm] dropped action claims from: ${reply.text}`);
         return finish(`${done}${rest}${declinedNote}`, "executed");
       }
       // 操作が 1 つも実行されていないのに「〜しました」と言う応答は、そのまま読み上げない
-      if (claimsAction(reply.text)) {
+      if (claimsAction(reply.text, analysis.taskRequest)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
         return finish(NOT_DONE_REPLY, "not_done");
       }

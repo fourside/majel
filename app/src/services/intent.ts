@@ -56,6 +56,8 @@ const QUESTION_END =
 /** 引用・伝聞の言い方（「って言われた」「って頼んでた」「『…』って」） */
 const REPORTED =
   /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
+/** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
+const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
 /** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
 const CORRECTION = /じゃなくて|ではなくて|じゃなく、/;
 
@@ -128,6 +130,8 @@ export interface Analysis {
   vagueAction: boolean;
   /** 対応していない（能力のない）領域の依頼が含まれていた（例: 画面） */
   declined: Set<Domain>;
+  /** 作業の依頼の形（「〜して」）で、話すことの依頼（「話して」「教えて」）でも質問・仮定でもない */
+  taskRequest: boolean;
   /** 音の操作の種類（言葉に根拠があるときだけ） */
   audioOp: "stop_audio" | "pause_audio" | "resume_audio" | null;
 }
@@ -282,6 +286,8 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
       (ACTION_VERB.test(t) || (demonstrative && REQUEST_END.test(end))),
     audioOp,
     declined,
+    taskRequest:
+      REQUEST_END.test(end) && !hypothetical && !CONVERSATIONAL.test(t),
   };
 }
 
