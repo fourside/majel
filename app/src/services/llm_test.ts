@@ -857,3 +857,20 @@ test("chat > a successful action with a long result is reported as done (receipt
       last.tools!.every((t) => t.result.length <= 300),
   );
 });
+
+test("chat > the screen refusal is said once, whether the model already said it or not", async () => {
+  for (const [model, expected] of [
+    [
+      "申し訳ありませんが、画面を消す操作には対応していません。",
+      "申し訳ありませんが、画面を消す操作には対応していません。",
+    ],
+    ["わかりました。", "わかりました。画面の操作には対応していません。"],
+  ] as const) {
+    clearHistory();
+    const { start } = fakeProvider([{ text: model, calls: [] }]);
+    assert.equal(
+      await chat("画面消して、あと調子はどう", noTools, start),
+      expected,
+    );
+  }
+});
