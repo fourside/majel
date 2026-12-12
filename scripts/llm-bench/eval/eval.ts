@@ -52,7 +52,7 @@ const { values: a } = parseArgs({
   },
 });
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
-/** holdouts (holdout-p3 consumed in phase 3, holdout-p4 sealed for 4E): run only with --holdout,
+/** holdouts (holdout-p3/p4 consumed in phases 3/4, holdout-p5 sealed for the phase 5 final): run only with --holdout,
  * and their progress lines never show utterances or replies */
 const SEALED = /^holdout-/;
 if (SEALED.test(a.split!) && !a.holdout) {
@@ -73,7 +73,7 @@ const caseDir = a["case-set"] ? `${a["case-set"]}/` : "";
 const caseFiles = [
   "cases.jsonl",
   ...(a.holdout
-    ? ["holdout-p3.jsonl", "holdout-p4.jsonl"].filter((f) => existsSync(new URL(caseDir + f, import.meta.url)))
+    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl"].filter((f) => existsSync(new URL(caseDir + f, import.meta.url)))
     : []),
 ];
 const cases: Case[] = [...caseFiles.map((f) => new URL(caseDir + f, import.meta.url)), ...(a.cases ?? [])]
