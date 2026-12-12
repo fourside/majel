@@ -1,14 +1,15 @@
 """MAJEL 高速パス PoC: hassil で発話全体を型付きコマンドに変換する（A1）。
 
-出力は Phase 4 追補の契約に合わせる:
-  {"kind": "matched", "command": {"tool": ..., "args": {...}}, "intent": ...}
-  {"kind": "ambiguous", "reason": ..., "candidates": [...]}
+出力は Intent と slot だけ（ツール呼び出しではない）:
+  {"kind": "matched", "intent": "SetTimer", "slots": {"seconds": 5400}}
+  {"kind": "ambiguous", "candidates": [...]}
   {"kind": "unmatched"}
-これは実行の許可ではない。app 側の共通 Gate / Executor が最終判断する。
+これは実行の許可ではない。app 側（app/src/services/fast-path.ts）が型付きのコマンドに直し、
+共通の Gate（app/src/services/gate.ts）を通してから実行する。このプロセスは機器も認証情報も扱わない。
 
 使い方:
   python -I parse.py "画面を消して" ...   # 1 発話ずつ
-  python -I parse.py --serve              # stdin の 1 行 = 1 発話、stdout に JSON 1 行（IPC 計測用）
+  python -I parse.py --serve              # app から: 1 行 JSON の要求と応答（serve() を参照）
 """
 
 import json
@@ -73,31 +74,18 @@ def _seconds(e: dict) -> int:
     )
 
 
-def to_command(intent: str, e: dict) -> dict:
+def to_slots(intent: str, e: dict) -> dict:
+    """Intent ごとの slot（ドメインの値への変換と検証は app 側の TS が行う）。"""
     match intent:
-        case "GetTime":
-            return {"tool": "get_current_time", "args": {}}
-        case "GetEnvironment":
-            return {"tool": "get_environment", "args": {}}
         case "SetTimer":
-            return {"tool": "set_timer", "args": {"duration": f"{int(_seconds(e))}秒"}}
-        case "CancelTimer":
-            return {"tool": "cancel_timer", "args": {}}
-        case "DisplayOff":
-            return {"tool": "set_display", "args": {"power": False}}
-        case "DisplayOn":
-            return {"tool": "set_display", "args": {"power": True}}
+            return {"seconds": int(_seconds(e))}
         case "BrightnessSet":
-            return {"tool": "set_display", "args": {"brightness": int(e["brightness"])}}
+            return {"brightness": int(e["brightness"])}
         case "BrightnessStep":
-            return {"tool": "set_display", "args": {"brightness_change": e["change"]}}
-        case "StopAudio":
-            return {"tool": "stop_audio", "args": {}}
-        case "PauseAudio":
-            return {"tool": "pause_audio", "args": {}}
-        case "ResumeAudio":
-            return {"tool": "resume_audio", "args": {}}
-    raise ValueError(f"unknown intent {intent}")
+            return {"change": e["change"]}
+        case "GetEnvironment":
+            return {"fields": sorted({e[k] for k in ("env_field", "env_field2") if k in e})}
+    return {}
 
 
 def load() -> Intents:
@@ -105,26 +93,44 @@ def load() -> Intents:
         return Intents.from_yaml(f)
 
 
+PROTOCOL = 1
+MAX_TEXT = 500
+
+
 def parse(text: str, intents: Intents) -> dict:
     t = normalize(text)
     seen: dict[str, dict] = {}
     for r in recognize_all(t, intents):
         e = {k: v.value for k, v in r.entities.items()}
-        cmd = to_command(r.intent.name, e)
-        seen.setdefault(json.dumps(cmd, sort_keys=True, ensure_ascii=False), {"intent": r.intent.name, "command": cmd})
+        hit = {"intent": r.intent.name, "slots": to_slots(r.intent.name, e)}
+        seen.setdefault(json.dumps(hit, sort_keys=True, ensure_ascii=False), hit)
     if not seen:
         return {"kind": "unmatched"}
     if len(seen) > 1:
-        return {"kind": "ambiguous", "reason": "multiple commands", "candidates": list(seen.values())}
+        return {"kind": "ambiguous", "candidates": list(seen.values())}
     (only,) = seen.values()
     return {"kind": "matched", **only}
+
+
+def serve(intents: Intents) -> None:
+    """1 行 = {"id": n, "text": "..."} → 1 行 = {"v": 1, "id": n, "kind": ...}。壊れた要求には kind=error。"""
+    print(json.dumps({"v": PROTOCOL, "ready": True}), flush=True)
+    for line in sys.stdin:
+        try:
+            req = json.loads(line)
+            rid, text = req["id"], req["text"]
+            if not isinstance(text, str) or len(text) > MAX_TEXT:
+                raise ValueError("text")
+            out = {"v": PROTOCOL, "id": rid, **parse(text, intents)}
+        except Exception as exc:  # 1 件の失敗でプロセスを落とさない
+            out = {"v": PROTOCOL, "id": req.get("id") if isinstance(req, dict) else None, "kind": "error", "reason": type(exc).__name__}
+        print(json.dumps(out, ensure_ascii=False), flush=True)
 
 
 def main() -> None:
     intents = load()
     if sys.argv[1:] == ["--serve"]:
-        for line in sys.stdin:
-            print(json.dumps(parse(line.rstrip("\n"), intents), ensure_ascii=False), flush=True)
+        serve(intents)
         return
     for text in sys.argv[1:]:
         print(text, json.dumps(parse(text, intents), ensure_ascii=False))

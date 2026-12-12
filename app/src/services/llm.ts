@@ -11,6 +11,14 @@ import {
 } from "./intent.ts";
 import type { Domain } from "../tools/definitions.ts";
 import {
+  type Command,
+  commandKey,
+  fromToolCall,
+  isAction,
+  toToolCall,
+} from "./command.ts";
+import { type Parser, startParser } from "./fast-path.ts";
+import {
   executeTool,
   type ToolDefinition,
   toolDefinitions,
@@ -156,14 +164,16 @@ function trimHistory<T>(history: T[], max: number): void {
 export type TraceEvent =
   | { type: "route"; kind: string; allowed: string[]; domains: string[] }
   | { type: "proposal"; name: string; args: unknown }
+  | { type: "fastpath"; kind: string; intent?: string; reason?: string }
   | {
       type: "gate";
       name: string;
       allow: boolean;
+      source: "fastpath" | "llm";
       reason?: string;
       rewritten?: string;
     }
-  | { type: "exec"; name: string; result: string }
+  | { type: "exec"; name: string; result: string; source: "fastpath" | "llm" }
   | { type: "outcome"; kind: Outcome };
 
 /**
@@ -185,6 +195,11 @@ export interface ChatOptions {
   router?: boolean;
   /** LLM が提案した操作を、発話に根拠があるときだけ実行する */
   gate?: boolean;
+  /**
+   * 決定的な高速パス（hassil）。発話全体が文法に一致したら、LLM を呼ばずに共通の Gate を通して実行する。
+   * 一致しない・Gate が通さない・照合器の失敗なら、いつもの経路（Router / LLM）に進む
+   */
+  fastPath?: Parser;
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -217,12 +232,57 @@ function previousContext(history: Turn[]): {
 /** 「もっと」「さらに」: 向きを言わない続きは直前の向き */
 const MORE = /もっと|さらに|もう少し|もうちょっと/;
 
+const FIELD_LABEL: Record<string, [string, string]> = {
+  temperature: ["室温", "度"],
+  humidity: ["湿度", "パーセント"],
+  pressure: ["気圧", "ヘクトパスカル"],
+  light: ["照度", "ルクス"],
+};
+
+/**
+ * 高速パスの読み取りの応答。結果の数値だけを使い、結果の文字列はそのまま読み上げない
+ * （結果に紛れ込んだ文が応答に出ない）。聞かれた項目だけを答え、値がなければないと言う
+ */
+export function readReply(c: Command, result: string): string {
+  const r = JSON.parse(result) as Record<string, unknown>;
+  if (c.kind === "read_time" && typeof r.datetime === "string") {
+    return `今は${r.datetime}です。`;
+  }
+  if (c.kind === "read_environment") {
+    const fields =
+      c.fields.length > 0 ? c.fields : ["temperature", "humidity", "pressure"];
+    const parts = fields.map((f) => {
+      const [label, unit] = FIELD_LABEL[f]!;
+      return typeof r[f] === "number"
+        ? `${label}は${r[f]}${unit}`
+        : `${label}は取得できませんでした`;
+    });
+    return `${parts.join("、")}です。`.replace(
+      "できませんでしたです",
+      "できませんでした",
+    );
+  }
+  return "すみません、情報を取得できませんでした。";
+}
+
+let fastPathParser: Parser | undefined;
+/** FASTPATH_CMD が設定されていれば照合器を 1 つだけ起動して使い回す */
+function configuredFastPath(): Parser | undefined {
+  if (config.fastPathCommand.length === 0) return undefined;
+  fastPathParser ??= startParser(config.fastPathCommand);
+  return fastPathParser;
+}
+
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
   runTool: (name: string, args: unknown) => Promise<string> = executeTool,
   start: StartSession = startSession,
-  opts: ChatOptions = { router: config.llmRouter, gate: config.llmGate },
+  opts: ChatOptions = {
+    router: config.llmRouter,
+    gate: config.llmGate,
+    fastPath: configuredFastPath(),
+  },
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
   const previous = previousContext(conversationHistory);
@@ -256,6 +316,49 @@ export async function chat(
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
   };
+
+  if (opts.fastPath) {
+    const fp = await opts.fastPath.parse(userMessage);
+    emit({
+      type: "fastpath",
+      kind: fp.kind,
+      ...(fp.kind === "matched" && { intent: fp.intent }),
+      ...(fp.kind === "error" && { reason: fp.reason }),
+    });
+    if (fp.kind === "matched") {
+      const { name, args } = toToolCall(fp.command);
+      // 高速パスも LLM と同じ Gate（gate.ts）を通す。全文一致は認可の代わりにならない
+      const d = authorize(
+        { name, args },
+        { analysis, allowed: plan.allowed, direction },
+      );
+      emit({
+        type: "gate",
+        name,
+        allow: d.allow,
+        source: "fastpath",
+        ...(d.allow
+          ? d.rewritten && { rewritten: d.rewritten }
+          : { reason: d.reason }),
+      });
+      if (d.allow) {
+        const gatedArgs = d.args as Record<string, unknown>;
+        console.log(`Fast path: ${name}(${JSON.stringify(gatedArgs)})`);
+        const result = await runTool(name, gatedArgs);
+        emit({ type: "exec", name, result, source: "fastpath" });
+        exchanges.push({
+          name,
+          args: gatedArgs,
+          result: result.slice(0, MAX_RESULT_IN_HISTORY),
+        });
+        if (failure(result)) return finish(failureReply(name), "failed");
+        if (isAction(fp.command)) {
+          return finish(resultText(result) ?? failureReply(name), "executed");
+        }
+        return finish(readReply(fp.command, result), "answered");
+      }
+    }
+  }
 
   if (opts.router && plan.kind === "unsupported")
     return finish(UNSUPPORTED_REPLY, "unsupported");
@@ -305,6 +408,7 @@ export async function chat(
           type: "gate",
           name: call.name,
           allow: d.allow,
+          source: "llm",
           ...(d.allow
             ? d.rewritten && { rewritten: d.rewritten }
             : { reason: d.reason }),
@@ -322,7 +426,11 @@ export async function chat(
         }
         call.args = d.args;
       }
-      const key = `${call.name} ${JSON.stringify(call.args)}`;
+      // 意味が同じ操作（キーの順序、「3分」と「180秒」）は同じ鍵。失敗した結果は覚えない（やり直せるように）
+      const parsed = fromToolCall(call.name, call.args);
+      const key = parsed.ok
+        ? commandKey(parsed.command)
+        : `${call.name} ${JSON.stringify(call.args)}`;
       const previous = ACTION_TOOLS.has(call.name) ? done.get(key) : undefined;
       if (previous !== undefined) {
         console.warn(`[llm] skipped a repeated ${call.name} in one turn`);
@@ -332,9 +440,9 @@ export async function chat(
       }
       console.log(`Tool call: ${call.name}(${JSON.stringify(call.args)})`);
       const result = await runTool(call.name, call.args);
-      done.set(key, result);
+      if (!failure(result)) done.set(key, result);
       console.log(`Tool result: ${result}`);
-      emit({ type: "exec", name: call.name, result });
+      emit({ type: "exec", name: call.name, result, source: "llm" });
       exchanges.push({
         name: call.name,
         args: call.args,

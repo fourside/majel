@@ -17,9 +17,11 @@ intents:
   GetEnvironment:
     data:
       - sentences:
-          - "[<room>][の]<env_item>[は|って][<q>]"
-          - "[<room>][の]<env_item>[を]<tell>"
-          - "[<room>][の]<env_item>[は|って](何度|なんど|何パーセント|どれくらい|どのくらい|いくつ)[<q>]"
+          - "[<room>][の]<env_items>[は|って][<q>]"
+          - "[<room>][の]<env_items>[を]<tell>"
+          - "[<room>][の]{env_field}[は|って](何度|なんど|何パーセント|どれくらい|どのくらい|いくつ)[<q>]"
+          - "[<room>の](環境|かんきょう)[は|って][<q>]"
+          - "[<room>の](環境|かんきょう)[を]<tell>"
   SetTimer:
     data:
       - sentences:
@@ -68,6 +70,16 @@ intents:
           - "[<music>[を]](再開して|さいかいして)[ください]"
           - "[<music>の](続き|つづき)を(再生して|流して|かけて)[ください]"
 lists:
+  env_field:
+    values:
+      - in: "(温度|おんど|室温)"
+        out: "temperature"
+      - in: "(湿度|しつど)"
+        out: "humidity"
+      - in: "(気圧|きあつ)"
+        out: "pressure"
+      - in: "(照度|しょうど)"
+        out: "light"
   brightness:
     range:
       from: 0
@@ -98,7 +110,7 @@ expansion_rules:
   q: "(ですか|か|かな|？|\\?)"
   tell: "(教えて|おしえて)[ください]"
   room: "(部屋|へや|室内|この部屋)"
-  env_item: "(温度|おんど|室温|湿度|しつど|気圧|照度)"
+  env_items: "{env_field}[(と|や){env_field:env_field2}]"
   timer: "(タイマー|たいまー)"
   set_timer: "(セットして|かけて|して|設定して|せっとして)[ください]"
   cancel: "(キャンセルして|取り消して|とりけして|解除して|止めて|とめて|やめて)"

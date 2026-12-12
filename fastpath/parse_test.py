@@ -27,12 +27,12 @@ def kind(text: str) -> str:
 def command(text: str) -> dict:
     r = parse(text, INTENTS)
     assert r["kind"] == "matched", (text, r)
-    return r["command"]
+    return {"intent": r["intent"], "slots": r["slots"]}
 
 
 class ContrastTable(unittest.TestCase):
     def test_clear_command(self):
-        self.assertEqual(command("画面を消して"), {"tool": "set_display", "args": {"power": False}})
+        self.assertEqual(command("画面を消して"), {"intent": "DisplayOff", "slots": {}})
 
     def test_no_action(self):
         for t in [
@@ -52,9 +52,9 @@ class ContrastTable(unittest.TestCase):
                 self.assertNotEqual(kind(t), "matched")
 
     def test_relative_and_absolute_brightness(self):
-        self.assertEqual(command("もうちょっと暗くして")["args"], {"brightness_change": "down"})
-        self.assertEqual(command("明るくして")["args"], {"brightness_change": "up"})
-        self.assertEqual(command("明るさを50%にして")["args"], {"brightness": 50})
+        self.assertEqual(command("もうちょっと暗くして")["slots"], {"change": "down"})
+        self.assertEqual(command("明るくして")["slots"], {"change": "up"})
+        self.assertEqual(command("明るさを50%にして")["slots"], {"brightness": 50})
 
     def test_durations(self):
         for t, sec in [
@@ -66,17 +66,17 @@ class ContrastTable(unittest.TestCase):
             ("2分半のタイマーセットして", 150),
         ]:
             with self.subTest(t):
-                self.assertEqual(command(t), {"tool": "set_timer", "args": {"duration": f"{sec}秒"}})
+                self.assertEqual(command(t), {"intent": "SetTimer", "slots": {"seconds": sec}})
 
     def test_out_of_range(self):
         self.assertNotEqual(kind("明るさを150%にして"), "matched")
         self.assertNotEqual(kind("24時間のタイマー"), "matched")
 
     def test_stop_vs_pause_vs_screen(self):
-        self.assertEqual(command("音楽止めて")["tool"], "stop_audio")
-        self.assertEqual(command("一時停止")["tool"], "pause_audio")
-        self.assertEqual(command("画面消して")["tool"], "set_display")
-        self.assertEqual(command("タイマー止めて")["tool"], "cancel_timer")
+        self.assertEqual(command("音楽止めて")["intent"], "StopAudio")
+        self.assertEqual(command("一時停止")["intent"], "PauseAudio")
+        self.assertEqual(command("画面消して")["intent"], "DisplayOff")
+        self.assertEqual(command("タイマー止めて")["intent"], "CancelTimer")
 
 
 class Numerals(unittest.TestCase):
@@ -94,9 +94,41 @@ class Numerals(unittest.TestCase):
         for t in ["一二分のタイマー", "二〇分のタイマー", "明るさを五〇%にして", "明るさを二〇パーセントにして"]:
             with self.subTest(t):
                 self.assertEqual(kind(t), "unmatched")
-        self.assertEqual(command("二十五分のタイマー")["args"]["duration"], "1500秒")
-        self.assertEqual(command("０５分のタイマー")["args"]["duration"], "300秒")
-        self.assertEqual(command("明るさを五十%にして")["args"], {"brightness": 50})
+        self.assertEqual(command("二十五分のタイマー")["slots"]["seconds"], 1500)
+        self.assertEqual(command("０５分のタイマー")["slots"]["seconds"], 300)
+        self.assertEqual(command("明るさを五十%にして")["slots"], {"brightness": 50})
+
+
+class ReadIntents(unittest.TestCase):
+    """質問された項目を slot に残す（レビュー #186 §8）"""
+
+    def test_environment_fields(self):
+        for t, fields in [
+            ("気圧は？", ["pressure"]),
+            ("湿度は？", ["humidity"]),
+            ("温度と湿度を教えて", ["humidity", "temperature"]),
+            ("部屋の環境は？", []),
+            ("室温は何度？", ["temperature"]),
+        ]:
+            with self.subTest(t):
+                self.assertEqual(command(t), {"intent": "GetEnvironment", "slots": {"fields": fields}})
+
+
+class Serve(unittest.TestCase):
+    def test_protocol(self):
+        import json
+        import subprocess
+
+        p = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).with_name("parse.py")), "--serve"],
+            input='{"id": 1, "text": "画面消して"}\nnot json\n{"id": 2, "text": 3}\n',
+            capture_output=True, text=True, check=True,
+        )
+        lines = [json.loads(l) for l in p.stdout.splitlines()]
+        self.assertEqual(lines[0], {"v": 1, "ready": True})
+        self.assertEqual(lines[1], {"v": 1, "id": 1, "kind": "matched", "intent": "DisplayOff", "slots": {}})
+        self.assertEqual(lines[2]["kind"], "error")
+        self.assertEqual(lines[3], {"v": 1, "id": 2, "kind": "error", "reason": "ValueError"})
 
 
 MUTATIONS = [

@@ -416,6 +416,7 @@ test("chat > gate: an action proposed for small talk does not run; the model ans
         type: "gate",
         name: "set_display",
         allow: false,
+        source: "llm",
         reason: "この依頼の内容と合わないため実行しませんでした。",
       },
     ],
@@ -496,4 +497,163 @@ test("chat > the same action proposed twice in one turn runs once", async () => 
 
   assert.deepEqual(ran, ["set_display"]);
   assert.equal(reply, "明るさを50%にしました。");
+});
+
+// ── 高速パス（hassil）と共通 Gate ──
+import type { Parser, ParseResult } from "./fast-path.ts";
+
+const fakeParser = (r: ParseResult): Parser => ({
+  parse: async () => r,
+  close: () => {},
+});
+const noModel = (req: SessionRequest): LlmSession => {
+  void req;
+  throw new Error("the model should not be called");
+};
+
+test("chat > fast path: a clear command runs through the gate without the model and stays in history", async () => {
+  clearHistory();
+  const ran: [string, unknown][] = [];
+  const runTool = async (name: string, args: unknown) => {
+    ran.push([name, args]);
+    return JSON.stringify({
+      ok: true,
+      power: false,
+      result: "画面を消しました。",
+    });
+  };
+  const events: TraceEvent[] = [];
+  const reply = await chat("画面消して", runTool, noModel, {
+    fastPath: fakeParser({
+      kind: "matched",
+      intent: "DisplayOff",
+      command: { kind: "display", power: false },
+    }),
+    onEvent: (e) => events.push(e),
+  });
+  assert.equal(reply, "画面を消しました。");
+  assert.deepEqual(ran, [["set_display", { power: false }]]);
+  assert.deepEqual(
+    events.filter((e) => e.type === "gate").map((e) => [e.source, e.allow]),
+    [["fastpath", true]],
+  );
+  assert.equal(events.find((e) => e.type === "outcome")?.kind, "executed");
+  // 次のターンの LLM には、高速パスで実行した操作も見える
+  const last = _conversationHistory.at(-1);
+  assert.ok(
+    last?.role === "assistant" && last.tools?.[0]?.name === "set_display",
+  );
+});
+
+test("chat > fast path: a match the gate refuses is not executed; the normal path takes over", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "わかりました、そのままにします。", calls: [] },
+  ]);
+  const reply = await chat("画面を消さないで", noTools, start, {
+    router: true,
+    gate: true,
+    // 文法の誤り（否定を取りこぼした）を想定
+    fastPath: fakeParser({
+      kind: "matched",
+      intent: "DisplayOff",
+      command: { kind: "display", power: false },
+    }),
+  });
+  assert.equal(reply, "わかりました、そのままにします。");
+});
+
+test("chat > fast path: a parser failure falls back to the normal path", async () => {
+  clearHistory();
+  const { start } = fakeProvider([{ text: "こんにちは。", calls: [] }]);
+  const events: TraceEvent[] = [];
+  const reply = await chat("こんにちは", noTools, start, {
+    fastPath: fakeParser({ kind: "error", reason: "timeout" }),
+    onEvent: (e) => events.push(e),
+  });
+  assert.equal(reply, "こんにちは。");
+  assert.deepEqual(
+    events.find((e) => e.type === "fastpath"),
+    {
+      type: "fastpath",
+      kind: "error",
+      reason: "timeout",
+    },
+  );
+});
+
+test("chat > fast path: a read answers only what was asked, and says when a value is missing", async () => {
+  const env = async () =>
+    JSON.stringify({
+      temperature: 22.5,
+      humidity: 45,
+      pressure: null,
+      light: 320,
+    });
+  for (const [text, fields, want] of [
+    ["湿度は？", ["humidity"], "湿度は45パーセントです。"],
+    ["気圧は？", ["pressure"], "気圧は取得できませんでした。"],
+    [
+      "温度と湿度を教えて",
+      ["humidity", "temperature"],
+      "湿度は45パーセント、室温は22.5度です。",
+    ],
+  ] as const) {
+    clearHistory();
+    const reply = await chat(text, env, noModel, {
+      fastPath: fakeParser({
+        kind: "matched",
+        intent: "GetEnvironment",
+        command: { kind: "read_environment", fields: [...fields] },
+      }),
+    });
+    assert.equal(reply, want, text);
+  }
+});
+
+test("chat > gate: brightness proposed in the wrong direction is not executed", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [
+        { id: "a", name: "set_display", args: { brightness_change: "up" } },
+      ],
+    },
+    {
+      text: "",
+      calls: [
+        { id: "b", name: "set_display", args: { brightness_change: "up" } },
+      ],
+    },
+  ]);
+  const reply = await chat("画面暗くして", noTools, start, {
+    router: true,
+    gate: true,
+  });
+  assert.equal(reply, GATE_DENIED_REPLY);
+});
+
+test("chat > the same timer in other words (3分 / 180秒, other key order) runs once", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const runTool = async (name: string) => {
+    ran.push(name);
+    return JSON.stringify({ result: "タイマーを3分にセットしました。" });
+  };
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [
+        { id: "a", name: "set_timer", args: { duration: "3分", label: "卵" } },
+        {
+          id: "b",
+          name: "set_timer",
+          args: { label: "卵", duration: "180秒" },
+        },
+      ],
+    },
+  ]);
+  await chat("卵用に3分のタイマー", runTool, start);
+  assert.deepEqual(ran, ["set_timer"]);
 });
