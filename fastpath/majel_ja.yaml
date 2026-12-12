@@ -34,28 +34,6 @@ intents:
       - sentences:
           - "<timer>[を](<cancel>|止めて|とめて|消して|けして)[ください]"
           - "<timer>(は)?(もう)?(いらない|要らない)"
-  DisplayOff:
-    data:
-      - sentences:
-          - "<screen>[を](消して|けして|オフにして|おふにして|切って|きって)[ください]"
-  DisplayOn:
-    data:
-      - sentences:
-          - "<screen>[を](つけて|点けて|オンにして|おんにして)[ください]"
-  BrightnessSet:
-    data:
-      - sentences:
-          - "[<screen>[の]](明るさ|あかるさ|輝度)[を]{brightness}<percent>[に](して|<set>)[ください]"
-  BrightnessStep:
-    data:
-      - sentences:
-          - "[<screen>[を]][<little>](明るく|あかるく)[して][ください]"
-        slots:
-          change: "up"
-      - sentences:
-          - "[<screen>[を]][<little>](暗く|くらく)[して][ください]"
-        slots:
-          change: "down"
   StopAudio:
     data:
       - sentences:
@@ -80,10 +58,6 @@ lists:
         out: "pressure"
       - in: "(照度|しょうど)"
         out: "light"
-  brightness:
-    range:
-      from: 0
-      to: 100
   half_hour:
     values:
       - in: "半"
@@ -114,10 +88,6 @@ expansion_rules:
   timer: "(タイマー|たいまー)"
   set_timer: "(セットして|かけて|して|設定して|せっとして)[ください]"
   cancel: "(キャンセルして|取り消して|とりけして|解除して|止めて|とめて|やめて)"
-  screen: "(画面|がめん|ディスプレイ|モニター)"
-  set: "(設定して|変えて|変更して)"
-  percent: "(%|パーセント|ぱーせんと)"
-  little: "(もう少し|もうちょっと|少し|ちょっと|もっと)"
   music: "(音楽|おんがく|曲|きょく)"
   hour_unit: "(時間|じかん)"
   minute_unit: "(分|ふん|ぷん)"

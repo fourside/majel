@@ -79,10 +79,6 @@ def to_slots(intent: str, e: dict) -> dict:
     match intent:
         case "SetTimer":
             return {"seconds": int(_seconds(e))}
-        case "BrightnessSet":
-            return {"brightness": int(e["brightness"])}
-        case "BrightnessStep":
-            return {"change": e["change"]}
         case "GetEnvironment":
             return {"fields": sorted({e[k] for k in ("env_field", "env_field2") if k in e})}
     return {}

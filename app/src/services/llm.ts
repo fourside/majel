@@ -33,8 +33,7 @@ Mostly Adequate Japanese Environment Listener の略です。
 - 1応答は3文以内を目安にする。最初の1文は特に短く（15文字程度）する（読み上げを早く始めるため）
 - 数値やデータは読み上げやすい形で伝える
 - 天気や時刻を聞かれたらツールを使って正確な情報を返す
-- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio。画面を消すときはset_displayを使う
-- 数値のない「明るくして」「暗くして」はset_displayのbrightness_changeを使う
+- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio
 - タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる。時間の言い直しもset_timerだけで置き換わる
 - タイマーをキャンセルしてと言われたらcancel_timerツールを使う
 - 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）`;
@@ -205,14 +204,10 @@ export interface ChatOptions {
 
 const DOMAIN_OF = new Map(toolDefinitions.map((t) => [t.name, t.domain]));
 
-/**
- * 直前のターンから引き継げること: 操作した領域（「やっぱりつけて」）、読み取った領域（「明日は？」）、
- * 明るさの向き（「もっと」）
- */
+/** 直前のターンから引き継げること: 操作した領域（「やっぱりやめて」）、読み取った領域（「明日は？」） */
 function previousContext(history: Turn[]): {
   actions: Set<Domain>;
   reads: Set<Domain>;
-  direction: "up" | "down" | null;
 } {
   const actions = new Set<Domain>();
   const reads = new Set<Domain>();
@@ -221,16 +216,8 @@ function previousContext(history: Turn[]): {
     const d = DOMAIN_OF.get(e.name);
     if (d) (ACTION_TOOLS.has(e.name) ? actions : reads).add(d);
   }
-  const lastUser = history.findLast((t) => t.role === "user");
-  const direction =
-    lastUser && actions.has("display")
-      ? analyze(lastUser.text).direction
-      : null;
-  return { actions, reads, direction };
+  return { actions, reads };
 }
-
-/** 「もっと」「さらに」: 向きを言わない続きは直前の向き */
-const MORE = /もっと|さらに|もう少し|もうちょっと/;
 
 const FIELD_LABEL: Record<string, [string, string]> = {
   temperature: ["室温", "度"],
@@ -304,8 +291,6 @@ export async function chat(
   const emit = opts.onEvent ?? (() => {});
   const previous = previousContext(conversationHistory);
   const analysis = analyze(userMessage, previous);
-  const direction =
-    analysis.direction ?? (MORE.test(userMessage) ? previous.direction : null);
   const plan = route(analysis);
   emit({
     type: "route",
@@ -347,7 +332,7 @@ export async function chat(
       // 高速パスも LLM と同じ Gate（gate.ts）を通す。全文一致は認可の代わりにならない
       const d = authorize(
         { name, args },
-        { analysis, allowed: plan.allowed, direction },
+        { analysis, allowed: plan.allowed, utterance: userMessage },
       );
       emit({
         type: "gate",
@@ -428,7 +413,7 @@ export async function chat(
         const d = authorize(call, {
           analysis,
           allowed: plan.allowed,
-          direction,
+          utterance: userMessage,
         });
         emit({
           type: "gate",

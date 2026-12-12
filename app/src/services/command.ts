@@ -16,12 +16,6 @@ export type Command =
   /** fields: 質問された項目（空なら全部） */
   | { kind: "read_environment"; fields: EnvironmentField[] }
   | { kind: "read_weather"; args: Record<string, unknown> }
-  | {
-      kind: "display";
-      power?: boolean;
-      brightness?: number;
-      change?: "up" | "down";
-    }
   | { kind: "stop_audio" }
   | { kind: "pause_audio" }
   | { kind: "resume_audio" }
@@ -40,13 +34,6 @@ export function toToolCall(c: Command): {
       return { name: "get_environment", args: {} };
     case "read_weather":
       return { name: "get_weather", args: c.args };
-    case "display": {
-      const args: Record<string, unknown> = {};
-      if (c.power !== undefined) args.power = c.power;
-      if (c.brightness !== undefined) args.brightness = c.brightness;
-      if (c.change !== undefined) args.brightness_change = c.change;
-      return { name: "set_display", args };
-    }
     case "set_timer":
       return {
         name: "set_timer",
@@ -82,33 +69,6 @@ export function fromToolCall(name: string, raw: unknown): FromToolCall {
       return { ok: true, command: { kind: "read_environment", fields: [] } };
     case "get_weather":
       return { ok: true, command: { kind: "read_weather", args: a } };
-    case "set_display": {
-      if (
-        a.power === undefined &&
-        a.brightness === undefined &&
-        a.brightness_change === undefined
-      ) {
-        return {
-          ok: false,
-          error:
-            "power か brightness か brightness_change を指定してください。",
-          retry: true,
-        };
-      }
-      return {
-        ok: true,
-        command: {
-          kind: "display",
-          ...(a.power !== undefined && { power: a.power as boolean }),
-          ...(a.brightness !== undefined && {
-            brightness: a.brightness as number,
-          }),
-          ...(a.brightness_change !== undefined && {
-            change: a.brightness_change as "up" | "down",
-          }),
-        },
-      };
-    }
     case "set_timer": {
       const seconds = parseDuration(a.duration as string);
       if (seconds === null) {

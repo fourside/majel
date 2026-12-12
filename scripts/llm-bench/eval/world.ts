@@ -4,14 +4,16 @@
 // Handles the Phase 1 tool set (v1), the phase 3 one (v2: pause_audio toggles) and the current
 // one (v3: brightness_change, explicit resume_audio) for ablation.
 import {
-  brightnessLimitMessage,
-  DISPLAY_OFF_MESSAGE,
-  displayMessage,
-  targetBrightness,
   type ToolDefinition,
   timerMessage,
   validateArgs,
 } from "../../../app/src/tools/definitions.ts";
+import {
+  brightnessLimitMessage,
+  DISPLAY_OFF_MESSAGE,
+  displayMessage,
+  targetBrightness,
+} from "./display-legacy.ts";
 import { parseDuration } from "../../../app/src/tools/duration.ts";
 
 export interface WorldState {

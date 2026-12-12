@@ -4,12 +4,18 @@
 // Usage (from app/): node ../scripts/llm-bench/eval/validate-cases.ts <cases.jsonl> [...]
 import { readFileSync } from "node:fs";
 import { toolDefinitions } from "../../../app/src/tools/definitions.ts";
+import { VARIANTS } from "./variants.ts";
 import { DEFAULT_WORLD } from "./world.ts";
 
 const BEHAVIORS = new Set(["act", "answer", "clarify", "unsupported"]);
 const STATE_KEYS = new Set([...Object.keys(DEFAULT_WORLD), "timer_label~"]);
 // v1 (Phase 1) display tools are still used by the ablation variant t1-*
-const TOOLS = new Set([...toolDefinitions.map((t) => t.name), "set_display_power", "set_display_brightness"]);
+// every tool set a variant may run (phase 1 v1 display tools, phase 3/4 set_display, phase 5 live)
+const TOOLS = new Set([
+  ...Object.values(VARIANTS).flatMap((v) => v.tools.map((t) => t.name)),
+  "set_display_power",
+  "set_display_brightness",
+]);
 const READS = new Set(toolDefinitions.filter((t) => t.kind === "read").map((t) => t.name));
 
 const errors: string[] = [];
