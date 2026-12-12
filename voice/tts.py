@@ -57,11 +57,24 @@ class Synthesizer:
         """One piece of text -> WAV bytes (24 kHz mono 16-bit)."""
         return self._loop.run_until_complete(self._syn.tts(text, self.style_id))
 
-    def speak(self, text: str, play: Callable[[bytes], None]) -> None:
-        """Synthesize sentence by sentence; play each while the next is synthesized."""
-        self._loop.run_until_complete(self._speak(text, play))
+    def speak(
+        self,
+        text: str,
+        play: Callable[[bytes], None],
+        on_first_play: Callable[[], None] | None = None,
+    ) -> None:
+        """Synthesize sentence by sentence; play each while the next is synthesized.
 
-    async def _speak(self, text: str, play: Callable[[bytes], None]) -> None:
+        on_first_play is called right before the first sentence plays (for timing).
+        """
+        self._loop.run_until_complete(self._speak(text, play, on_first_play))
+
+    async def _speak(
+        self,
+        text: str,
+        play: Callable[[bytes], None],
+        on_first_play: Callable[[], None] | None = None,
+    ) -> None:
         wavs: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=2)
 
         async def produce() -> None:
@@ -74,6 +87,10 @@ class Synthesizer:
                 await wavs.put(None)
 
         producer = asyncio.create_task(produce())
+        first = True
         while (wav := await wavs.get()) is not None:
+            if first and on_first_play is not None:
+                on_first_play()
+            first = False
             await asyncio.to_thread(play, wav)  # aplay blocks; keep the loop free
         await producer

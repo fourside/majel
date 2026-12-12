@@ -117,8 +117,11 @@ class Mic:
             self.read()
 
 
-def record_request(mic: Mic, speech_rms: float) -> np.ndarray | None:
-    """Wait for speech, record until END_SILENCE of quiet. None if nobody spoke."""
+def record_request(mic: Mic, speech_rms: float) -> tuple[np.ndarray, float] | None:
+    """Wait for speech, record until END_SILENCE of quiet. None if nobody spoke.
+
+    Also returns the trailing quiet (seconds): speech ended that long before recording.
+    """
     pre: deque[np.ndarray] = deque(maxlen=4)  # ~0.3 s before onset (first syllable)
     deadline = time.monotonic() + SPEECH_ONSET_TIMEOUT
     while True:
@@ -134,7 +137,7 @@ def record_request(mic: Mic, speech_rms: float) -> np.ndarray | None:
         chunk = mic.read()
         frames.append(chunk)
         quiet = quiet + CHUNK_SEC if rms(chunk) < speech_rms else 0.0
-    return np.concatenate(frames)
+    return np.concatenate(frames), quiet
 
 
 def post_phase(phase: str) -> bool:
@@ -197,11 +200,13 @@ class Assistant:
             play(self.beep)
             mic.discard(0.2)  # the beep's echo
         for turn in range(1 + FOLLOWUP_MAX_TURNS):
-            audio = record_request(mic, speech_rms)
-            if audio is None:
+            recorded = record_request(mic, speech_rms)
+            if recorded is None:
                 log("no request" if turn == 0 else "no follow-up")
                 return
+            audio, trailing_quiet = recorded
             t0 = time.monotonic()
+            speech_end = t0 - trailing_quiet
             text = self.stt.transcribe(audio)
             t1 = time.monotonic()
             log(
@@ -212,8 +217,20 @@ class Assistant:
             reply, skip = ask_app(text)
             t2 = time.monotonic()
             log(f"reply (llm {t2 - t1:.2f}s): {reply!r}")
-            self.tts.speak(reply, play)
-            log(f"spoke (tts+play {time.monotonic() - t2:.1f}s)")
+            first_audio: list[float] = []
+            self.tts.speak(
+                reply, play, on_first_play=lambda: first_audio.append(time.monotonic())
+            )
+            t3 = time.monotonic()
+            log(f"spoke (tts+play {t3 - t2:.1f}s)")
+            # one line per turn, all from the end of speech (E2E timing only)
+            ms = lambda t: round((t - speech_end) * 1000)  # noqa: E731
+            first = ms(first_audio[0]) if first_audio else "none"
+            log(
+                "timing (ms from end of speech): "
+                f"recorded {ms(t0)}, stt {ms(t1)}, reply {ms(t2)}, "
+                f"first audio {first}, done {ms(t3)}"
+            )
             mic.restart()  # audio buffered while busy includes our own reply
             mic.discard(PLAYBACK_COOLDOWN)
             if skip:
