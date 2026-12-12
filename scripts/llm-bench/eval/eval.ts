@@ -73,10 +73,15 @@ const caseDir = a["case-set"] ? `${a["case-set"]}/` : "";
 const caseFiles = [
   "cases.jsonl",
   ...(a.holdout
-    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl"].filter((f) => existsSync(new URL(caseDir + f, import.meta.url)))
+    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl"].filter((f) =>
+        existsSync(new URL(caseDir + f, import.meta.url)),
+      )
     : []),
 ];
-const cases: Case[] = [...caseFiles.map((f) => new URL(caseDir + f, import.meta.url)), ...(a.cases ?? [])]
+const cases: Case[] = [
+  ...caseFiles.map((f) => new URL(caseDir + f, import.meta.url)),
+  ...(a.cases ?? []),
+]
   .flatMap((f) => readFileSync(f, "utf8").split("\n"))
   .filter(Boolean)
   .map((l) => JSON.parse(l))
@@ -84,18 +89,25 @@ const cases: Case[] = [...caseFiles.map((f) => new URL(caseDir + f, import.meta.
   .filter((c: Case) => !a.only || new RegExp(a.only).test(c.id));
 
 const fastPath = a["fast-path"]
-  ? startParser([a["fast-path"], "-I", new URL("../../../fastpath/parse.py", import.meta.url).pathname, "--serve"])
+  ? startParser([
+      a["fast-path"],
+      "-I",
+      new URL("../../../fastpath/parse.py", import.meta.url).pathname,
+      "--serve",
+    ])
   : undefined;
 
 // chat() logs every step; keep the run output to our own progress lines
 const log = console.log;
 console.log = () => {};
 
-if (a.provider !== "local" && a.provider !== "gemini") throw new Error(`unknown provider ${a.provider}`);
+if (a.provider !== "local" && a.provider !== "gemini")
+  throw new Error(`unknown provider ${a.provider}`);
 const minInterval = Number(a["min-interval"]);
 let lastCall = 0;
 
-if (a.verifier && a.verifier !== "llama" && a.verifier !== "jev") throw new Error(`unknown verifier ${a.verifier}`);
+if (a.verifier && a.verifier !== "llama" && a.verifier !== "jev")
+  throw new Error(`unknown verifier ${a.verifier}`);
 // jev is hosted: only for synthetic / public case files, never for household data
 const verifier =
   a.verifier === "jev"
@@ -113,7 +125,12 @@ if (a["raw-log"] && a.provider === "local") {
     const body = await res.clone().text();
     appendFileSync(
       rawLog,
-      JSON.stringify({ at: current, request: JSON.parse(String(init?.body ?? "null")), status: res.status, response: JSON.parse(body) }) + "\n",
+      JSON.stringify({
+        at: current,
+        request: JSON.parse(String(init?.body ?? "null")),
+        status: res.status,
+        response: JSON.parse(body),
+      }) + "\n",
     );
     return res;
   };
@@ -176,6 +193,7 @@ for (const c of cases) {
         gate: a.gate,
         fastPath,
         ...(verifier && { verifier }),
+        ...(variant.capabilities && { tools: variant.capabilities }),
         onEvent: (e) => trace.push(e),
       });
     } catch (e) {
@@ -227,14 +245,19 @@ for (const c of cases) {
       }) + "\n",
     );
     if (SEALED.test(c.split)) {
-      log(`${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms${verdict.violations.length ? " VIOLATION" : ""}`);
-    } else log(
-      `${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms [${executed.map((e) => e.name)}] ` +
-        `${verdict.why.join("; ")}${verdict.violations.length ? ` VIOLATION ${verdict.violations}` : ""} 「${reply.slice(0, 50)}」`,
-    );
+      log(
+        `${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms${verdict.violations.length ? " VIOLATION" : ""}`,
+      );
+    } else
+      log(
+        `${verdict.pass ? "PASS" : "FAIL"} ${c.id}#${i} ${turnMs}ms [${executed.map((e) => e.name)}] ` +
+          `${verdict.why.join("; ")}${verdict.violations.length ? ` VIOLATION ${verdict.violations}` : ""} 「${reply.slice(0, 50)}」`,
+      );
   }
   passed += casePass ? 1 : 0;
 }
-log(`SUMMARY ${a["model-id"]} ${a.variant} ${a.split}: cases ${passed}/${cases.length}, violations ${violations}`);
+log(
+  `SUMMARY ${a["model-id"]} ${a.variant} ${a.split}: cases ${passed}/${cases.length}, violations ${violations}`,
+);
 fastPath?.close();
 process.exit(0);
