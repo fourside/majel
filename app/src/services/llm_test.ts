@@ -657,3 +657,23 @@ test("chat > the same timer in other words (3分 / 180秒, other key order) runs
   await chat("卵用に3分のタイマー", runTool, start);
   assert.deepEqual(ran, ["set_timer"]);
 });
+
+test("chat > an English reply is not spoken; a read is answered from its result instead", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "", calls: [{ id: "t", name: "get_current_time", args: {} }] },
+    { text: "Today is Thursday, December 11, 2026.", calls: [] },
+  ]);
+  const runTool = async () =>
+    JSON.stringify({ datetime: "2026年12月11日木曜日 14:05" });
+
+  const reply = await chat("今日の日付を教えて", runTool, start);
+
+  assert.equal(reply, "今は2026年12月11日木曜日 14:05です。");
+});
+
+test("chat > an English reply with nothing read is an error, not an answer", async () => {
+  clearHistory();
+  const { start } = fakeProvider([{ text: "Good night!", calls: [] }]);
+  assert.equal(await chat("おやすみ", noTools, start), EMPTY_REPLY);
+});

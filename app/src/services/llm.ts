@@ -243,6 +243,23 @@ const FIELD_LABEL: Record<string, [string, string]> = {
  * 高速パスの読み取りの応答。結果の数値だけを使い、結果の文字列はそのまま読み上げない
  * （結果に紛れ込んだ文が応答に出ない）。聞かれた項目だけを答え、値がなければないと言う
  */
+const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
+
+/** このターンの読み取りがすべて決まった文にできるなら、その文（時刻・室内環境） */
+function readsReply(exchanges: ToolExchange[]): string | null {
+  const reads = exchanges.filter((e) => !ACTION_TOOLS.has(e.name));
+  const parts = reads.map((e) => {
+    const c = fromToolCall(e.name, e.args);
+    return c.ok &&
+      (c.command.kind === "read_time" || c.command.kind === "read_environment")
+      ? readReply(c.command, e.result)
+      : null;
+  });
+  return parts.length > 0 && parts.every((p) => p !== null)
+    ? parts.join("")
+    : null;
+}
+
 export function readReply(c: Command, result: string): string {
   const r = JSON.parse(result) as Record<string, unknown>;
   if (c.kind === "read_time" && typeof r.datetime === "string") {
@@ -383,6 +400,15 @@ export async function chat(
     const reply = await session.next({ toolChoice });
     if (reply.calls.length === 0) {
       if (!reply.text) return finish(EMPTY_REPLY, "error");
+      // 小さいモデルは日付などを英語で答えることがある。読み上げは日本語なので、
+      // 読み取った結果から決まった文を作る（作れなければ答えられなかったとする）
+      if (!JAPANESE.test(reply.text)) {
+        console.warn(`[llm] non-Japanese reply: ${reply.text}`);
+        const spoken = readsReply(exchanges);
+        return spoken
+          ? finish(spoken, "answered")
+          : finish(EMPTY_REPLY, "error");
+      }
       // 操作が 1 つも成功していないのに「〜しました」と言う応答は、そのまま読み上げない
       const acted = exchanges.some(
         (e) => ACTION_TOOLS.has(e.name) && resultText(e.result) !== null,
