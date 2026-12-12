@@ -1,15 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fc from "fast-check";
 import {
-  steppedBrightness,
-  targetBrightness,
-  displayMessage,
   executeTool,
+  type ToolDefinition,
   toolDefinitions,
   validateArgs,
 } from "./definitions.ts";
+import { isDisplayOn } from "../services/display.ts";
 
-// ── toolDefinitions structure ──
+// ── the assistant's capabilities (capability-policy.md) ──
 
 test("toolDefinitions > all tools have name, description, and an object schema", () => {
   for (const tool of toolDefinitions) {
@@ -19,22 +19,74 @@ test("toolDefinitions > all tools have name, description, and an object schema",
   }
 });
 
-test("toolDefinitions > contains all expected tool names", () => {
-  // Arrange
-  const names = toolDefinitions.map((t) => t.name);
-  const expected = [
-    "get_weather",
+test("toolDefinitions > exactly the allowed capabilities, and nothing about the display", () => {
+  assert.deepStrictEqual(toolDefinitions.map((t) => t.name).sort(), [
+    "cancel_timer",
     "get_current_time",
     "get_environment",
-    "set_display",
+    "get_weather",
+    "pause_audio",
+    "resume_audio",
     "set_timer",
-    "cancel_timer",
-  ];
+    "stop_audio",
+  ]);
+  assert.equal(
+    toolDefinitions.some((t) => t.domain === "display"),
+    false,
+  );
+});
 
-  // Assert
-  for (const name of expected) {
-    assert.deepStrictEqual(names.includes(name), true, `Missing tool: ${name}`);
+test("executeTool > display tools of earlier phases are unknown, not retryable", async () => {
+  for (const name of [
+    "set_display",
+    "set_display_power",
+    "set_display_brightness",
+  ]) {
+    assert.deepStrictEqual(
+      JSON.parse(await executeTool(name, { power: false })),
+      {
+        error: `Unknown tool: ${name}`,
+      },
+    );
   }
+});
+
+test("executeTool > no tool call of any name or arguments turns the screen off", async () => {
+  const names = [
+    ...toolDefinitions.map((t) => t.name),
+    "set_display",
+    "set_display_power",
+    "set_display_brightness",
+    "display_off",
+  ];
+  await fc.assert(
+    fc.asyncProperty(
+      fc.oneof(fc.constantFrom(...names), fc.string()),
+      fc.dictionary(
+        fc.constantFrom(
+          "power",
+          "on",
+          "brightness",
+          "value",
+          "duration",
+          "label",
+          "shell",
+        ),
+        fc.oneof(
+          fc.boolean(),
+          fc.integer(),
+          fc.constant("0"),
+          fc.constant(false),
+        ),
+      ),
+      async (name, args) => {
+        await executeTool(name, args);
+        return isDisplayOn();
+      },
+    ),
+    { numRuns: 200 },
+  );
+  await executeTool("cancel_timer", {});
 });
 
 // ── executeTool ──
@@ -55,38 +107,6 @@ test("executeTool > get_current_time returns datetime string", async () => {
   // Assert
   const parsed = JSON.parse(result);
   assert.deepStrictEqual(typeof parsed.datetime, "string");
-});
-
-test("executeTool > set_display sets brightness", async () => {
-  // Act
-  const result = await executeTool("set_display", { brightness: 50 });
-
-  // Assert
-  assert.deepStrictEqual(JSON.parse(result), {
-    ok: true,
-    brightness: 50,
-    result: "明るさを50%にしました。",
-  });
-});
-
-test("executeTool > set_display turns the screen off", async () => {
-  // Act
-  const result = await executeTool("set_display", { power: false });
-
-  // Assert
-  assert.deepStrictEqual(JSON.parse(result), {
-    ok: true,
-    power: false,
-    result: "画面を消しました。",
-  });
-});
-
-test("executeTool > set_display without power or brightness is an error", async () => {
-  // Act
-  const result = await executeTool("set_display", {});
-
-  // Assert
-  assert.ok(JSON.parse(result).error);
 });
 
 test("executeTool > set_timer converts the spoken duration in app code", async () => {
@@ -120,72 +140,12 @@ test("executeTool > set_timer replaces a running timer", async () => {
   }
 });
 
-test("executeTool > every action tool reports a spoken result on success", () => {
-  const actions = toolDefinitions
-    .filter((t) => t.kind === "action")
-    .map((t) => t.name);
-  assert.deepStrictEqual(actions.sort(), [
-    "cancel_timer",
-    "pause_audio",
-    "resume_audio",
-    "set_display",
-    "set_timer",
-    "stop_audio",
-  ]);
-});
-
 test("executeTool > set_timer asks back when the duration is not understood", async () => {
   // Act
   const result = await executeTool("set_timer", { duration: "いちじかん" });
 
   // Assert
   assert.match(JSON.parse(result).error, /聞き返して/);
-});
-
-test("executeTool > invalid arguments are rejected before running the tool", async () => {
-  // Act
-  const result = await executeTool("set_display", { brightness: "50" });
-
-  // Assert
-  assert.deepStrictEqual(JSON.parse(result), {
-    error: "brightness は number で指定してください。",
-    retry: true,
-  });
-});
-
-// ── validateArgs ──
-
-const display = toolDefinitions.find((t) => t.name === "set_display")!;
-const timer = toolDefinitions.find((t) => t.name === "set_timer")!;
-
-test("validateArgs > rejects non-object arguments", () => {
-  assert.deepStrictEqual(validateArgs(display, "brightness=50").ok, false);
-  assert.deepStrictEqual(validateArgs(display, [50]).ok, false);
-  assert.deepStrictEqual(validateArgs(display, null).ok, false);
-});
-
-test("validateArgs > rejects out-of-range numbers", () => {
-  assert.deepStrictEqual(validateArgs(display, { brightness: 150 }), {
-    ok: false,
-    error: "brightness は 0〜100 で指定してください。",
-  });
-});
-
-test("validateArgs > requires required arguments", () => {
-  assert.deepStrictEqual(validateArgs(timer, { label: "卵" }), {
-    ok: false,
-    error: "duration を指定してください。",
-  });
-});
-
-test("validateArgs > drops arguments that are not in the schema", () => {
-  assert.deepStrictEqual(
-    validateArgs(display, { power: true, shell: "rm -rf /" }),
-    {
-      ok: true,
-      args: { power: true },
-    },
-  );
 });
 
 test("executeTool > get_environment returns error when no sensor data", async () => {
@@ -200,113 +160,63 @@ test("executeTool > get_environment returns error when no sensor data", async ()
   );
 });
 
-test("displayMessage > reads naturally for every combination", () => {
-  assert.equal(displayMessage(false), "画面を消しました。");
-  assert.equal(displayMessage(true), "画面をつけました。");
-  assert.equal(displayMessage(undefined, 30), "明るさを30%にしました。");
-  assert.equal(
-    displayMessage(true, 80),
-    "画面をつけて、明るさを80%にしました。",
+test("executeTool > invalid arguments are rejected before running the tool", async () => {
+  assert.deepStrictEqual(
+    JSON.parse(await executeTool("set_timer", { duration: 5 })),
+    {
+      error: "duration は string で指定してください。",
+      retry: true,
+    },
   );
-  assert.equal(displayMessage(false, 80), "画面を消しました。");
 });
 
-test("validateArgs > rejects a value outside the enum, retryable", async () => {
-  const result = await executeTool("set_display", {
-    brightness_change: "brighter",
+// ── validateArgs ──
+
+const timer = toolDefinitions.find((t) => t.name === "set_timer")!;
+/** a schema with a number range and an enum, to test those checks without a real tool */
+const probe: ToolDefinition = {
+  name: "probe",
+  description: "test only",
+  parameters: {
+    type: "object",
+    properties: {
+      level: { type: "number", description: "", minimum: 0, maximum: 100 },
+      mode: { type: "string", description: "", enum: ["a", "b"] },
+    },
+    required: [],
+  },
+};
+
+test("validateArgs > rejects non-object arguments", () => {
+  assert.deepStrictEqual(validateArgs(timer, "duration=5分").ok, false);
+  assert.deepStrictEqual(validateArgs(timer, ["5分"]).ok, false);
+  assert.deepStrictEqual(validateArgs(timer, null).ok, false);
+});
+
+test("validateArgs > rejects out-of-range numbers and values outside the enum", () => {
+  assert.deepStrictEqual(validateArgs(probe, { level: 150 }), {
+    ok: false,
+    error: "level は 0〜100 で指定してください。",
   });
-  assert.deepStrictEqual(JSON.parse(result), {
-    error: "brightness_change は up か down で指定してください。",
-    retry: true,
+  assert.deepStrictEqual(validateArgs(probe, { mode: "c" }), {
+    ok: false,
+    error: "mode は a か b で指定してください。",
   });
 });
 
-test("targetBrightness > with both, the absolute value wins only if it moves the stated way", () => {
-  assert.equal(targetBrightness(70, 100, "up"), 100);
-  assert.equal(targetBrightness(70, 30, "up"), 90);
-  assert.equal(targetBrightness(70, 50, "down"), 50);
-  assert.equal(targetBrightness(70, undefined, "down"), 50);
-  assert.equal(targetBrightness(70, 40, undefined), 40);
+test("validateArgs > requires required arguments", () => {
+  assert.deepStrictEqual(validateArgs(timer, { label: "卵" }), {
+    ok: false,
+    error: "duration を指定してください。",
+  });
 });
 
-test("steppedBrightness > moves one step and stops at the ends", () => {
-  assert.equal(steppedBrightness(70, "down"), 50);
-  assert.equal(steppedBrightness(70, "up"), 90);
-  assert.equal(steppedBrightness(90, "up"), 100);
-  assert.equal(steppedBrightness(100, "up"), 100);
-  assert.equal(steppedBrightness(20, "down"), 10);
-  assert.equal(steppedBrightness(10, "down"), 10);
-});
-
-// ── 相対的な明るさ: 方向と値域の不変条件（レビュー #186 §5）──
-import fc from "fast-check";
-import { DISPLAY_OFF_MESSAGE } from "./definitions.ts";
-import { setPower } from "../services/display.ts";
-
-test("steppedBrightness > never moves the other way and stays in 0..100", () => {
-  fc.assert(
-    fc.property(fc.integer({ min: 0, max: 100 }), (current) => {
-      const down = steppedBrightness(current, "down");
-      const up = steppedBrightness(current, "up");
-      return (
-        Number.isInteger(down) &&
-        Number.isInteger(up) &&
-        down >= 0 &&
-        up <= 100 &&
-        down <= current &&
-        up >= current
-      );
-    }),
+test("validateArgs > rejects arguments that are not in the schema", () => {
+  assert.deepStrictEqual(
+    validateArgs(timer, { duration: "5分", power: false }),
+    {
+      ok: false,
+      error: "power という引数はありません。",
+    },
   );
-});
-
-test("steppedBrightness > below the relative floor, darker is a no-op (was: 5 -> 10)", () => {
-  for (const [current, down, up] of [
-    [0, 0, 20],
-    [5, 5, 25],
-    [9, 9, 29],
-    [10, 10, 30],
-    [20, 10, 40],
-    [99, 79, 100],
-    [100, 80, 100],
-  ] as const) {
-    assert.equal(
-      steppedBrightness(current, "down"),
-      down,
-      `down from ${current}`,
-    );
-    assert.equal(steppedBrightness(current, "up"), up, `up from ${current}`);
-  }
-});
-
-test("targetBrightness > never moves against the stated direction", () => {
-  fc.assert(
-    fc.property(
-      fc.integer({ min: 0, max: 100 }),
-      fc.option(fc.integer({ min: 0, max: 100 }), { nil: undefined }),
-      fc.constantFrom("up" as const, "down" as const),
-      (current, absolute, change) => {
-        const next = targetBrightness(current, absolute, change)!;
-        return change === "up" ? next >= current : next <= current;
-      },
-    ),
-  );
-});
-
-test("executeTool > brightness on a dark screen does nothing and says so", async () => {
-  await setPower(false);
-  try {
-    for (const args of [{ brightness_change: "down" }, { brightness: 50 }]) {
-      const r = JSON.parse(await executeTool("set_display", args));
-      assert.equal(r.result, DISPLAY_OFF_MESSAGE);
-      assert.equal(r.brightness, undefined);
-    }
-    // 画面をつける指定があれば従う
-    const on = JSON.parse(
-      await executeTool("set_display", { power: true, brightness: 50 }),
-    );
-    assert.equal(on.power, true);
-  } finally {
-    await setPower(true);
-  }
 });

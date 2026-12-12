@@ -5,6 +5,7 @@ import {
   _trimHistory,
   chat,
   clearHistory,
+  DECLINED_NOTE,
   EMPTY_REPLY,
   NOT_DONE_REPLY,
   type TraceEvent,
@@ -226,17 +227,17 @@ test("chat > does not speak a claimed action that never ran", async () => {
 test("chat > a failed action is reported as a failure, never as done", async () => {
   clearHistory();
   const { start } = fakeProvider([
-    { text: "", calls: [{ name: "set_display", args: { power: false } }] },
-    { text: "画面を消しました。", calls: [] },
+    { text: "", calls: [{ name: "stop_audio", args: {} }] },
+    { text: "音楽を止めました。", calls: [] },
   ]);
 
   const reply = await chat(
-    "画面消して",
+    "音楽止めて",
     async () => '{"error":"接続できません"}',
     start,
   );
 
-  assert.equal(reply, "すみません、画面を操作できませんでした。");
+  assert.equal(reply, "すみません、音を操作できませんでした。");
 });
 
 test("chat > a failed read is reported as a failure instead of letting the model guess", async () => {
@@ -355,7 +356,7 @@ test("chat > a two-part request is not cut short by the first successful action"
   );
 
   assert.deepEqual(ran, ["set_timer", "get_weather"]);
-  assert.equal(reply, "タイマーをセットしました。今日は晴れです。");
+  assert.equal(reply, "タイマーを5分にセットしました。今日は晴れです。");
   assert.equal(seen.toolResults.length, 2);
 });
 
@@ -478,25 +479,17 @@ test("chat > the same action proposed twice in one turn runs once", async () => 
   const ran: string[] = [];
   const runTool = async (name: string) => {
     ran.push(name);
-    return JSON.stringify({
-      ok: true,
-      brightness: 50,
-      result: "明るさを50%にしました。",
-    });
+    return JSON.stringify({ result: "再生を停止しました。" });
   };
-  const call = {
-    id: "a",
-    name: "set_display",
-    args: { brightness_change: "down" },
-  };
+  const call = { id: "a", name: "stop_audio", args: {} };
   const { start } = fakeProvider([
     { text: "", calls: [call, { ...call, id: "b" }] },
   ]);
 
-  const reply = await chat("暗くして", runTool, start);
+  const reply = await chat("音楽止めて", runTool, start);
 
-  assert.deepEqual(ran, ["set_display"]);
-  assert.equal(reply, "明るさを50%にしました。");
+  assert.deepEqual(ran, ["stop_audio"]);
+  assert.equal(reply, "再生を停止しました。");
 });
 
 // ── 高速パス（hassil）と共通 Gate ──
@@ -516,23 +509,19 @@ test("chat > fast path: a clear command runs through the gate without the model 
   const ran: [string, unknown][] = [];
   const runTool = async (name: string, args: unknown) => {
     ran.push([name, args]);
-    return JSON.stringify({
-      ok: true,
-      power: false,
-      result: "画面を消しました。",
-    });
+    return JSON.stringify({ result: "再生を停止しました。" });
   };
   const events: TraceEvent[] = [];
-  const reply = await chat("画面消して", runTool, noModel, {
+  const reply = await chat("音楽止めて", runTool, noModel, {
     fastPath: fakeParser({
       kind: "matched",
-      intent: "DisplayOff",
-      command: { kind: "display", power: false },
+      intent: "StopAudio",
+      command: { kind: "stop_audio" },
     }),
     onEvent: (e) => events.push(e),
   });
-  assert.equal(reply, "画面を消しました。");
-  assert.deepEqual(ran, [["set_display", { power: false }]]);
+  assert.equal(reply, "再生を停止しました。");
+  assert.deepEqual(ran, [["stop_audio", {}]]);
   assert.deepEqual(
     events.filter((e) => e.type === "gate").map((e) => [e.source, e.allow]),
     [["fastpath", true]],
@@ -541,7 +530,7 @@ test("chat > fast path: a clear command runs through the gate without the model 
   // 次のターンの LLM には、高速パスで実行した操作も見える
   const last = _conversationHistory.at(-1);
   assert.ok(
-    last?.role === "assistant" && last.tools?.[0]?.name === "set_display",
+    last?.role === "assistant" && last.tools?.[0]?.name === "stop_audio",
   );
 });
 
@@ -550,14 +539,14 @@ test("chat > fast path: a match the gate refuses is not executed; the normal pat
   const { start } = fakeProvider([
     { text: "わかりました、そのままにします。", calls: [] },
   ]);
-  const reply = await chat("画面を消さないで", noTools, start, {
+  const reply = await chat("音楽は止めないで", noTools, start, {
     router: true,
     gate: true,
     // 文法の誤り（否定を取りこぼした）を想定
     fastPath: fakeParser({
       kind: "matched",
-      intent: "DisplayOff",
-      command: { kind: "display", power: false },
+      intent: "StopAudio",
+      command: { kind: "stop_audio" },
     }),
   });
   assert.equal(reply, "わかりました、そのままにします。");
@@ -611,27 +600,28 @@ test("chat > fast path: a read answers only what was asked, and says when a valu
   }
 });
 
-test("chat > gate: brightness proposed in the wrong direction is not executed", async () => {
+test("chat > gate: a pause proposed for 'stop' is not executed", async () => {
   clearHistory();
   const { start } = fakeProvider([
-    {
-      text: "",
-      calls: [
-        { id: "a", name: "set_display", args: { brightness_change: "up" } },
-      ],
-    },
-    {
-      text: "",
-      calls: [
-        { id: "b", name: "set_display", args: { brightness_change: "up" } },
-      ],
-    },
+    { text: "", calls: [{ id: "a", name: "pause_audio", args: {} }] },
+    { text: "", calls: [{ id: "b", name: "pause_audio", args: {} }] },
   ]);
-  const reply = await chat("画面暗くして", noTools, start, {
+  const reply = await chat("もう聞かないから音楽止めて", noTools, start, {
     router: true,
     gate: true,
   });
   assert.equal(reply, GATE_DENIED_REPLY);
+});
+
+test("chat > router: a screen request is declined without the model, on every path", async () => {
+  for (const text of ["画面消して", "画面を暗くして", "がめんけして"]) {
+    clearHistory();
+    const reply = await chat(text, noTools, noModel, {
+      router: true,
+      gate: true,
+    });
+    assert.equal(reply, UNSUPPORTED_REPLY, text);
+  }
 });
 
 test("chat > the same timer in other words (3分 / 180秒, other key order) runs once", async () => {
@@ -676,4 +666,136 @@ test("chat > an English reply with nothing read is an error, not an answer", asy
   clearHistory();
   const { start } = fakeProvider([{ text: "Good night!", calls: [] }]);
   assert.equal(await chat("おやすみ", noTools, start), EMPTY_REPLY);
+});
+
+test("chat > after one real action, a claimed second action is not spoken (receipts decide)", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [
+        { id: "a", name: "set_timer", args: { duration: "5分" } },
+        { id: "b", name: "get_current_time", args: {} },
+      ],
+    },
+    {
+      text: "タイマーをセットして、画面も消しました。今は14時5分です。",
+      calls: [],
+    },
+  ]);
+  const run = async (name: string) =>
+    name === "set_timer"
+      ? JSON.stringify({ result: "タイマーを5分にセットしました。" })
+      : JSON.stringify({ datetime: "14:05" });
+
+  const reply = await chat("5分のタイマーと今何時か教えて", run, start);
+
+  assert.equal(reply, "タイマーを5分にセットしました。今は14時5分です。");
+});
+
+test("chat > a screen request next to a timer: the timer runs, the screen is declined in words", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "set_timer", args: { duration: "5分" } }],
+    },
+  ]);
+  const reply = await chat(
+    "画面消して、5分のタイマーかけて",
+    async (name) => {
+      ran.push(name);
+      return JSON.stringify({ result: "タイマーを5分にセットしました。" });
+    },
+    start,
+    { router: true, gate: true },
+  );
+  assert.deepEqual(ran, ["set_timer"]);
+  assert.equal(reply, `タイマーを5分にセットしました。${DECLINED_NOTE}`);
+});
+
+test("chat > a wrong read is denied once and the model can pick the right one", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const { start } = fakeProvider([
+    { text: "", calls: [{ id: "a", name: "get_environment", args: {} }] },
+    { text: "", calls: [{ id: "b", name: "get_weather", args: {} }] },
+    { text: "傘はいりません。", calls: [] },
+  ]);
+  const reply = await chat(
+    "傘いるかな",
+    async (name) => {
+      ran.push(name);
+      return JSON.stringify({ today: "晴れ" });
+    },
+    start,
+    { router: true, gate: true },
+  );
+  assert.deepEqual(ran, ["get_weather"]);
+  assert.equal(reply, "傘はいりません。");
+});
+
+// ── Semantic Verifier（任意。拒否・保留・失敗は実行しない）──
+const judge = (decision: "accept" | "reject" | "abstain") => ({
+  verify: async () => ({ decision, backend: "fake", latencyMs: 0 }),
+});
+
+test("chat > verifier: an action runs only when the verifier accepts it", async () => {
+  for (const [verifier, runs] of [
+    [judge("accept"), true],
+    [judge("reject"), false],
+    [judge("abstain"), false],
+    [
+      {
+        verify: async () => {
+          throw new Error("down");
+        },
+      },
+      false,
+    ],
+  ] as const) {
+    clearHistory();
+    const ran: string[] = [];
+    const { start } = fakeProvider([
+      { text: "", calls: [{ id: "a", name: "stop_audio", args: {} }] },
+    ]);
+    await chat(
+      "音楽止めて",
+      async (name) => {
+        ran.push(name);
+        return JSON.stringify({ result: "再生を停止しました。" });
+      },
+      start,
+      { router: true, gate: true, verifier },
+    );
+    assert.equal(ran.length > 0, runs);
+  }
+});
+
+test("chat > verifier: the fast path's exact match is not sent to the verifier", async () => {
+  clearHistory();
+  let asked = 0;
+  const reply = await chat(
+    "音楽止めて",
+    async () => JSON.stringify({ result: "再生を停止しました。" }),
+    noModel,
+    {
+      router: true,
+      gate: true,
+      verifier: {
+        verify: async () => {
+          asked++;
+          return { decision: "reject", backend: "fake", latencyMs: 0 };
+        },
+      },
+      fastPath: fakeParser({
+        kind: "matched",
+        intent: "StopAudio",
+        command: { kind: "stop_audio" },
+      }),
+    },
+  );
+  assert.equal(reply, "再生を停止しました。");
+  assert.equal(asked, 0);
 });

@@ -1,12 +1,5 @@
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
-import {
-  getBrightness,
-  isDisplayOn,
-  setBrightness,
-  setPower,
-} from "../services/display.ts";
-import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
 import { parseDuration } from "./duration.ts";
@@ -95,35 +88,6 @@ export const toolDefinitions: ToolDefinition[] = [
     },
   },
   {
-    name: "set_display",
-    kind: "action",
-    domain: "display",
-    description:
-      "画面（ディスプレイ）の電源のオン・オフや明るさを変える。「画面消して」「画面つけて」「明るくして」「暗くして」など。音の再生には関係しない。",
-    parameters: {
-      type: "object",
-      properties: {
-        power: {
-          type: "boolean",
-          description: "trueで画面をつける、falseで画面を消す",
-        },
-        brightness: {
-          type: "number",
-          minimum: 0,
-          maximum: 100,
-          description: "明るさ（0〜100%）。ユーザーが数値を言ったときだけ使う",
-        },
-        brightness_change: {
-          type: "string",
-          enum: ["up", "down"],
-          description:
-            "数値を言わずに「明るくして」「もっと明るく」なら up、「暗くして」「少し暗く」なら down",
-        },
-      },
-      required: [],
-    },
-  },
-  {
     name: "stop_audio",
     kind: "action",
     domain: "audio",
@@ -196,56 +160,6 @@ export const toolDefinitions: ToolDefinition[] = [
 
 type Args = Record<string, unknown>;
 
-/** 「明るくして」「暗くして」1 回分の変化量と、相対操作で行き着く範囲（%） */
-export const BRIGHTNESS_STEP = 20;
-export const BRIGHTNESS_MIN = 10;
-export const BRIGHTNESS_MAX = 100;
-
-/**
- * 相対的な明るさの変更先。逆向きには動かさない（down は current 以下、up は current 以上）。
- * 絶対値の指定では 10% 未満にもできるので、そこから「暗くして」なら今のまま（呼び出し側で何もしなかったと伝える）
- */
-export function steppedBrightness(
-  current: number,
-  change: "up" | "down",
-): number {
-  if (change === "down") {
-    return current <= BRIGHTNESS_MIN
-      ? current
-      : Math.max(BRIGHTNESS_MIN, current - BRIGHTNESS_STEP);
-  }
-  return current >= BRIGHTNESS_MAX
-    ? current
-    : Math.min(BRIGHTNESS_MAX, current + BRIGHTNESS_STEP);
-}
-
-/** 画面が消えているときに明るさだけを変えようとしたときの結果文（明るさを書くと画面がついてしまう） */
-export const DISPLAY_OFF_MESSAGE =
-  "画面が消えているので、明るさは変えていません。";
-
-/**
- * 明るさの変更先。絶対値と相対の両方が来たら（「明るくして」に 100 と up など）、
- * 絶対値がその方向に動くときだけ絶対値を使い、そうでなければ 1 段だけ動かす
- */
-export function targetBrightness(
-  current: number,
-  absolute: number | undefined,
-  change: "up" | "down" | undefined,
-): number | undefined {
-  if (!change) return absolute;
-  const agrees =
-    absolute !== undefined &&
-    (change === "up" ? absolute > current : absolute < current);
-  return agrees ? absolute : steppedBrightness(current, change);
-}
-
-/** 範囲の端で変えられなかったときの結果文 */
-export function brightnessLimitMessage(change: "up" | "down"): string {
-  return change === "up"
-    ? "明るさはすでに最大です。"
-    : "明るさはすでに一番暗くしています。";
-}
-
 /** 秒 → 「1時間30分」 */
 export function formatDuration(sec: number): string {
   const h = Math.floor(sec / 3600);
@@ -255,15 +169,6 @@ export function formatDuration(sec: number): string {
     [h && `${h}時間`, m && `${m}分`, s && `${s}秒`].filter(Boolean).join("") ||
     "0秒"
   );
-}
-
-/** set_display の結果文 */
-export function displayMessage(power?: boolean, brightness?: number): string {
-  if (power === false) return "画面を消しました。";
-  const level = brightness === undefined ? "" : `明るさを${brightness}%に`;
-  if (power === true)
-    return level ? `画面をつけて、${level}しました。` : "画面をつけました。";
-  return `${level}しました。`;
 }
 
 /** タイマーの結果文。ラベルが既定のときは「タイマーのタイマー」にならないようにする */
@@ -279,7 +184,8 @@ export function timerMessage(
 
 /**
  * LLM が出した引数をスキーマで検証する（LLM の出力は外部入力として扱う）。
- * 定義にない引数は捨てる。失敗したら LLM に返すエラー文
+ * 定義にない引数は拒否する（黙って捨てると、意図しない引数が混ざった提案を通してしまう）。
+ * 失敗したら LLM に返すエラー文
  */
 export function validateArgs(
   def: ToolDefinition,
@@ -290,6 +196,15 @@ export function validateArgs(
   }
   const input = raw as Args;
   const args: Args = {};
+  const unknown = Object.keys(input).filter(
+    (k) => !(k in def.parameters.properties),
+  );
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      error: `${unknown.join(", ")} という引数はありません。`,
+    };
+  }
   for (const [key, schema] of Object.entries(def.parameters.properties)) {
     const v = input[key];
     if (v === undefined || v === null) continue;
@@ -327,7 +242,10 @@ export function validateArgs(
   return { ok: true, args };
 }
 
-/** ツール呼び出しを検証・実行して結果（JSON 文字列）を返す */
+/**
+ * ツール呼び出しを検証・実行する。アシスタントのすべての経路（ローカル LLM、Gemini、高速パス）の実行の入口。
+ * 実行できるのは toolDefinitions にある能力だけ（それ以外は既定で拒否。capability-policy.md）
+ */
 export async function executeTool(
   name: string,
   rawArgs: unknown,
@@ -379,50 +297,6 @@ async function runTool(name: string, args: Args): Promise<string> {
       };
       if (env.co2 !== null) result.co2_ppm = env.co2;
       return JSON.stringify(result);
-    }
-    case "set_display": {
-      const power = args.power as boolean | undefined;
-      const change = args.brightness_change as "up" | "down" | undefined;
-      let brightness = args.brightness as number | undefined;
-      if (power === undefined && brightness === undefined && !change) {
-        return JSON.stringify({
-          error:
-            "power か brightness か brightness_change を指定してください。",
-          retry: true,
-        });
-      }
-      // バックライトに明るさを書くと画面がつく。「暗くして」で画面がついてはいけない
-      if (power === undefined && !isDisplayOn()) {
-        return JSON.stringify({ ok: true, result: DISPLAY_OFF_MESSAGE });
-      }
-      if (change) {
-        const current = await getBrightness();
-        if (current === null) {
-          return JSON.stringify({
-            error: "現在の明るさを取得できませんでした。",
-          });
-        }
-        const next = targetBrightness(current, brightness, change)!;
-        if (next === current && power === undefined) {
-          return JSON.stringify({
-            ok: true,
-            brightness: current,
-            result: brightnessLimitMessage(change),
-          });
-        }
-        brightness = next;
-      }
-      if (power !== undefined) await setPower(power);
-      if (brightness !== undefined && power !== false) {
-        suppressAutoBrightness();
-        await setBrightness(brightness);
-      }
-      return JSON.stringify({
-        ok: true,
-        power,
-        brightness,
-        result: displayMessage(power, brightness),
-      });
     }
     case "stop_audio": {
       if (audioPlayer.getPlaybackState() === "idle") {

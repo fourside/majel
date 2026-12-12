@@ -45,6 +45,12 @@ export interface Variant {
 
 const v1Tools = phase1.tools.map((t) => t.function);
 
+/** v3 tools and prompt as evaluated in phase 4, frozen in t3.json (snapshot-t3.ts) */
+const phase4 = JSON.parse(readFileSync(new URL("t3.json", import.meta.url), "utf8")) as {
+  system: string;
+  tools: ToolDefinition[];
+};
+
 /** v2 tools and prompt as evaluated in phase 3, frozen in t2.json (snapshot-t2.ts) */
 const phase3 = JSON.parse(readFileSync(new URL("t2.json", import.meta.url), "utf8")) as {
   system: string;
@@ -56,6 +62,8 @@ export const VARIANTS: Record<string, Variant> = {
   "t1-p1rules": { system: withRules(phase1.system), tools: v1Tools },
   "t2-p2norules": { system: withoutRules(phase3.system), tools: phase3.tools },
   "t2-p2": { system: withRules(phase3.system), tools: phase3.tools },
-  /** phase 4 tool contract (relative brightness, explicit resume, timer replacement wording) */
-  t3: { system: SYSTEM_PROMPT, tools: toolDefinitions },
+  /** phase 4 tool contract (relative brightness, explicit resume, timer replacement wording), frozen in t3.json */
+  t3: { system: phase4.system, tools: phase4.tools },
+  /** phase 5: the assistant's capabilities only (no display tool) */
+  t5: { system: SYSTEM_PROMPT, tools: toolDefinitions },
 };
