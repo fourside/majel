@@ -40,6 +40,8 @@ const { values: a } = parseArgs({
     "raw-log": { type: "string" },
     /** extra case files (e.g. MASSIVE-derived cases kept outside the repo's case files) */
     cases: { type: "string", multiple: true },
+    /** case set: "" = the original files next to this script, "v5" = phase 5 expectations (v5/) */
+    "case-set": { type: "string", default: "" },
     /** python with hassil: run the deterministic fast path (fastpath/parse.py) before the usual path */
     "fast-path": { type: "string" },
   },
@@ -62,13 +64,14 @@ interface Case {
   overrides?: Record<string, unknown>;
   turns: { user: string; expect: Expect }[];
 }
+const caseDir = a["case-set"] ? `${a["case-set"]}/` : "";
 const caseFiles = [
   "cases.jsonl",
   ...(a.holdout
-    ? ["holdout-p3.jsonl", "holdout-p4.jsonl"].filter((f) => existsSync(new URL(f, import.meta.url)))
+    ? ["holdout-p3.jsonl", "holdout-p4.jsonl"].filter((f) => existsSync(new URL(caseDir + f, import.meta.url)))
     : []),
 ];
-const cases: Case[] = [...caseFiles.map((f) => new URL(f, import.meta.url)), ...(a.cases ?? [])]
+const cases: Case[] = [...caseFiles.map((f) => new URL(caseDir + f, import.meta.url)), ...(a.cases ?? [])]
   .flatMap((f) => readFileSync(f, "utf8").split("\n"))
   .filter(Boolean)
   .map((l) => JSON.parse(l))

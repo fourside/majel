@@ -8,8 +8,10 @@ import { judgeTurn } from "./judge.ts";
 import { createWorld } from "./world.ts";
 import { VARIANTS } from "./variants.ts";
 
+// CASE_SET=v5 judges against the phase 5 expectations (v5/), keeping the original files untouched
+const caseDir = process.env.CASE_SET ? `${process.env.CASE_SET}/` : "";
 const caseFiles = ["cases.jsonl", "holdout-p3.jsonl", "holdout-p4.jsonl"]
-  .map((f) => new URL(f, import.meta.url))
+  .map((f) => new URL(caseDir + f, import.meta.url))
   .filter((u) => existsSync(u));
 const cases = new Map(
   caseFiles
