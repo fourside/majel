@@ -17,6 +17,9 @@ export const READ_HOLD_MS = 5000;
 export const TYPE_MS_PER_CHAR = 30;
 /** Woken but nothing was asked: close quickly */
 export const EMPTY_HOLD_MS = 800;
+/** The reply stays up until voice reports the conversation done (after it is read aloud);
+ *  close anyway if that never comes (voice restarted, or a reply requested without voice) */
+export const ANSWER_MAX_MS = 120_000;
 
 let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -41,6 +44,12 @@ export function onVoicePhase(phase: Phase, response?: string): void {
   }
   cancelClose();
   voiceView.value = phase === "speaking" ? "answer" : "waiting";
+  if (phase === "speaking") {
+    closeTimer = setTimeout(() => {
+      closeTimer = null;
+      voiceView.value = "idle";
+    }, ANSWER_MAX_MS);
+  }
 }
 
 /** For tests */

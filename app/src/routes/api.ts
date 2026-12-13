@@ -160,10 +160,11 @@ apiRoutes.post("/voice", async (c) => {
     return c.json({ transcription: text, response, skipFollowup });
   } catch (e) {
     console.error("voice error:", e);
-    return c.json({ error: "LLM request failed" }, 502);
-  } finally {
     broadcast("status", { phase: "done" });
+    return c.json({ error: "LLM request failed" }, 502);
   }
+  // 成功時の会話終了（done）は voice が読み上げと聞き返しを終えてから /voice/phase で送る。
+  // ここで送ると、読み上げの途中で画面の返事が閉じる
 });
 
 /** ディスプレイ明るさ設定 */
