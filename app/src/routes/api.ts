@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { endsConversation } from "../services/social.ts";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory, configuredChatOptions } from "../services/llm.ts";
@@ -83,14 +84,6 @@ apiRoutes.post("/voice/phase", async (c) => {
   broadcast("status", { phase });
   return c.json({ displayOn: isDisplayOn() });
 });
-
-/** 会話を終える一言（それだけの発話）。返事はするが、続きは聞かない */
-const CONVERSATION_END =
-  /^(?:(?:あ|うん|はい|ええ|じゃあ|じゃ)[、,\s]*)?(?:ありがとう(?:ございます|ございました)?(?:ね|よ)?|ありがと[うー]?|有難う|サンキュー|どうも(?:ありがとう)?|もういい(?:よ|や|です)?|もう大丈夫(?:です)?|大丈夫(?:です)?|結構です|いらない|おしまい|以上(?:です)?|終わり|おわり|ストップ|バイバイ|じゃあね|またね|おやすみ(?:なさい)?)[。、！!．.ー〜\s]*$/;
-
-export function endsConversation(text: string): boolean {
-  return CONVERSATION_END.test(text.trim());
-}
 
 /** 音声アシスタントへの依頼文の上限（文字数） */
 const MAX_VOICE_TEXT = 500;
