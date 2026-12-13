@@ -1,0 +1,12 @@
+{"model":"Irodori-TTS-1.3B-MF-v5-Q8_0","uptime":"0.56 2.09 2.94 1/851 953666","temp":"temp=47.7'C","throttled":"throttled=0x0"}
+{"voice":"scripts/majel-v1.voice.gguf","device":"CPU","attention":"two matrix products","encoding":0.155}
+{"text":"承知しました。","tokens":4,"frames":35,"seconds":1.40,"total":10.235,"time_to_first_audio":5.042,"text_and_condition":0.0475,"sampling":1.465,"codec":8.722,"first_window":3.5289,"rtfx":0.14}
+{"text":"おはようございます。現在時刻は午前七時三十分です。","tokens":13,"frames":120,"seconds":4.80,"total":34.949,"time_to_first_audio":5.062,"text_and_condition":0.2181,"sampling":4.485,"codec":30.245,"first_window":0.3589,"rtfx":0.14}
+{"model":"Irodori-TTS-1.3B-MF-v5-Q4_K","uptime":"3.33 2.61 3.03 1/854 953739","temp":"temp=63.1'C","throttled":"throttled=0x0"}
+{"voice":"scripts/majel-v1.voice.gguf","device":"CPU","attention":"two matrix products","encoding":0.136}
+{"text":"承知しました。","tokens":4,"frames":34,"seconds":1.36,"total":9.229,"time_to_first_audio":4.382,"text_and_condition":0.0435,"sampling":1.188,"codec":7.997,"first_window":3.1510,"rtfx":0.15}
+{"text":"おはようございます。現在時刻は午前七時三十分です。","tokens":13,"frames":121,"seconds":4.84,"total":34.634,"time_to_first_audio":4.773,"text_and_condition":0.1833,"sampling":3.908,"codec":30.542,"first_window":0.6814,"rtfx":0.14}
+{"model":"Irodori-TTS-866M-MF-v4.1-Q8_0","uptime":"4.79 3.32 3.24 2/852 953834","temp":"temp=64.2'C","throttled":"throttled=0x0"}
+{"voice":"scripts/majel-v1.voice.gguf","device":"CPU","attention":"two matrix products","encoding":0.153}
+{"text":"承知しました。","tokens":4,"frames":63,"seconds":2.52,"total":17.632,"time_to_first_audio":5.469,"text_and_condition":0.0466,"sampling":2.237,"codec":15.347,"first_window":3.1854,"rtfx":0.14}
+{"text":"おはようございます。現在時刻は午前七時三十分です。","tokens":13,"frames":137,"seconds":5.48,"total":33.277,"time_to_first_audio":7.879,"text_and_condition":0.1177,"sampling":4.635,"codec":28.524,"first_window":3.1264,"rtfx":0.16}
