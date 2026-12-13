@@ -1,4 +1,9 @@
-import { lastTranscription, responseError, responseText } from "../signals.ts";
+import {
+  lastTranscription,
+  responseError,
+  responseText,
+  statusPhase,
+} from "../signals.ts";
 import { voiceView } from "../voice.ts";
 import { ResponseView } from "./Response.tsx";
 import styles from "./VoicePanel.module.css";
@@ -12,7 +17,21 @@ export function VoicePanel() {
       user={lastTranscription.value}
       text={responseText.value}
       error={responseError.value}
-    />
+    >
+      {statusPhase.value === "followup" && <FollowUp />}
+    </ResponseView>
+  );
+}
+
+/** The reply has been read aloud and MAJEL listens on: say so, so the next request needs no wake word. */
+export function FollowUp() {
+  return (
+    <div class={styles.followup} role="status">
+      <span class={styles.block} />
+      <span class={styles.block} />
+      <span class={styles.block} />
+      <span class={styles.followupLabel}>つづけてどうぞ</span>
+    </div>
   );
 }
 

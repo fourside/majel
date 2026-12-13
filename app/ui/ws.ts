@@ -42,6 +42,7 @@ const PHASES = new Set<string>([
   "transcribing",
   "thinking",
   "speaking",
+  "followup",
   "done",
 ]);
 

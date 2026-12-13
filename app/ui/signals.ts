@@ -5,6 +5,7 @@ export type Phase =
   | "transcribing"
   | "thinking"
   | "speaking"
+  | "followup"
   | "done";
 
 export interface SensorData {

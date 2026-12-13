@@ -77,3 +77,19 @@ test("voice > without done, any view closes after the longest wait", () => {
     assert.equal(voiceView.value, "idle", phase);
   }
 });
+
+test("voice > while MAJEL listens for a follow-up, the reply stays up", () => {
+  onVoicePhase("thinking");
+  onVoicePhase("speaking");
+  onVoicePhase("followup");
+  assert.equal(voiceView.value, "answer");
+  mock.timers.tick(PHASE_MAX_MS - 1);
+  assert.equal(voiceView.value, "answer");
+  onVoicePhase("thinking");
+  assert.equal(voiceView.value, "waiting");
+});
+
+test("voice > a follow-up with no reply on screen waits", () => {
+  onVoicePhase("followup");
+  assert.equal(voiceView.value, "waiting");
+});
