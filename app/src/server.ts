@@ -14,20 +14,16 @@ import {
 } from "./security.ts";
 export const app = new Hono();
 
-/** main.ts で serve() 後に呼び、HTTP サーバーへ WebSocket を接続する */
 export const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({
   app,
 });
 
-// ミドルウェア
 app.use("*", logger());
 app.use("*", hostOriginGuard(parseAllowedHosts(config.allowedHosts)));
 app.use("/api/*", requireJsonBody);
 
-// API ルート
 app.route("/api", apiRoutes);
 
-// WebSocket
 app.get(
   "/ws",
   upgradeWebSocket(() =>
@@ -38,9 +34,6 @@ app.get(
   ),
 );
 
-// HTML / JS / CSS は毎回再検証させる（変更がなければ 304）。
-// キャッシュの寿命をブラウザ任せにすると、デプロイ後のリロードで新しい index.html と
-// 古い main.js が組み合わさり、キオスクが真っ白になった（root 要素の変更時など）。
 const REVALIDATE = /(\/|\.html|\.js|\.css)$/;
 app.use("*", async (c, next) => {
   await next();
@@ -49,7 +42,6 @@ app.use("*", async (c, next) => {
   }
 });
 
-// 静的ファイル配信
 app.use(
   "/dist/*",
   serveStatic({

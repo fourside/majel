@@ -9,8 +9,6 @@ import {
 import { executeTool } from "./executor.ts";
 import { isDisplayOn } from "../services/display.ts";
 
-// ── the assistant's capabilities (capability-policy.md) ──
-
 test("toolDefinitions > all tools have name, description, and an object schema", () => {
   for (const tool of toolDefinitions) {
     assert.deepStrictEqual(typeof tool.name, "string");
@@ -89,35 +87,27 @@ test("executeTool > no tool call of any name or arguments turns the screen off",
   await executeTool("cancel_timer", {});
 });
 
-// ── executeTool ──
-
 test("executeTool > unknown tool returns error", async () => {
-  // Act
   const result = await executeTool("nonexistent_tool", {});
 
-  // Assert
   const parsed = JSON.parse(result);
   assert.deepStrictEqual(parsed.error, "Unknown tool: nonexistent_tool");
 });
 
 test("executeTool > get_current_time returns datetime string", async () => {
-  // Act
   const result = await executeTool("get_current_time", {});
 
-  // Assert
   const parsed = JSON.parse(result);
   assert.deepStrictEqual(typeof parsed.datetime, "string");
 });
 
 test("executeTool > set_timer converts the spoken duration in app code", async () => {
   try {
-    // Act
     const result = await executeTool("set_timer", {
       duration: "1時間半",
       label: "パスタ",
     });
 
-    // Assert
     assert.deepStrictEqual(JSON.parse(result), {
       result: "パスタのタイマーを1時間30分にセットしました。",
     });
@@ -141,18 +131,14 @@ test("executeTool > set_timer replaces a running timer", async () => {
 });
 
 test("executeTool > set_timer asks back when the duration is not understood", async () => {
-  // Act
   const result = await executeTool("set_timer", { duration: "いちじかん" });
 
-  // Assert
   assert.match(JSON.parse(result).error, /聞き返して/);
 });
 
-test("executeTool > get_environment returns error when no sensor data", async () => {
-  // Act (no sensor data has been polled)
+test("executeTool > get_environment returns error when no sensor data has been polled", async () => {
   const result = await executeTool("get_environment", {});
 
-  // Assert
   const parsed = JSON.parse(result);
   assert.deepStrictEqual(
     parsed.error,
@@ -170,11 +156,8 @@ test("executeTool > invalid arguments are rejected before running the tool", asy
   );
 });
 
-// ── validateArgs ──
-
 const timer = toolDefinitions.find((t) => t.name === "set_timer")!;
-/** a schema with a number range and an enum, to test those checks without a real tool */
-const probe: ToolDefinition = {
+const rangeAndEnumProbe: ToolDefinition = {
   name: "probe",
   description: "test only",
   parameters: {
@@ -194,11 +177,11 @@ test("validateArgs > rejects non-object arguments", () => {
 });
 
 test("validateArgs > rejects out-of-range numbers and values outside the enum", () => {
-  assert.deepStrictEqual(validateArgs(probe, { level: 150 }), {
+  assert.deepStrictEqual(validateArgs(rangeAndEnumProbe, { level: 150 }), {
     ok: false,
     error: "level は 0〜100 で指定してください。",
   });
-  assert.deepStrictEqual(validateArgs(probe, { mode: "c" }), {
+  assert.deepStrictEqual(validateArgs(rangeAndEnumProbe, { mode: "c" }), {
     ok: false,
     error: "mode は a か b で指定してください。",
   });

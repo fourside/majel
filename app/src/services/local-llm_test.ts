@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { NO_TOOL_HINT, startLocalSession } from "./local-llm.ts";
 import { toolDefinitions } from "../tools/definitions.ts";
 
-/** llama-server の代わり。受け取ったリクエスト本文を記録し、決まった message を返す */
 function fakeServer(messages: object[], status = 200) {
   const bodies: Record<string, any>[] = [];
   let i = 0;

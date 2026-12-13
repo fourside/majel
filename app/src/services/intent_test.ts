@@ -122,8 +122,6 @@ test("intent > ASR-style hiragana still routes", () => {
   assert.deepEqual(allowedOf("タイマー 3ぷん"), ["cancel_timer", "set_timer"]);
 });
 
-// ── 4C: what the utterance says about the operation, not only the domain ──
-
 test("intent > a negation followed by a request is a reason, not a refusal", () => {
   assert.equal(kindOf("タイマーもういらないから取り消して"), "act");
   const a = analyze("止めないで、むしろ一時停止して");
@@ -208,7 +206,7 @@ test("intent > 'never mind' after a timer cancels it", () => {
   assert.equal(kindOf("やっぱりなしで", new Set(["timer"])), "act");
 });
 
-test("intent > devices and music features MAJEL lacks win over a similar domain word", () => {
+test("intent > devices and music features MAJEL lacks win over a similar domain word; naming the screen or the timer keeps MAJEL's own target", () => {
   for (const t of [
     "照明を明るくして",
     "電気を暗く",
@@ -220,7 +218,6 @@ test("intent > devices and music features MAJEL lacks win over a similar domain 
   ]) {
     assert.equal(kindOf(t), "unsupported", t);
   }
-  // naming the screen or the timer keeps MAJEL's own target
   assert.equal(kindOf("3分のタイマーかけて、それと音楽止めといて"), "act");
   assert.equal(kindOf("この曲はなに"), "answer");
 });
@@ -261,14 +258,13 @@ test("intent > after 'not X but Y' the operation is read from Y", () => {
   );
 });
 
-test("intent > a follow-up to a declined screen request is declined too", () => {
+test("intent > a follow-up to a declined screen request is declined too; without that context it asks back", () => {
   const previous = { declined: new Set(["display"] as const) };
   assert.equal(route(analyze("やっぱりつけて", previous)).kind, "unsupported");
   assert.equal(
     route(analyze("あ、やっぱりつけて", previous)).kind,
     "unsupported",
   );
-  // without that context it asks back as before
   assert.equal(kindOf("やっぱりつけて"), "clarify");
   assert.equal(kindOf("暗いほうに"), "unsupported");
 });
@@ -283,8 +279,6 @@ test("analyze > taskRequest: a request to do something, not to talk", () => {
     false,
   );
 });
-
-// ── speech act (phase 6 review C3): a past-tense report is not a request ──
 
 test("route > reports in the past tense are answered, not acted on", () => {
   for (const t of [

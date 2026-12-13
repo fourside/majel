@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatSensorValue } from "./format.ts";
 
-// ── formatSensorValue ──
-
 test("formatSensorValue > null returns placeholder", () => {
   assert.deepStrictEqual(formatSensorValue(null, "°C"), "--°C");
 });

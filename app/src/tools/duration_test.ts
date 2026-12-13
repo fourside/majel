@@ -11,23 +11,25 @@ const cases: [string, number | null][] = [
   ["2分30秒", 150],
   ["1分半", 90],
   ["1.5時間", 5400],
-  ["３分", 180], // 全角数字
-  ["三分", 180], // 漢数字
+  ["３分", 180],
+  ["三分", 180],
   ["十五分", 900],
   ["二十五秒", 25],
-  ["5ふん", 300], // 音声認識のひらがな
+  ["5ふん", 300],
   ["10ぷん", 600],
   ["30びょう", 30],
-  ["いちじかん", null], // ひらがなの数字は扱わない（聞き返させる）
+  ["いちじかん", null],
   ["3 分", 180],
   ["1時間 30分", 5400],
   ["3分間", 180],
   ["半時間", null],
-  ["3", null], // 単位がない
+  ["3", null],
   ["", null],
   ["パスタ", null],
-  ["0分", null], // 0 秒のタイマーは無効
-  // 小さいモデルは英語で書くことがある
+  ["0分", null],
+];
+
+const englishFromSmallModels: [string, number | null][] = [
   ["3 minutes", 180],
   ["1 hour and 30 minutes", 5400],
   ["1.5 hours", 5400],
@@ -37,13 +39,12 @@ const cases: [string, number | null][] = [
   ["3 apples", null],
 ];
 
-for (const [input, want] of cases) {
+for (const [input, want] of [...cases, ...englishFromSmallModels]) {
   test(`parseDuration > ${JSON.stringify(input)} -> ${want}`, () => {
     assert.deepStrictEqual(parseDuration(input), want);
   });
 }
 
-// ── 数の表記: Python の高速パスと共通の仕様（fastpath/numerals_fixture.json）──
 import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import {
@@ -66,7 +67,6 @@ for (const [input, want] of fixture.cases) {
 }
 
 const DIGITS = ["", "", "二", "三", "四", "五", "六", "七", "八", "九"];
-/** 値から位取りの漢数字を作る（パーサとは別の、生成側の書き方） */
 function toKanji(n: number): string {
   const [th, h, t, o] = [
     Math.floor(n / 1000),

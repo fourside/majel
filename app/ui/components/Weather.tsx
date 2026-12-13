@@ -8,7 +8,6 @@ export interface WeatherData {
 }
 
 const REFRESH_MS = 10 * 60_000;
-/** A failed fetch (e.g. right after a deploy) retries soon instead of in 10 minutes */
 const RETRY_MS = 30_000;
 
 export function Weather() {
@@ -18,7 +17,6 @@ export function Weather() {
     let timer: ReturnType<typeof setTimeout>;
     const load = async () => {
       const data = await fetchWeather();
-      // keep the last good reading if a refresh fails
       if (data) setWeather(data);
       timer = setTimeout(load, data ? REFRESH_MS : RETRY_MS);
     };
@@ -45,7 +43,6 @@ export function WeatherView({ weather }: { weather: WeatherData | null }) {
           height="44"
         />
       ) : (
-        // no src means a broken-image icon; keep the row height instead
         <span class={styles.icon} />
       )}
       <span class={styles.temp}>{temp}</span>

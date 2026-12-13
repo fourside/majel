@@ -1,4 +1,3 @@
-/** ツール引数 1 つの JSON Schema（使う範囲だけ） */
 interface ParamSchema {
   type: "string" | "number" | "boolean";
   description: string;
@@ -15,7 +14,6 @@ export type Domain =
   | "audio"
   | "timer";
 
-/** LLM の function calling 用ツール定義（parameters は JSON Schema） */
 export interface ToolDefinition {
   name: string;
   description: string;
@@ -146,7 +144,6 @@ export const toolDefinitions: ToolDefinition[] = [
 
 export type Args = Record<string, unknown>;
 
-/** 秒 → 「1時間30分」 */
 export function formatDuration(sec: number): string {
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
@@ -157,7 +154,6 @@ export function formatDuration(sec: number): string {
   );
 }
 
-/** タイマーの結果文。ラベルが既定のときは「タイマーのタイマー」にならないようにする */
 export function timerMessage(
   sec: number,
   label: string | undefined,
@@ -168,11 +164,6 @@ export function timerMessage(
   return `${name}を${formatDuration(sec)}に${replaced ? "変更" : "セット"}しました。`;
 }
 
-/**
- * LLM が出した引数をスキーマで検証する（LLM の出力は外部入力として扱う）。
- * 定義にない引数は拒否する（黙って捨てると、意図しない引数が混ざった提案を通してしまう）。
- * 失敗したら LLM に返すエラー文
- */
 export function validateArgs(
   def: ToolDefinition,
   raw: unknown,

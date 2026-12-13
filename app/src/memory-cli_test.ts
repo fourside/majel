@@ -65,10 +65,10 @@ test("memory cli > an expiry is stored", () => {
 test("memory cli > never stores something other than what was typed", () => {
   const store = new MemoryStore(":memory:");
   for (const args of [
-    ["add", "note", "ゴミの日は", "火曜日"], // unquoted content
-    ["add", "note", "x", "--expires"], // no date
-    ["add", "note", "x", "--expire", "2026-12-20"], // typo
-    ["add", "note", "x", "--expires", "2026-12-01"], // past
+    ["add", "note", "ゴミの日は", "火曜日"],
+    ["add", "note", "x", "--expires"],
+    ["add", "note", "x", "--expire", "2026-12-20"],
+    ["add", "note", "x", "--expires", "2026-12-01"],
     ["remove", "0x1"],
     ["remove", "1", "2"],
   ]) {

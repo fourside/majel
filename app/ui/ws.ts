@@ -12,8 +12,6 @@ import {
 } from "./signals.ts";
 import { onVoicePhase } from "./voice.ts";
 
-// ── Message types ──
-
 interface SensorsMessage {
   type: "sensors";
   data: SensorData;
@@ -34,8 +32,6 @@ interface TimerMessage {
 }
 
 type WsMessage = SensorsMessage | StatusMessage | TimerMessage;
-
-// ── Type guards ──
 
 const PHASES = new Set<string>([
   "listening",
@@ -70,9 +66,6 @@ function isWsMessage(raw: unknown): raw is WsMessage {
   return false;
 }
 
-// ── Handlers ──
-
-/** Parse and handle a WebSocket message, updating the relevant signals. */
 export function handleWsMessage(raw: unknown): void {
   if (!isWsMessage(raw)) return;
 
@@ -96,13 +89,11 @@ export function handleWsMessage(raw: unknown): void {
   }
 }
 
-/** Called when the WebSocket connection opens successfully. */
 export function handleWsOpen(): void {
   isDisconnected.value = false;
   statusPhase.value = "done";
 }
 
-/** Called when the WebSocket connection closes. */
 export function handleWsClose(): void {
   isDisconnected.value = true;
 }

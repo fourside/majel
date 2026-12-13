@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { _evaluateSchedule, _isInRange, _timeToMinutes } from "./display.ts";
 
-// ── timeToMinutes ──
-
 test("timeToMinutes > 00:00 → 0", () => {
   assert.deepStrictEqual(_timeToMinutes("00:00"), 0);
 });
@@ -19,8 +17,6 @@ test("timeToMinutes > 12:30 → 750", () => {
 test("timeToMinutes > 23:59 → 1439", () => {
   assert.deepStrictEqual(_timeToMinutes("23:59"), 1439);
 });
-
-// ── isInRange ──
 
 test("isInRange > normal range: inside → true", () => {
   assert.deepStrictEqual(_isInRange(600, 360, 1320), true);
@@ -50,9 +46,6 @@ test("isInRange > boundary: end → false", () => {
   assert.deepStrictEqual(_isInRange(1320, 360, 1320), false);
 });
 
-// ── evaluateSchedule ──
-// config: OFF 01:00-06:00, ON otherwise (brightness handled by auto-brightness)
-
 test("evaluateSchedule > daytime 12:00 → power on", () => {
   assert.deepStrictEqual(_evaluateSchedule(720), { power: true });
 });
@@ -68,8 +61,6 @@ test("evaluateSchedule > evening 22:00 → power on", () => {
 test("evaluateSchedule > late night 00:30 → power on", () => {
   assert.deepStrictEqual(_evaluateSchedule(30), { power: true });
 });
-
-// 境界テスト
 
 test("evaluateSchedule > boundary 00:59 → ON", () => {
   assert.deepStrictEqual(_evaluateSchedule(59), { power: true });
