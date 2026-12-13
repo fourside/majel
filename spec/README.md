@@ -41,12 +41,14 @@ WebSocket の broadcast はサーバーの送信順に届き、届くまでの�
 | モデルの部分 | 実装 |
 | --- | --- |
 | `procs`、`mpvExits` | mpv プロセス。一時停止していなければ自分で終わる（アラームの再生が終わる）。`quit` を受けたら一時停止中でも終わる |
-| `mpvProcess`、`mpvExited`、`playback`、`watching` | `app/src/services/audio-player.ts` のモジュールの状態と、`play()` が登録する `finished.then` |
-| `threads` | `await` の途中にある呼び出し。`stop.ipc` → `stop.wait` は `stop()`、`ipc` は `pause()` / `resume()`、`ring.wait` はタイマーの `ring()` |
+| `mpvProcess`、`playback`、`exit` | `app/src/services/audio-player.ts` の `player` と、`play()` が登録する `finished.then` |
+| `threads`、`queue` | `exclusive` の順番待ちと、`await` の途中にある操作。`stop.ipc` → `stop.wait` は `quit()`、`ipc` は `switchTo()`、`ring.wait` はタイマーの `ring()` が再生の終わりを待っているところ |
 | `timer`、`ringGen` | `app/src/services/timer.ts` の `createTimer`（`ringGen` は `state === ringing` の同一性） |
 | `userCommands` | `app/src/tools/executor.ts` の `stop_audio` / `pause_audio` / `resume_audio`（音声コマンドは同時に 1 つ） |
 
-1 ステップは、JS で途中に別の処理が入りえない区間にあたる。`await` までの同期の部分は呼び出し側と同じステップにまとめる（`fire()` から `spawn` まで、`stop()` の IPC の送信まで）。mpv の `close` と `finished.then` は同じステップにする。IPC の宛先は送った時点でソケットを持っている mpv で、返ってくるまでの間に別の処理が入りうる。時間は持たず、タイマーはいつ鳴ってもよい（1 秒のタイマーもある）。
+`audio-player` の操作は `exclusive` で 1 つずつ順に動くので、操作の途中に入りうる外のできごとは mpv の終了と SIGTERM のタイマーだけになる。そのため `pause()` / `resume()` は、IPC が返ってきたときに同じ mpv がまだ再生中である場合だけ状態を変える。`stop()` は状態を書き換えず（`finished.then` が idle にする）、SIGTERM は止めようとした mpv にだけ送る。
+
+1 ステップは、JS で途中に別の処理が入りえない区間にあたる。mpv の `close` と `finished.then` は同じステップにする。IPC の宛先は送った時点でソケットを持っている mpv で、返ってくるまでの間に別の処理が入りうる。時間は持たず、タイマーはいつ鳴ってもよい（1 秒のタイマーもある）。
 
 ### 性質
 
