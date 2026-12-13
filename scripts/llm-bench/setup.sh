@@ -10,8 +10,6 @@ EOF
 }
 case ${1:-} in
   -h | --help) usage; exit 0 ;;
-  "") ;;
-  *) usage >&2; exit 2 ;;
 esac
 
 WORK=${WORK:-$HOME/llm-bench}

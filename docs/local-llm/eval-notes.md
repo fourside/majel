@@ -149,6 +149,8 @@
 
 ### massive/massive_cases.py
 
+- 変換の規則は、変換した出力を見る前に決めて固定した。dev のレビューのあとに一度だけ改め（`AMEND`）、それは test の分割を変換する前に行った（holdout の封印を保つため）
+
 - MASSIVE（https://github.com/alexa/massive）は人が書いた（クラウドで現地化した）データで CC BY 4.0。派生したケースの帰属表示はスクリプトの隣の NOTICE.md
 - Claude が作ったケースとは独立だが、翻訳された書き言葉の日本語で、タイマー・画面の言い回し、否定、仮定、複数ターンの対話はない
 - ラベル規則は変換した出力を見る前に決めた（git の履歴を参照）。calendar_* の相対時間・タイマーと、play_audiobook の一時停止・再開の除外は、dev（検証）のレビューの後、test split を変換する前に追加した
