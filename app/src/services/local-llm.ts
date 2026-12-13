@@ -1,6 +1,6 @@
 import { config } from "../config.ts";
 import type { LlmSession, SessionRequest, Turn } from "./llm.ts";
-import { pastToolResultContent, toolResultContent } from "./disposition.ts";
+import { pastToolResultText, toolResultValue } from "./disposition.ts";
 
 const TIMEOUT_MS = 30_000;
 const MAX_TOKENS = 100;
@@ -57,7 +57,7 @@ function parseArgs(json: string): unknown {
 
 function toMessages(turn: Turn, index: number): Message[] {
   if (turn.role === "user") return [{ role: "user", content: turn.text }];
-  const tools = (turn.tools ?? []).flatMap((ran, j): Message[] => {
+  const tools = (turn.tools ?? []).flatMap((attempt, j): Message[] => {
     const id = `h${index}_${j}`;
     return [
       {
@@ -68,13 +68,13 @@ function toMessages(turn: Turn, index: number): Message[] {
             id,
             type: "function",
             function: {
-              name: ran.call.name,
-              arguments: JSON.stringify(ran.call.args),
+              name: attempt.call.name,
+              arguments: JSON.stringify(attempt.call.args),
             },
           },
         ],
       },
-      { role: "tool", tool_call_id: id, content: pastToolResultContent(ran) },
+      { role: "tool", tool_call_id: id, content: pastToolResultText(attempt) },
     ];
   });
   return [...tools, { role: "assistant", content: turn.text }];
@@ -145,7 +145,7 @@ export function startLocalSession(
         messages.push({
           role: "tool",
           tool_call_id: d.call.id ?? d.call.name,
-          content: toolResultContent(d),
+          content: JSON.stringify(toolResultValue(d)),
         });
       }
     },

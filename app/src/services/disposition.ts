@@ -1,4 +1,11 @@
-import { type Done, type Receipt, receiptContent } from "../tools/receipt.ts";
+import {
+  type Done,
+  isRefusal,
+  type Receipt,
+  type Refusal,
+  receiptValue,
+  type Settled,
+} from "../tools/receipt.ts";
 import type { ToolCall } from "./llm.ts";
 
 export type Denial =
@@ -6,12 +13,20 @@ export type Denial =
   | { by: "verifier" }
   | { by: "capability" };
 
-export type Ran = { kind: "ran"; call: ToolCall; receipt: Receipt };
+export type Attempt =
+  | { kind: "executed"; call: ToolCall; receipt: Settled }
+  | { kind: "refused"; call: ToolCall; receipt: Refusal };
 
 export type Disposition =
-  | Ran
+  | Attempt
   | { kind: "repeated"; call: ToolCall; receipt: Done }
   | ({ kind: "denied"; call: ToolCall } & Denial);
+
+export function attempt(call: ToolCall, receipt: Receipt): Attempt {
+  return isRefusal(receipt)
+    ? { kind: "refused", call, receipt }
+    : { kind: "executed", call, receipt };
+}
 
 const UNAVAILABLE_TOOL_ERROR =
   "このツールは今は使えません。ツールを使わずに、ほかの質問にだけ答えてください。";
@@ -21,20 +36,23 @@ const VERIFIER_DENIED_ERROR =
 
 const MAX_RESULT_IN_HISTORY = 300;
 
-function denialContent(denial: Denial): string {
+function denialValue(denial: Denial): object {
   const error =
     denial.by === "gate"
       ? denial.reason
       : denial.by === "verifier"
         ? VERIFIER_DENIED_ERROR
         : UNAVAILABLE_TOOL_ERROR;
-  return JSON.stringify({ error, retry: true });
+  return { error, retry: true };
 }
 
-export function toolResultContent(d: Disposition): string {
-  return d.kind === "denied" ? denialContent(d) : receiptContent(d.receipt);
+export function toolResultValue(d: Disposition): object {
+  return d.kind === "denied" ? denialValue(d) : receiptValue(d.receipt);
 }
 
-export function pastToolResultContent(ran: Ran): string {
-  return receiptContent(ran.receipt).slice(0, MAX_RESULT_IN_HISTORY);
+export function pastToolResultText(a: Attempt): string {
+  return JSON.stringify(receiptValue(a.receipt)).slice(
+    0,
+    MAX_RESULT_IN_HISTORY,
+  );
 }

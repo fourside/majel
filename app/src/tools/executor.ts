@@ -50,7 +50,7 @@ async function runTool(name: string, args: Args): Promise<Receipt> {
       const days = await getForecast(resolved.place).catch(() => []);
       return {
         kind: "read",
-        tool: "get_weather",
+        of: "weather",
         data: {
           ...now,
           ...(days[0] && { today: forecastSummary(days[0]) }),
@@ -71,7 +71,7 @@ async function runTool(name: string, args: Args): Promise<Receipt> {
       });
       return {
         kind: "read",
-        tool: "get_current_time",
+        of: "time",
         data: { datetime: formatted },
       };
     }
@@ -91,7 +91,7 @@ async function runTool(name: string, args: Args): Promise<Receipt> {
         timestamp: env.timestamp,
         ...(env.co2 !== null && { co2_ppm: env.co2 }),
       };
-      return { kind: "read", tool: "get_environment", data };
+      return { kind: "read", of: "environment", data };
     }
     case "stop_audio": {
       if (audioPlayer.getPlaybackState() === "idle") {

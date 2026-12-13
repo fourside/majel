@@ -103,7 +103,7 @@ test("executeTool > stopping with nothing playing is done but changes nothing", 
 test("executeTool > get_current_time reads a datetime string", async () => {
   const receipt = await executeTool("get_current_time", {});
 
-  assert.ok(receipt.kind === "read" && receipt.tool === "get_current_time");
+  assert.ok(receipt.kind === "read" && receipt.of === "time");
   assert.deepStrictEqual(typeof receipt.data.datetime, "string");
 });
 

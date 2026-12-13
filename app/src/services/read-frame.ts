@@ -111,20 +111,16 @@ export function normalizeFrame(
 export function weatherSentence(
   r: WeatherReading,
   day: "今日" | "明日",
-  fallbackLocation: string,
 ): string {
-  const location =
-    typeof r.location === "string" ? r.location : fallbackLocation;
   const summary = day === "明日" ? r.tomorrow : r.today;
-  if (typeof summary === "string")
-    return `${location}の${day}は${summary}です。`;
+  if (summary !== undefined) return `${r.location}の${day}は${summary}です。`;
   if (
     day === "今日" &&
-    typeof r.weatherDescription === "string" &&
-    typeof r.temperature === "number"
+    r.weatherDescription !== undefined &&
+    r.temperature !== undefined
   )
-    return `${location}は今${r.weatherDescription}、気温は${r.temperature}度です。`;
-  return `${location}の${day}の予報は取れませんでした。`;
+    return `${r.location}は今${r.weatherDescription}、気温は${r.temperature}度です。`;
+  return `${r.location}の${day}の予報は取れませんでした。`;
 }
 
 export function plainChat(text: string): boolean {

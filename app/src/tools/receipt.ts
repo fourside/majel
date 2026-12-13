@@ -1,5 +1,3 @@
-import type { WeatherData } from "../services/weather.ts";
-
 export interface TimeReading {
   datetime: string;
 }
@@ -9,19 +7,22 @@ export interface EnvironmentReading {
   humidity: number | null;
   pressure: number | null;
   light: number | null;
-  timestamp: string | null;
+  timestamp?: string | null;
   co2_ppm?: number;
 }
 
-export type WeatherReading = WeatherData & {
+export interface WeatherReading {
+  location: string;
   today?: string;
   tomorrow?: string;
-};
+  weatherDescription?: string;
+  temperature?: number;
+}
 
-export type Reading =
-  | { kind: "read"; tool: "get_current_time"; data: TimeReading }
-  | { kind: "read"; tool: "get_environment"; data: EnvironmentReading }
-  | { kind: "read"; tool: "get_weather"; data: WeatherReading };
+export type Read =
+  | { kind: "read"; of: "time"; data: TimeReading }
+  | { kind: "read"; of: "environment"; data: EnvironmentReading }
+  | { kind: "read"; of: "weather"; data: WeatherReading };
 
 export interface Done {
   kind: "done";
@@ -29,30 +30,35 @@ export interface Done {
   spoken: string;
 }
 
-export type Receipt =
+export type Settled =
   | Done
-  | Reading
+  | Read
   | { kind: "ask"; question: string }
+  | { kind: "failed"; reason: string };
+
+export type Refusal =
   | { kind: "invalid"; hint: string }
-  | { kind: "failed"; reason: string }
   | { kind: "unknown"; tool: string };
 
-export function receiptContent(receipt: Receipt): string {
+export type Receipt = Settled | Refusal;
+
+export function isRefusal(receipt: Receipt): receipt is Refusal {
+  return receipt.kind === "invalid" || receipt.kind === "unknown";
+}
+
+export function receiptValue(receipt: Receipt): object {
   switch (receipt.kind) {
     case "done":
-      return JSON.stringify({ result: receipt.spoken });
+      return { result: receipt.spoken };
     case "read":
-      return JSON.stringify(receipt.data);
+      return receipt.data;
     case "ask":
-      return JSON.stringify({
-        error: "place not resolved",
-        ask: receipt.question,
-      });
+      return { error: "place not resolved", ask: receipt.question };
     case "invalid":
-      return JSON.stringify({ error: receipt.hint, retry: true });
+      return { error: receipt.hint, retry: true };
     case "failed":
-      return JSON.stringify({ error: receipt.reason });
+      return { error: receipt.reason };
     case "unknown":
-      return JSON.stringify({ error: `Unknown tool: ${receipt.tool}` });
+      return { error: `Unknown tool: ${receipt.tool}` };
   }
 }

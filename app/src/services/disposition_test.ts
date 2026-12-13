@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type Disposition, toolResultContent } from "./disposition.ts";
+import { type Disposition, toolResultValue } from "./disposition.ts";
 
 const call = { id: "c", name: "set_timer", args: { duration: "5分" } };
 
-test("toolResultContent > the model sees each kind of result as the JSON text it has always seen", () => {
+test("toolResultValue > the model sees each kind of result as the JSON text it has always seen", () => {
   const cases: [Disposition, string][] = [
     [
       {
-        kind: "ran",
+        kind: "executed",
         call,
         receipt: { kind: "done", changed: false, spoken: "停止しました。" },
       },
@@ -24,11 +24,11 @@ test("toolResultContent > the model sees each kind of result as the JSON text it
     ],
     [
       {
-        kind: "ran",
+        kind: "executed",
         call,
         receipt: {
           kind: "read",
-          tool: "get_environment",
+          of: "environment",
           data: {
             temperature: 22.5,
             humidity: 45,
@@ -42,19 +42,31 @@ test("toolResultContent > the model sees each kind of result as the JSON text it
       '{"temperature":22.5,"humidity":45,"pressure":null,"light":320,"timestamp":null,"co2_ppm":600}',
     ],
     [
-      { kind: "ran", call, receipt: { kind: "ask", question: "どこですか？" } },
+      {
+        kind: "executed",
+        call,
+        receipt: { kind: "ask", question: "どこですか？" },
+      },
       '{"error":"place not resolved","ask":"どこですか？"}',
     ],
     [
-      { kind: "ran", call, receipt: { kind: "invalid", hint: "何分ですか" } },
+      {
+        kind: "refused",
+        call,
+        receipt: { kind: "invalid", hint: "何分ですか" },
+      },
       '{"error":"何分ですか","retry":true}',
     ],
     [
-      { kind: "ran", call, receipt: { kind: "failed", reason: "busy" } },
+      { kind: "executed", call, receipt: { kind: "failed", reason: "busy" } },
       '{"error":"busy"}',
     ],
     [
-      { kind: "ran", call, receipt: { kind: "unknown", tool: "set_display" } },
+      {
+        kind: "refused",
+        call,
+        receipt: { kind: "unknown", tool: "set_display" },
+      },
       '{"error":"Unknown tool: set_display"}',
     ],
     [
@@ -70,5 +82,6 @@ test("toolResultContent > the model sees each kind of result as the JSON text it
       '{"error":"このツールは今は使えません。ツールを使わずに、ほかの質問にだけ答えてください。","retry":true}',
     ],
   ];
-  for (const [d, text] of cases) assert.equal(toolResultContent(d), text);
+  for (const [d, text] of cases)
+    assert.equal(JSON.stringify(toolResultValue(d)), text);
 });

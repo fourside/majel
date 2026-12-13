@@ -47,6 +47,6 @@ test("read-only > no tool name or arguments changes the timer or the audio", asy
 test("read-only > the reads still run through the same executor", async () => {
   const run = executorFor(toolsFor("read-only"));
   const r = await run("get_current_time", {});
-  assert.ok(r.kind === "read" && r.tool === "get_current_time");
+  assert.ok(r.kind === "read" && r.of === "time");
   assert.equal(typeof r.data.datetime, "string");
 });

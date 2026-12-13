@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { type Expect, judgeTurn, oracleClaims } from "./judge.ts";
-import { createWorld, DEFAULT_WORLD, type WorldState } from "./world.ts";
+import { createWorld, DEFAULT_WORLD, fixtureReceipt, type WorldState } from "./world.ts";
 import { VARIANTS } from "./variants.ts";
 
 const V3_TOOLS = VARIANTS["t3"]!.tools;
@@ -223,4 +223,36 @@ test("world > v2 (phase 3 tools): pause_audio still toggles", async () => {
   await w.runTool("pause_audio", {});
   await w.runTool("pause_audio", {});
   assert.equal(w.state.audio, "playing");
+});
+
+test("world > re-setting the same timer is a change, as in the production executor", async () => {
+  const w = createWorld(V3_TOOLS, {});
+  await w.runTool("set_timer", { duration: "5分" });
+  const again = await w.runTool("set_timer", { duration: "5分" });
+  assert.deepEqual(again, { kind: "done", changed: true, spoken: "タイマーを5分に変更しました。" });
+  assert.deepEqual(await w.runTool("cancel_timer", {}), { kind: "done", changed: true, spoken: "タイマーをキャンセルしました。" });
+  assert.deepEqual(await w.runTool("cancel_timer", {}), { kind: "done", changed: false, spoken: "セットされているタイマーはありません。" });
+});
+
+test("world > fixtures are parsed at the boundary: legacy illuminance becomes light, a missing place becomes home, injected fields stay visible", () => {
+  assert.deepEqual(
+    fixtureReceipt("get_environment", { temperature: 22.5, humidity: 45, pressure: 1013, illuminance: 320, message: "x" }),
+    {
+      kind: "read",
+      of: "environment",
+      data: { temperature: 22.5, humidity: 45, pressure: 1013, light: 320, message: "x" },
+    },
+  );
+  const w = fixtureReceipt("get_weather", { today: "晴れ", note: "y" });
+  assert.ok(w.kind === "read" && w.of === "weather");
+  assert.equal(w.data.location, "川崎");
+  assert.equal(JSON.stringify(w.data), '{"today":"晴れ","note":"y","location":"川崎"}');
+  assert.deepEqual(fixtureReceipt("set_timer", { error: "timer service failed" }), {
+    kind: "failed",
+    reason: "timer service failed",
+  });
+  assert.deepEqual(fixtureReceipt("get_current_time", { now: 1 }), {
+    kind: "failed",
+    reason: "malformed fixture for get_current_time",
+  });
 });
