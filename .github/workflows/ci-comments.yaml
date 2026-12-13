@@ -1,0 +1,25 @@
+name: CI Comments
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  comments:
+    name: No new comments
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26.14.0"
+
+      - run: node --test scripts/check-comments_test.ts
+
+      - run: node scripts/check-comments.ts "origin/${{ github.base_ref }}"
