@@ -73,18 +73,13 @@ export function runMemoryCli(
       | { kind: "typed"; at: string }
       | { kind: "kept"; at: string },
   ) => {
-    const r = parseMemoryInput({
+    if (expiry.kind === "typed" && Date.parse(expiry.at) <= now().getTime())
+      return { ok: false as const, error: "expiresAt is in the past" };
+    return parseMemoryInput({
       kind,
       content,
       ...(expiry.kind !== "none" && { expiresAt: expiry.at }),
     });
-    if (
-      r.ok &&
-      expiry.kind === "typed" &&
-      Date.parse(r.value.expiresAt!) <= now().getTime()
-    )
-      return { ok: false as const, error: "expiresAt is in the past" };
-    return r;
   };
   const [cmd, ...rest] = args;
   switch (cmd) {

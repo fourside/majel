@@ -285,6 +285,7 @@ test("getWeather > two names for the same coordinates each get their own name, f
     _weatherCache.clear();
     const a = await getWeather({
       name: "川崎",
+      region: "神奈川県",
       latitude: 35.53,
       longitude: 139.7,
     });
@@ -294,7 +295,9 @@ test("getWeather > two names for the same coordinates each get their own name, f
       longitude: 139.7,
     });
     assert.equal(a.location, "川崎");
+    assert.equal(a.region, "神奈川県");
     assert.equal(b.location, "自宅");
+    assert.equal(b.region, undefined);
     assert.equal(fetches, 1);
   } finally {
     globalThis.fetch = originalFetch;
