@@ -22,10 +22,12 @@ done
 has_app=false
 has_sensors=false
 has_voice=false
+has_fastpath=false
 
 while IFS= read -r f; do
   case "$f" in
-    app/*) has_app=true ;;
+    app/* | scripts/*) has_app=true ;;
+    fastpath/*) has_fastpath=true ;;
     sensors/*) has_sensors=true ;;
     voice/*) has_voice=true ;;
   esac
@@ -50,6 +52,11 @@ fi
 
 echo "▶ Checking for new comments..."
 node "$root/scripts/check-comments.ts" || exit_code=1
+
+if $has_fastpath; then
+  echo "▶ Checking fastpath..."
+  "$root/scripts/check-fastpath.sh" || exit_code=1
+fi
 
 if [ $exit_code -ne 0 ]; then
   echo "❌ Pre-push checks failed"

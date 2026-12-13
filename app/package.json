@@ -7,7 +7,7 @@
     "build": "node ui/build.ts",
     "dev": "node ui/build.ts --watch & node --env-file-if-exists=.env --watch src/main.ts",
     "mock:sensors": "node scripts/mock_sensors.ts",
-    "test": "node --test \"src/**/*_test.ts\" \"static/lib/**/*_test.ts\" \"ui/**/*_test.ts\"",
+    "test": "node --test \"src/**/*_test.ts\" \"static/lib/**/*_test.ts\" \"ui/**/*_test.ts\" \"../scripts/**/*_test.ts\"",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
     "fmt": "oxfmt",

@@ -20,6 +20,7 @@ jobs:
           filters: |
             app:
               - 'app/**'
+              - 'scripts/**'
 
   app:
     name: App (Node)

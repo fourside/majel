@@ -14,6 +14,7 @@ jobs:
     outputs:
       sensors: ${{ steps.filter.outputs.sensors }}
       voice: ${{ steps.filter.outputs.voice }}
+      fastpath: ${{ steps.filter.outputs.fastpath }}
     steps:
       - uses: dorny/paths-filter@v4.0.3
         id: filter
@@ -23,6 +24,8 @@ jobs:
               - 'sensors/**'
             voice:
               - 'voice/**'
+            fastpath:
+              - 'fastpath/**'
 
   sensors:
     name: Sensors (Python)
@@ -43,3 +46,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
       - run: scripts/check-python.sh voice
+
+  fastpath:
+    name: Fast path (Python)
+    needs: changes
+    if: needs.changes.outputs.fastpath == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: scripts/check-fastpath.sh
