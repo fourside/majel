@@ -1,9 +1,16 @@
-import { mock, test } from "node:test";
+import { after, mock, test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import type { WSContext } from "hono/ws";
 
 // /api/voice はキーがないと 503 を返すので、import 前にダミーを設定する（外部 API は mock）
 process.env.GEMINI_API_KEY ??= "test-key";
+// 永続メモリを有効にして起動する（provider は既定の gemini）: /api/voice が記憶を外に出さないことを確かめる
+const memoryDir = mkdtempSync(join(tmpdir(), "majel-server-mem-"));
+process.env.MEMORY_DB = join(memoryDir, "memory.db");
+after(() => rmSync(memoryDir, { recursive: true, force: true }));
 const { app } = await import("./server.ts");
 const { wsEvents } = await import("./routes/ws.ts");
 
@@ -233,5 +240,47 @@ test("voice > a closing word gets its reply but no follow-up", async () => {
     const body = await (await app.request(postVoice({ text }))).json();
     assert.deepStrictEqual(body.skipFollowup, skip, text);
   }
+  mock.restoreAll();
+});
+
+// ── 永続メモリ: HTTP の管理 API はない（管理は memory-cli.ts だけ） ──
+
+test("memory > no HTTP route can list, add, change or delete memories", async () => {
+  for (const [method, path] of [
+    ["GET", "/api/memory"],
+    ["POST", "/api/memory"],
+    ["PUT", "/api/memory/1"],
+    ["DELETE", "/api/memory/1"],
+  ] as const) {
+    // Host は正しく、Origin のない直接の HTTP クライアント
+    const res = await app.request(
+      req(path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(method === "POST" || method === "PUT"
+          ? { body: JSON.stringify({ kind: "note", content: "x" }) }
+          : {}),
+      }),
+    );
+    assert.deepStrictEqual(res.status, 404, `${method} ${path}`);
+  }
+});
+
+test("memory > with Gemini, /api/voice sends no memory even when memory is on", async () => {
+  const { MemoryStore } = await import("./services/memory.ts");
+  const cli = new MemoryStore(process.env.MEMORY_DB!);
+  cli.add({ kind: "preference", content: "CANARY-91c2 朝の飲み物は紅茶" });
+  cli.close();
+  const bodies: string[] = [];
+  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(String(init.body));
+    return Response.json({
+      candidates: [{ content: { role: "model", parts: [{ text: "はい" }] } }],
+    });
+  });
+  const res = await app.request(postVoice({ text: "朝の飲み物は紅茶だっけ" }));
+  assert.deepStrictEqual(res.status, 200);
+  assert.equal(bodies.length, 1);
+  assert.doesNotMatch(bodies[0]!, /CANARY-91c2/);
   mock.restoreAll();
 });

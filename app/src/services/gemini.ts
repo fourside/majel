@@ -1,4 +1,5 @@
 import { config } from "../config.ts";
+import { MEMORY_CONTEXT_HEADER } from "./memory.ts";
 import type { LlmSession, SessionRequest } from "./llm.ts";
 
 /** Gemini API (generateContent) の REST クライアント。SDK は使わず fetch で呼ぶ */
@@ -57,6 +58,10 @@ export async function generateContent(
   models: string | readonly string[],
   request: GenerateRequest,
 ): Promise<GenerateResponse> {
+  // 外部へ出る最後の境界: 記憶の文（memoryContext）を含む要求は送らない（記憶は local-only）
+  if (JSON.stringify(request).includes(MEMORY_CONTEXT_HEADER)) {
+    throw new Error("memory context must not be sent to an external LLM");
+  }
   const list = typeof models === "string" ? [models] : models;
   const now = Date.now();
   const ready = list.filter((m) => (busyUntil.get(m) ?? 0) <= now);

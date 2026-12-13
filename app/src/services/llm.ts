@@ -325,6 +325,8 @@ const startSession: StartSession =
   config.llmProvider === "local" ? startLocalSession : startGeminiSession;
 
 const conversationHistory: Turn[] = [];
+/** 会話の履歴が前提にしている記憶の版 */
+let historyMemoryVersion: string | undefined;
 const MAX_HISTORY = 20;
 const MAX_TOOL_ROUNDS = 5;
 
@@ -406,6 +408,11 @@ export interface ChatOptions {
    * そのターンのモデルへの入力だけに付け、会話の履歴には残さない（消した記憶が履歴から戻らない）
    */
   recall?: (utterance: string) => string;
+  /**
+   * 記憶の版（memory.ts の version: 書き込みと期限切れ）。前のターンから変わっていたら会話の履歴を捨て、このターンの途中で
+   * 変わったらこのターンを履歴に残さない（訂正・削除した記憶から作った返事が、履歴から戻らない）
+   */
+  memoryVersion?: () => string;
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -528,6 +535,11 @@ export async function chat(
   opts: ChatOptions = configuredChatOptions(),
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
+  const memoryVersion = opts.memoryVersion?.();
+  if (memoryVersion !== historyMemoryVersion) {
+    conversationHistory.length = 0;
+    historyMemoryVersion = memoryVersion;
+  }
   const previous = previousContext(conversationHistory);
   // 直前の発話（言い直しの続きで、ラベルなどの根拠になる）
   const previousUtterance =
@@ -570,6 +582,15 @@ export async function chat(
   const exchanges: ToolExchange[] = [];
   const finish = (text: string, outcome: Outcome) => {
     emit({ type: "outcome", kind: outcome });
+    if (opts.memoryVersion && opts.memoryVersion() !== memoryVersion) {
+      // 記憶がこのターンの途中で変わった: 古い記憶から作ったかもしれない返事を履歴に残さない
+      conversationHistory.length = 0;
+      historyMemoryVersion = undefined;
+      console.log(
+        `Response (${Math.round(performance.now() - t0)}ms): ${text}`,
+      );
+      return text;
+    }
     // 履歴（モデルに次のターンで見せるもの）には結果の先頭だけを残す。応答の組み立ては exchanges（全文）で行う
     conversationHistory.push({
       role: "assistant",
@@ -1024,6 +1045,7 @@ export async function chat(
 /** 会話履歴をクリア */
 export function clearHistory(): void {
   conversationHistory.length = 0;
+  historyMemoryVersion = undefined;
 }
 
 // テスト用にexport
