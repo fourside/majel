@@ -91,7 +91,7 @@ export function handleWsMessage(raw: unknown): void {
     if (response) {
       responseText.value = response;
     }
-    onVoicePhase(phase, responseText.value ?? undefined);
+    onVoicePhase(phase);
   }
 }
 
