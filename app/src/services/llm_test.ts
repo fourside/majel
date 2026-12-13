@@ -460,7 +460,7 @@ test("chat > router: small talk is answered with tools switched off", async () =
     { text: "どういたしまして。", calls: [] },
   ]);
 
-  await chat("ありがとね", noTools, start, { router: true });
+  await chat("今日は疲れたなあ", noTools, start, { router: true });
 
   assert.deepEqual(seen.toolChoices, ["none"]);
 });
@@ -948,6 +948,29 @@ test("systemPromptFor > the full set keeps the prompt; read-only drops the actio
   assert.match(ro, /今できるのは天気、時刻、部屋の温度や湿度だけ/);
 });
 
+test("chat > a greeting or thanks on its own gets a fixed reply without the model", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "今日の天気は雨です。", calls: [] },
+  ]);
+  for (const [text, reply] of [
+    ["こんにちは", "こんにちは！"],
+    ["ありがとう", "どういたしまして。"],
+  ] as const) {
+    assert.equal(
+      await chat(text, noTools, start, { router: true, gate: true }),
+      reply,
+    );
+  }
+  assert.equal(seen.requests.length, 0);
+  // 決まった返事のターンも履歴に残る（次のターンの文脈になる）
+  assert.equal(_conversationHistory.at(-1)!.text, "どういたしまして。");
+  // Router がオフ（Gemini の経路）ではモデルに任せる
+  clearHistory();
+  await chat("こんにちは", noTools, start, {});
+  assert.equal(seen.requests.length, 1);
+});
+
 test("chat > recalled memories reach this turn's model input only, never the kept history", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([{ text: "紅茶ですね。", calls: [] }]);
@@ -1194,7 +1217,7 @@ test("read-only frame > small talk is spoken only without values, weather or tim
   clearHistory();
   assert.equal(
     await chat(
-      "こんばんは",
+      "ただいま",
       fakeHome,
       sessions(lookup({ read: "なし" }), {
         text: "こんばんは。今日もお疲れさまです。",

@@ -1,4 +1,5 @@
 import { config } from "../config.ts";
+import { socialReply } from "./social.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import { claimsAction, withoutActionClaims } from "./claims.ts";
@@ -608,6 +609,10 @@ export async function chat(
 
   if (unavailable.length > 0 && unavailable.length === analysis.domains.size)
     return finish(UNAVAILABLE_REPLY, "unsupported");
+
+  // 挨拶・お礼・別れの一言だけなら、モデルに回さずに決まった返事をする（social.ts）
+  const social = opts.router ? socialReply(userMessage) : null;
+  if (social) return finish(social, "answered");
 
   // 時刻・室内環境だけを聞いているなら、モデルに任せずに読んで決まった文で答える（ツールを呼ばずに
   // 値を作る誤りが構造的に起きない）。Router が有効なときだけ
