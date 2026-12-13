@@ -125,19 +125,22 @@ export function normalizeFrame(
 export function weatherSentence(
   result: string,
   day: "今日" | "明日",
+  /** 結果に地名がないときの名前（調べた場所、なければ自宅） */
+  fallbackLocation: string,
 ): string | null {
   const r = JSON.parse(result) as Record<string, unknown>;
-  if (typeof r.location !== "string") return null;
+  const location =
+    typeof r.location === "string" ? r.location : fallbackLocation;
   const summary = day === "明日" ? r.tomorrow : r.today;
   if (typeof summary === "string")
-    return `${r.location}の${day}は${summary}です。`;
+    return `${location}の${day}は${summary}です。`;
   if (
     day === "今日" &&
     typeof r.weatherDescription === "string" &&
     typeof r.temperature === "number"
   )
-    return `${r.location}は今${r.weatherDescription}、気温は${r.temperature}度です。`;
-  return `${r.location}の${day}の予報は取れませんでした。`;
+    return `${location}は今${r.weatherDescription}、気温は${r.temperature}度です。`;
+  return `${location}の${day}の予報は取れませんでした。`;
 }
 
 /**

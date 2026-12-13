@@ -648,7 +648,12 @@ export async function chat(
       const ask = askOf(r);
       if (ask) return finish(ask, "clarification");
       parts.push(
-        (!failure(r) && weatherSentence(r, frame.day)) ||
+        (!failure(r) &&
+          weatherSentence(
+            r,
+            frame.day,
+            frame.place ?? config.weatherLocationName,
+          )) ||
           failureReply("get_weather"),
       );
     }
