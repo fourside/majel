@@ -283,3 +283,63 @@ test("analyze > taskRequest: a request to do something, not to talk", () => {
     false,
   );
 });
+
+// ── speech act (phase 6 review C3): a past-tense report is not a request ──
+
+test("route > reports in the past tense are answered, not acted on", () => {
+  for (const t of [
+    "昨日、音楽を止めるのを忘れた",
+    "タイマーを止めたよ",
+    "昨日の夜、音楽止め忘れて寝ちゃった",
+    "さっき自分でタイマー止めといたよ",
+    "音楽止めた",
+    "タイマー止めといた",
+    "5分のタイマー、さっき鳴ったけど",
+  ]) {
+    assert.equal(route(analyze(t)).kind, "answer", t);
+  }
+});
+
+test("route > requests stay requests, including after a past-tense clause", () => {
+  for (const [t, tool] of [
+    ["音楽を止めて", "stop_audio"],
+    ["音楽止めといて", "stop_audio"],
+    ["タイマー止めたけど、また5分セットして", "set_timer"],
+    ["5分タイマー", "set_timer"],
+    ["音楽ストップ", "stop_audio"],
+  ] as const) {
+    const r = route(analyze(t));
+    assert.equal(r.kind, "act", t);
+    assert.ok(r.allowed.has(tool), t);
+  }
+});
+
+test("route > a request for a device MAJEL lacks only declines its own clause (phase 6 review C2)", () => {
+  const cases = [
+    ["音楽止めて、ついでにエアコンもつけといて", "stop_audio", true],
+    ["ちょっと一時停止しといて、電話かかってきた", "pause_audio", false],
+    ["10分計って、あと照明も消して", "set_timer", true],
+    ["電気消して、あと天気は？", "get_weather", true],
+  ] as const;
+  for (const [t, tool, note] of cases) {
+    const a = analyze(t);
+    assert.ok(route(a).allowed.has(tool), t);
+    assert.equal(a.declinedOther, note, t);
+  }
+  assert.equal(route(analyze("エアコンつけて")).kind, "unsupported");
+});
+
+test("analyze > the room's brightness is a reading; changing it is a device request; the screen stays declined", () => {
+  const a = analyze("部屋の気圧と明るさも知りたい");
+  assert.equal(route(a).kind, "act");
+  assert.deepEqual(a.directRead, {
+    domain: "environment",
+    fields: ["pressure", "light"],
+  });
+  assert.equal(route(analyze("この部屋の明るさを上げる")).kind, "unsupported");
+  assert.equal(route(analyze("画面の明るさ上げて")).kind, "unsupported");
+  assert.deepEqual(analyze("部屋の明るさどれくらい").directRead, {
+    domain: "environment",
+    fields: ["light"],
+  });
+});

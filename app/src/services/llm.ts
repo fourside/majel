@@ -23,21 +23,83 @@ import {
   toToolCall,
 } from "./command.ts";
 import { type Parser, startParser } from "./fast-path.ts";
-import { type ToolDefinition, toolDefinitions } from "../tools/definitions.ts";
+import {
+  CANT_TELL_REPLY,
+  OTHER_DAY_REPLY,
+  asksOtherDay,
+  FRAME_PROMPT,
+  LOOKUP_TOOL,
+  normalizeFrame,
+  plainChat,
+  weatherSentence,
+} from "./read-frame.ts";
+import {
+  type ToolDefinition,
+  toolDefinitions,
+  toolsFor,
+} from "../tools/definitions.ts";
 
-export const SYSTEM_PROMPT = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
+const PROMPT_HEAD = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
 
-応答のルール:
-- 音声読み上げを前提に、簡潔で自然な日本語で応答する
-- マークダウン記法、箇条書き、記号は使わない
-- 1応答は3文以内を目安にする。最初の1文は特に短く（15文字程度）する（読み上げを早く始めるため）
-- 数値やデータは読み上げやすい形で伝える
-- 天気や時刻を聞かれたらツールを使って正確な情報を返す
-- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio
-- タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる。時間の言い直しもset_timerだけで置き換わる
-- タイマーをキャンセルしてと言われたらcancel_timerツールを使う
-- 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）`;
+応答のルール:`;
+
+/** 応答のルール。ツールの規則は、そのツールが能力の集合にあるときだけ入れる */
+const PROMPT_RULES: [needs: string[], rule: string][] = [
+  [[], "- 音声読み上げを前提に、簡潔で自然な日本語で応答する"],
+  [[], "- マークダウン記法、箇条書き、記号は使わない"],
+  [
+    [],
+    "- 1応答は3文以内を目安にする。最初の1文は特に短く（15文字程度）する（読み上げを早く始めるため）",
+  ],
+  [[], "- 数値やデータは読み上げやすい形で伝える"],
+  [
+    ["get_weather", "get_current_time"],
+    "- 天気や時刻を聞かれたらツールを使って正確な情報を返す",
+  ],
+  [
+    ["stop_audio", "pause_audio", "resume_audio"],
+    "- 「止めて」「ストップ」と言われたらstop_audioツールで音の再生を止める。一時停止はpause_audio、再開はresume_audio",
+  ],
+  [
+    ["set_timer"],
+    "- タイマーをセットしてと言われたらset_timerツールを使う。時間はユーザーの言い方のまま（例: 1時間半）durationに入れる。時間の言い直しもset_timerだけで置き換わる",
+  ],
+  [
+    ["cancel_timer"],
+    "- タイマーをキャンセルしてと言われたらcancel_timerツールを使う",
+  ],
+  [
+    ["get_weather"],
+    "- 天気は場所を言われなければ location_name などを指定せずに get_weather を呼ぶ（自宅の天気になる）",
+  ],
+];
+
+/**
+ * 能力の集合に合わせたシステムプロンプト。すべてのツールなら従来と同じ文（評価の基準線とプロンプトの
+ * キャッシュを変えない）。一部なら、ない能力の規則を外し、できることを一文で添える
+ */
+export function systemPromptFor(tools: ToolDefinition[]): string {
+  const names = new Set(tools.map((t) => t.name));
+  const rules = PROMPT_RULES.filter(([needs]) =>
+    needs.every((n) => names.has(n)),
+  ).map(([, rule]) => rule);
+  if (names.size < toolDefinitions.length) {
+    const can = tools.map((t) => CAPABILITY_WORDS[t.name] ?? t.name).join("、");
+    rules.push(
+      `- 今できるのは${can}だけ。それ以外の操作を頼まれたら、できないと短く伝える`,
+    );
+  }
+  return [PROMPT_HEAD, ...rules].join("\n");
+}
+
+const CAPABILITY_WORDS: Record<string, string> = {
+  get_current_time: "時刻",
+  get_environment: "部屋の温度や湿度",
+  get_weather: "天気",
+};
+
+export const SYSTEM_PROMPT = systemPromptFor(toolDefinitions);
 
 /** 1 回のツール実行（履歴用。result は長くなりうるので先頭だけ残す） */
 export interface ToolExchange {
@@ -131,6 +193,78 @@ function actionReply(
 
 /** 依頼に対応していない部分（画面）があったときに添える文 */
 export const DECLINED_NOTE = "画面の操作には対応していません。";
+/** 能力の集合にない操作（read-only モードのタイマーや音）を頼まれたとき */
+/** モデルの文の中の測定値・時刻（「24℃」「55%」「1013 hPa」「10時30分」） */
+const MEASURED =
+  /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})|(\d{4})\s*年|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
+
+/**
+ * 実行記録か利用者の発話に裏付けのない測定値・時刻。読み取りの値はツールの結果からしか言わせない
+ * （ツールを呼ばずに「室温は24℃」と作る誤りを読み上げない）
+ */
+export function ungroundedValues(
+  text: string,
+  exchanges: ToolExchange[],
+  weatherAsked = false,
+): string[] {
+  const known = new Set<string>();
+  // 発話の数字は裏付けにしない（「今24度だよね？」に「はい24度です」と返させない）
+  for (const src of exchanges.map((e) => e.result)) {
+    for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
+      const v = Number(n);
+      for (const k of [
+        n,
+        String(v),
+        String(Math.round(v)),
+        String(Math.floor(v)),
+      ])
+        known.add(k);
+    }
+  }
+  const bad: string[] = [];
+  for (const m of text.normalize("NFKC").matchAll(MEASURED)) {
+    const nums = [m[1], m[2], m[3], m[4], m[5], m[6]].filter(
+      (x): x is string => x !== undefined,
+    );
+    if (nums.some((n) => !known.has(n) && !known.has(String(Number(n)))))
+      bad.push(m[0]);
+  }
+  // 曜日: 読み取りの結果にない曜日
+  const results = exchanges.map((e) => e.result).join(" ");
+  for (const m of text.matchAll(/([月火水木金土日])曜/g))
+    if (!results.includes(`${m[1]}曜`)) bad.push(m[0]);
+  // 天気の様子: 天気を尋ねられたのに読まずに言い切る
+  if (
+    weatherAsked &&
+    !exchanges.some((e) => e.name === "get_weather") &&
+    /晴れ|曇|くもり|雨が|雪が|快晴/.test(text)
+  )
+    bad.push("weather");
+  return bad;
+}
+
+/** 尋ねられた読み取りの領域のうち、このターンでまだ読んでいないもの */
+function unreadDomains(
+  domains: Set<Domain>,
+  exchanges: ToolExchange[],
+): Domain[] {
+  const read = new Set(exchanges.map((e) => DOMAIN_OF.get(e.name)));
+  return (["time", "environment", "weather"] as Domain[]).filter(
+    (d) => domains.has(d) && !read.has(d),
+  );
+}
+
+/** 裏付けのない値を言いかけたときの答え */
+export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
+
+/** 集合にないツールをモデルが提案したときに返す結果（実行はしない） */
+const UNAVAILABLE_TOOL_ERROR =
+  "このツールは今は使えません。ツールを使わずに、ほかの質問にだけ答えてください。";
+export const UNAVAILABLE_REPLY =
+  "今は情報を答えるモードなので、タイマーや音の操作はできません。";
+const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
+/** MAJEL にない機器への依頼を、ほかの依頼と一緒に頼まれたとき */
+export const OTHER_DECLINED_NOTE = "そのほかの操作には対応していません。";
 /** 画面について断っている文（「画面を消す操作には対応していません」） */
 const SCREEN_DECLINED =
   /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
@@ -164,10 +298,13 @@ export interface ModelReply {
   calls: ToolCall[];
 }
 
+/** auto: モデルが選ぶ。none: 呼ばせない。required: 必ずどれかを呼ばせる */
+export type ToolChoice = "auto" | "none" | "required";
+
 /** 1 回の依頼の間だけ続く、接続先ごとのやり取り（メッセージ形式は接続先が持つ） */
 export interface LlmSession {
   /** toolChoice "none": このターンはツールを呼ばせない（ツール定義はプロンプトに残すのでキャッシュは崩れない） */
-  next(opts?: { toolChoice?: "auto" | "none" }): Promise<ModelReply>;
+  next(opts?: { toolChoice?: ToolChoice }): Promise<ModelReply>;
   addToolResults(results: { call: ToolCall; result: string }[]): void;
 }
 
@@ -196,6 +333,8 @@ function trimHistory<T>(history: T[], max: number): void {
 /** 評価・デバッグ用に、1 ターンの中で起きたことを順に通知する */
 export type TraceEvent =
   | { type: "route"; kind: string; allowed: string[]; domains: string[] }
+  /** このターンにモデルへ渡した記憶の件数と文字数（中身は残さない） */
+  | { type: "memory"; count: number; chars: number }
   | { type: "proposal"; name: string; args: unknown }
   | { type: "fastpath"; kind: string; intent?: string; reason?: string }
   | {
@@ -206,7 +345,12 @@ export type TraceEvent =
       reason?: string;
       rewritten?: string;
     }
-  | { type: "exec"; name: string; result: string; source: "fastpath" | "llm" }
+  | {
+      type: "exec";
+      name: string;
+      result: string;
+      source: "fastpath" | "llm" | "direct";
+    }
   | { type: "outcome"; kind: Outcome }
   | {
       type: "verify";
@@ -247,6 +391,16 @@ export interface ChatOptions {
    */
   verifier?: SemanticVerifier;
   verifierTimeoutMs?: number;
+  /**
+   * このやり取りで使える能力の集合（既定は toolDefinitions のすべて）。モデルに見せる一覧と Router の
+   * 許可はここから決める。実行部も同じ集合に限ったもの（executorFor）を渡すこと
+   */
+  tools?: ToolDefinition[];
+  /**
+   * 発話に関係する記憶を、モデルに渡す参考の文にして返す（memory.ts の memoryContext）。空なら渡さない。
+   * そのターンのモデルへの入力だけに付け、会話の履歴には残さない（消した記憶が履歴から戻らない）
+   */
+  recall?: (utterance: string) => string;
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -291,10 +445,7 @@ function readsReply(exchanges: ToolExchange[]): string | null {
   const reads = exchanges.filter((e) => !ACTION_TOOLS.has(e.name));
   const parts = reads.map((e) => {
     const c = fromToolCall(e.name, e.args);
-    return c.ok &&
-      (c.command.kind === "read_time" || c.command.kind === "read_environment")
-      ? readReply(c.command, e.result)
-      : null;
+    return c.ok ? readReply(c.command, e.result) : null;
   });
   return parts.length > 0 && parts.every((p) => p !== null)
     ? parts.join("")
@@ -311,14 +462,26 @@ export function readReply(c: Command, result: string): string {
       c.fields.length > 0 ? c.fields : ["temperature", "humidity", "pressure"];
     const parts = fields.map((f) => {
       const [label, unit] = FIELD_LABEL[f]!;
-      return typeof r[f] === "number"
-        ? `${label}は${r[f]}${unit}`
+      // 照度は illuminance の名前で返す実装もある
+      const v = r[f] ?? (f === "light" ? r.illuminance : undefined);
+      return typeof v === "number"
+        ? `${label}は${v}${unit}`
         : `${label}は取得できませんでした`;
     });
     return `${parts.join("、")}です。`.replace(
       "できませんでしたです",
       "できませんでした",
     );
+  }
+  if (c.kind === "read_weather" && typeof r.location === "string") {
+    // 予報の形（今日・明日の要約）と、現在の天気の形（Open-Meteo の current）の両方
+    if (typeof r.today === "string")
+      return `${r.location}の今日の天気は${r.today}です。`;
+    if (
+      typeof r.weatherDescription === "string" &&
+      typeof r.temperature === "number"
+    )
+      return `${r.location}は${r.weatherDescription}、気温は${r.temperature}度です。`;
   }
   return "すみません、情報を取得できませんでした。";
 }
@@ -331,17 +494,33 @@ function configuredFastPath(): Parser | undefined {
   return fastPathParser;
 }
 
+/** モデルに渡す履歴の写し。最後の発話（このターン）の前にだけ記憶の参考文を付ける */
+function withRecall(history: Turn[], recalled: string): Turn[] {
+  if (!recalled) return [...history];
+  return history.map((t, i) =>
+    i === history.length - 1 && t.role === "user"
+      ? { ...t, text: `${recalled}\n\n${t.text}` }
+      : t,
+  );
+}
+
+/** 本番の設定（環境変数）からの ChatOptions。能力の集合は ASSISTANT_MODE で決まる */
+export function configuredChatOptions(): ChatOptions {
+  return {
+    router: config.llmRouter,
+    gate: config.llmGate,
+    fastPath: configuredFastPath(),
+    tools: toolsFor(config.assistantMode),
+  };
+}
+
 /** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
   /** ツールの実行部。本番は tools/executor.ts の executeTool、Shadow や評価は偽の家（既定はない） */
   runTool: (name: string, args: unknown) => Promise<string>,
   start: StartSession = startSession,
-  opts: ChatOptions = {
-    router: config.llmRouter,
-    gate: config.llmGate,
-    fastPath: configuredFastPath(),
-  },
+  opts: ChatOptions = configuredChatOptions(),
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
   const previous = previousContext(conversationHistory);
@@ -351,10 +530,13 @@ export async function chat(
   const analysis = analyze(userMessage, previous);
   // 断った依頼（画面）の一言を添える。モデルの文がすでに断っていれば重ねない
   const noted = (text: string) =>
-    analysis.declined.size > 0 && !SCREEN_DECLINED.test(text)
-      ? `${text}${DECLINED_NOTE}`
-      : text;
-  const plan = route(analysis);
+    `${analysis.declined.size > 0 && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${analysis.declinedOther ? OTHER_DECLINED_NOTE : ""}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
+  const tools = opts.tools ?? toolDefinitions;
+  // 能力の集合にない領域（read-only でのタイマーや音）。モデルにも実行部にも回さず、決まった文で断る
+  const unavailable = [...analysis.domains].filter(
+    (d) => !tools.some((t) => t.domain === d),
+  );
+  const plan = route(analysis, tools);
   emit({
     type: "route",
     kind: plan.kind,
@@ -388,6 +570,115 @@ export async function chat(
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
   };
+
+  if (unavailable.length > 0 && unavailable.length === analysis.domains.size)
+    return finish(UNAVAILABLE_REPLY, "unsupported");
+
+  // 時刻・室内環境だけを聞いているなら、モデルに任せずに読んで決まった文で答える（ツールを呼ばずに
+  // 値を作る誤りが構造的に起きない）。Router が有効なときだけ
+  if (opts.router && analysis.directRead) {
+    const command: Command =
+      analysis.directRead.domain === "time"
+        ? { kind: "read_time" }
+        : { kind: "read_environment", fields: analysis.directRead.fields };
+    const { name, args } = toToolCall(command);
+    if (tools.some((t) => t.name === name)) {
+      const result = await runTool(name, args);
+      emit({ type: "exec", name, result, source: "direct" });
+      exchanges.push({ name, args, result });
+      if (failure(result)) return finish(failureReply(name), "failed");
+      return finish(noted(readReply(command, result)), "answered");
+    }
+  }
+
+  // 読み取り専用: モデルには何を読むかの枠だけを出させ、読むのも文を作るのもコードが行う（read-frame.ts）
+  if (opts.router && !tools.some((t) => t.kind === "action")) {
+    // MAJEL にない機器への依頼は、雑談として扱わずに断る
+    if (plan.kind === "unsupported")
+      return finish(noted(UNSUPPORTED_REPLY), "unsupported");
+    const session = start({
+      system: FRAME_PROMPT,
+      tools: [LOOKUP_TOOL],
+      history: [...conversationHistory],
+    });
+    const first = await session.next({ toolChoice: "required" });
+    const call = first.calls.find((c) => c.name === "lookup");
+    emit({ type: "proposal", name: "lookup", args: call?.args ?? null });
+    const frame = normalizeFrame(
+      call?.args,
+      userMessage,
+      previousUtterance,
+      config.weatherLocationName,
+      {
+        time: analysis.readAsked && analysis.domains.has("time"),
+        room: analysis.readAsked && analysis.roomAsked,
+        weather: analysis.readAsked && analysis.domains.has("weather"),
+      },
+    );
+    const read = async (name: string, args: Record<string, unknown>) => {
+      const result = await runTool(name, args);
+      emit({ type: "exec", name, result, source: "llm" });
+      exchanges.push({ name, args, result });
+      return result;
+    };
+    const parts: string[] = [];
+    if (frame.time) {
+      const r = await read("get_current_time", {});
+      parts.push(
+        failure(r)
+          ? failureReply("get_current_time")
+          : readReply({ kind: "read_time" }, r),
+      );
+    }
+    if (frame.room) {
+      const r = await read("get_environment", {});
+      parts.push(
+        failure(r)
+          ? failureReply("get_environment")
+          : readReply({ kind: "read_environment", fields: frame.fields }, r),
+      );
+    }
+    if (frame.weather && asksOtherDay(userMessage)) {
+      parts.push(OTHER_DAY_REPLY);
+    } else if (frame.weather) {
+      const r = await read(
+        "get_weather",
+        frame.place ? { location_name: frame.place } : {},
+      );
+      const ask = askOf(r);
+      if (ask) return finish(ask, "clarification");
+      parts.push(
+        (!failure(r) &&
+          weatherSentence(
+            r,
+            frame.day,
+            frame.place ?? config.weatherLocationName,
+          )) ||
+          failureReply("get_weather"),
+      );
+    }
+    if (parts.length > 0) return finish(noted(parts.join("")), "answered");
+    // 雑談: 読み取りが要らないなら、値や天気の様子を含まない短い返事だけを読み上げる
+    // 雑談の返事は、枠を選ばせるプロンプトではなく通常のプロンプトで、ツールなしで作らせる
+    const second = await start({
+      system: systemPromptFor(tools),
+      tools,
+      history: [...conversationHistory],
+    }).next({ toolChoice: "none" });
+    const text = second.text.trim();
+    return finish(
+      noted(
+        text &&
+          JAPANESE.test(text) &&
+          plainChat(text) &&
+          // 読み取り専用の雑談では、何かをしたという言い方を一切読み上げない
+          !claimsAction(text, true)
+          ? text
+          : CANT_TELL_REPLY,
+      ),
+      "answered",
+    );
+  }
 
   if (opts.fastPath) {
     const fp = await opts.fastPath.parse(userMessage);
@@ -446,25 +737,44 @@ export async function chat(
     return finish(UNSUPPORTED_REPLY, "unsupported");
   if (opts.router && plan.kind === "clarify")
     return finish(plan.ask, "clarification");
-  let toolChoice: "auto" | "none" =
+  // 読み取りを尋ねているターンでは、最初の 1 回は必ずツールを呼ばせる（呼ばずに答える誤りを防ぐ。
+  // どのツールをどの場所で呼ぶかはモデルが選ぶ）
+  let toolChoice: ToolChoice =
     opts.router && plan.kind === "answer" && plan.allowed.size === 0
       ? "none"
-      : "auto";
+      : opts.router && analysis.readAsked && plan.allowed.size > 0
+        ? "required"
+        : "auto";
 
+  const recalled = opts.recall?.(userMessage) ?? "";
+  if (recalled)
+    emit({
+      type: "memory",
+      count: recalled.split("\n").length - 1,
+      chars: recalled.length,
+    });
   const session = start({
-    system: SYSTEM_PROMPT,
-    tools: toolDefinitions,
-    history: [...conversationHistory],
+    system: systemPromptFor(tools),
+    tools,
+    history: withRecall(conversationHistory, recalled),
   });
   console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
 
   let deniedRounds = 0;
+  let unavailableRounds = 0;
+  let requiredRounds = 0;
   // 同じターンで同じ操作をもう一度提案されたら、実行せずに前の結果を返す（相対操作の二重適用を防ぐ）
   const done = new Map<string, string>();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     const reply = await session.next({ toolChoice });
+    if (toolChoice === "required") toolChoice = "auto";
     if (reply.calls.length === 0) {
-      if (!reply.text) return finish(EMPTY_REPLY, "error");
+      if (!reply.text) {
+        const spoken = readsReply(exchanges);
+        return spoken
+          ? finish(noted(spoken), "answered")
+          : finish(EMPTY_REPLY, "error");
+      }
       // 小さいモデルは日付などを英語で答えることがある。読み上げは日本語なので、
       // 読み取った結果から決まった文を作る（作れなければ答えられなかったとする）
       if (!JAPANESE.test(reply.text)) {
@@ -473,6 +783,21 @@ export async function chat(
         return spoken
           ? finish(spoken, "answered")
           : finish(EMPTY_REPLY, "error");
+      }
+      // 測定値・時刻は実行記録（か発話）にあるものだけ。なければモデルの文は読み上げない
+      const ungrounded = ungroundedValues(
+        reply.text,
+        exchanges,
+        analysis.readAsked && analysis.domains.has("weather"),
+      );
+      if (ungrounded.length > 0) {
+        console.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
+        return finish(
+          noted(
+            `${receiptsReply(exchanges)}${readsReply(exchanges) ?? UNGROUNDED_REPLY}`,
+          ),
+          "not_done",
+        );
       }
       const done = receiptsReply(exchanges);
       if (done) {
@@ -485,15 +810,47 @@ export async function chat(
       // 操作が 1 つも実行されていないのに「〜しました」と言う応答は、そのまま読み上げない
       if (claimsAction(reply.text, analysis.taskRequest)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
-        return finish(NOT_DONE_REPLY, "not_done");
+        // 読み取りの答えは捨てずに、決まった文で添える（「一時停止して。で、今何時？」）
+        const reads = readsReply(exchanges);
+        return finish(
+          noted(
+            reads
+              ? unavailable.length > 0
+                ? reads
+                : `${NOT_DONE_REPLY}${reads}`
+              : NOT_DONE_REPLY,
+          ),
+          "not_done",
+        );
       }
       return finish(noted(reply.text), "answered");
     }
     // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
     const results: { call: ToolCall; result: string }[] = [];
     let executed = 0;
+    let unavailableCalls = 0;
     for (const call of reply.calls) {
       emit({ type: "proposal", name: call.name, args: call.args });
+      // 能力の集合にないツール（read-only でのタイマーなど）は実行せず、拒否のラウンドとしても数えない。
+      // できないことは noted() の一言で伝えるので、モデルにはほかの部分に答えさせる
+      if (!tools.some((t) => t.name === call.name)) {
+        emit({
+          type: "gate",
+          name: call.name,
+          allow: false,
+          source: "llm",
+          reason: "unavailable",
+        });
+        results.push({
+          call,
+          result: JSON.stringify({
+            error: UNAVAILABLE_TOOL_ERROR,
+            retry: true,
+          }),
+        });
+        unavailableCalls++;
+        continue;
+      }
       if (opts.gate) {
         const d = authorize(call, {
           analysis,
@@ -585,14 +942,25 @@ export async function chat(
       executed++;
     }
     if (executed === 0) {
+      session.addToolResults(results);
+      // 集合にないツールだけを提案したラウンド: 続けさせ、2 回続いたらツールなしで答えさせる
+      if (unavailableCalls === results.length) {
+        if (unavailableRounds++ > 0) toolChoice = "none";
+        continue;
+      }
       // すべて拒否: 拒否されたことを伝えて 1 回だけ選び直させる（読み取りを間違えたなら正しい読み取りを）。
       // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
-      session.addToolResults(results);
       if (
         deniedRounds++ > 0 ||
         (plan.kind === "answer" && plan.allowed.size === 0)
       ) {
-        if (plan.kind !== "answer") return finish(GATE_DENIED_REPLY, "denied");
+        if (plan.kind !== "answer") {
+          // すでに読めた結果は捨てない（「タイマー5分と、天気も」で天気を読んだあとに拒否が続いても）
+          const reads = readsReply(exchanges);
+          return reads
+            ? finish(noted(reads), "answered")
+            : finish(GATE_DENIED_REPLY, "denied");
+        }
         toolChoice = "none";
       }
       continue;
@@ -620,6 +988,16 @@ export async function chat(
         : null;
     if (spoken !== null) return finish(noted(spoken), "executed");
     session.addToolResults(results);
+    // 尋ねられた読み取りの領域（「部屋の中と外」なら室内環境と天気）を全部読むまで、ツールを呼ばせる
+    if (
+      opts.router &&
+      analysis.readAsked &&
+      requiredRounds < 2 &&
+      unreadDomains(analysis.domains, exchanges).length > 0
+    ) {
+      requiredRounds++;
+      toolChoice = "required";
+    }
   }
 
   // MAX_TOOL_ROUNDS に達した場合のフォールバック

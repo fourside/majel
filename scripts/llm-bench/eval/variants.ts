@@ -5,12 +5,11 @@ import { readFileSync } from "node:fs";
 import {
   type ToolDefinition,
   toolDefinitions,
+  toolsFor,
 } from "../../../app/src/tools/definitions.ts";
-import { SYSTEM_PROMPT } from "../../../app/src/services/llm.ts";
+import { SYSTEM_PROMPT, systemPromptFor } from "../../../app/src/services/llm.ts";
 
-const phase1 = JSON.parse(
-  readFileSync(new URL("../prompt.json", import.meta.url), "utf8"),
-) as {
+const phase1 = JSON.parse(readFileSync(new URL("../prompt.json", import.meta.url), "utf8")) as {
   system: string;
   tools: { function: ToolDefinition }[];
 };
@@ -41,6 +40,8 @@ const withRules = (p: string) => {
 export interface Variant {
   system: string;
   tools: ToolDefinition[];
+  /** the capability set chat() enforces (ChatOptions.tools); absent = the app default (all tools) */
+  capabilities?: ToolDefinition[];
 }
 
 const v1Tools = phase1.tools.map((t) => t.function);
@@ -66,4 +67,10 @@ export const VARIANTS: Record<string, Variant> = {
   t3: { system: phase4.system, tools: phase4.tools },
   /** phase 5: the assistant's capabilities only (no display tool) */
   t5: { system: SYSTEM_PROMPT, tools: toolDefinitions },
+  /** phase 6: ASSISTANT_MODE=read-only (time, room environment, weather), enforced by chat() too */
+  t6ro: {
+    system: systemPromptFor(toolsFor("read-only")),
+    tools: toolsFor("read-only"),
+    capabilities: toolsFor("read-only"),
+  },
 };

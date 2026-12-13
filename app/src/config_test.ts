@@ -14,3 +14,11 @@ test("parseProvider > accepts local", () => {
 test("parseProvider > refuses unknown values instead of falling back to the cloud", () => {
   assert.throws(() => parseProvider("locl"), /LLM_PROVIDER/);
 });
+
+test("parseAssistantMode > full by default, read-only on request, anything else refuses to start", async () => {
+  const { parseAssistantMode } = await import("./config.ts");
+  assert.equal(parseAssistantMode(undefined), "full");
+  assert.equal(parseAssistantMode(""), "full");
+  assert.equal(parseAssistantMode("read-only"), "read-only");
+  assert.throws(() => parseAssistantMode("readonly"));
+});

@@ -1,3 +1,4 @@
+import type { EnvironmentField } from "./command.ts";
 import {
   type Domain,
   type ToolDefinition,
@@ -19,11 +20,11 @@ const LEXICON: Record<Domain, RegExp> = {
     /画面|がめん|ディスプレイ|モニター|明るさ|あかるさ|明るく|あかるく|暗く|くらく|まぶし|眩し|輝度|(暗い|明るい)(ほう|方)/,
   audio:
     /音楽|おんがく|曲|再生|一時停止|いちじていし|再開|さいかい|ストップ|すとっぷ|うるさ|続き|つづき|音を|音が|音だけ|ミュート|流して/,
-  time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日|時間(が|を)(知り|教え)|今の時間/,
+  time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日|時間(が|を)?(知り|教え|わかる|分かる)|時間は[？?]?$|今の時間|午前.{0,3}午後|お昼.{0,4}過ぎ/,
   environment:
-    /温度|室温|湿度|しつど|気圧|部屋|室内|家の中|暑い|寒い|あつい|さむい|照度/,
+    /温度|おんど|室温|湿度|しつど|気圧|部屋|へや|室内|家の中|暑い|寒い|あつい|さむい|照度/,
   weather:
-    /天気|てんき|雨|傘|晴れ|気温|予報|雪|降水|外の|外は|外って|服装|上着|コート|ジャケット|半袖|短パン|日焼け止め|重ね着/,
+    /天気|てんき|雨|傘|晴れ|気温|予報|雪|降水|外(?!国|し|す|さ|れ)|服装|何着て|着ていけ|着ていく|上着|コート|ジャケット|半袖|短パン|日焼け止め|重ね着|サングラス|日差し/,
 };
 
 /** 「止めて」だけなら音の停止（ほかの領域の語がないときだけ使う弱い根拠） */
@@ -53,11 +54,54 @@ const REQUEST_END =
 /** 文末が質問・つぶやきの形（「安くなるのかな」「なんて言えばいい？」） */
 const QUESTION_END =
   /(かな|かね|のか|の|だっけ|っけ|か|でしょ|だろう|いい|何|なに|なん|誰|だれ|どこ|いつ|どう|なぜ|どれ|方法|は)(です|でしょう)?$/;
+/**
+ * 文末が過去・完了の報告の形（「止めた」「止めといたよ」「寝ちゃった」「鳴ったけど」）。依頼の形ではないので
+ * 操作の根拠にしない（後ろに依頼が続けば、文末は依頼の形になる）
+ */
+const PAST_END =
+  /(?<!ん)(た|だ)(よ|ね|わ|な|の|もん|し|けど|けれど|のに|から)?$/;
+/** はっきりした依頼の形（て形だけの「止め忘れて」は含めない）。どの節にあっても依頼の根拠になる */
+const CLEAR_REQUEST =
+  /((て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい)|といて|ておいて|お願い|おねがい|頼む|たのむ|にして|して)$/;
+/** 言い直しの言い方（「8分の間違いだった」は報告ではなく訂正） */
+const AMENDS = /間違|まちが/;
 /** 引用・伝聞の言い方（「って言われた」「って頼んでた」「『…』って」） */
 const REPORTED =
   /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
 /** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
 const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
+const READ_DOMAINS: Domain[] = ["time", "environment", "weather"];
+/**
+ * 方法・言葉の質問（読み取りの質問ではない）。HYPOTHETICAL より狭い:「今日って何日」「もし雨なら教えて」は
+ * 読み取りの質問として扱う
+ */
+const HOW_TO =
+  /どうやって|どうすれば|使い方|方法|説明して|意味|英語で|翻訳|って言ったら|と言ったら|なんて言え|何て言え/;
+/**
+ * 決まった文で直接答えてよい発話に出てくる語。これらを除いて漢字・カタカナが残れば（「札幌」「外」「明日」）、
+ * 発話は時刻・部屋の質問だけでは説明できないので、直接は答えない
+ */
+const DIRECT_WORDS =
+  /今日|今|現在|何|教|知|分か|部屋|へや|室内|家の中|中|温度|おんど|室温|湿度|しつど|気圧|照度|明るさ|あかるさ|時刻|時間|日付|曜日|何時|何度|時|度|分|暑|寒/g;
+const hasResidue = (t: string) =>
+  /[\p{Script=Han}\p{Script=Katakana}]/u.test(t.replace(DIRECT_WORDS, ""));
+/** 部屋の読み取りをはっきり指す語（「暑い」「寒い」だけでは、部屋か外か分からない） */
+const ROOM_EXPLICIT =
+  /部屋|へや|室内|家の中|温度|おんど|室温|湿度|しつど|気圧|照度|明るさ|あかるさ/;
+const ROOM_WORD = /部屋|へや|室内|家の中/;
+const LIGHT_WORD = /明るさ|あかるさ|照度/;
+/** 明るさを変える言い方（「部屋の明るさを上げる」は照明の操作で、読み取りではない） */
+const LIGHT_CHANGE = /上げ|下げ|明るく|暗く|変え|調整|つけ|消し/;
+const SCREEN_WORD = /画面|がめん|ディスプレイ|モニター/;
+/** 室内環境の項目を指す語（「部屋の湿度は？」→ humidity だけ答える） */
+export const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
+  temperature: /温度|気温|暑|寒|何度/,
+  humidity: /湿度|じめじめ|ジメジメ|乾燥/,
+  pressure: /気圧/,
+  light: /照度|明るさ|あかるさ/,
+};
+/** 節の区切り（読点・句点と「あと」「ついでに」「それから」） */
+const CLAUSE = /[、。,？?！!]|あと|ついでに|それから/;
 /** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
 const CORRECTION = /じゃなくて|ではなくて|じゃなく、/;
 
@@ -130,8 +174,22 @@ export interface Analysis {
   vagueAction: boolean;
   /** 対応していない（能力のない）領域の依頼が含まれていた（例: 画面） */
   declined: Set<Domain>;
+  /** MAJEL にない機器への依頼の節を外して読んだ（「…、ついでにエアコンもつけといて」） */
+  declinedOther: boolean;
   /** 作業の依頼の形（「〜して」）で、話すことの依頼（「話して」「教えて」）でも質問・仮定でもない */
   taskRequest: boolean;
+  /**
+   * モデルを通さずに読んで答えてよい読み取り（時刻か室内環境だけを聞いていて、否定・方法の質問・引用・
+   * 過去の報告ではない）。fields は聞かれた項目（空なら温度・湿度・気圧）
+   */
+  /** 読み取り（時刻・室内環境・天気）を尋ねていて、否定・方法の質問・引用・過去の報告ではない */
+  readAsked: boolean;
+  /** 部屋の読み取りをはっきり指している（温度・湿度・部屋など。「寒い」だけでは外か部屋か分からない） */
+  roomAsked: boolean;
+  directRead:
+    | { domain: "time" }
+    | { domain: "environment"; fields: EnvironmentField[] }
+    | null;
   /** 音の操作の種類（言葉に根拠があるときだけ） */
   audioOp: "stop_audio" | "pause_audio" | "resume_audio" | null;
 }
@@ -152,11 +210,25 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   const whole = text.normalize("NFKC");
   // 言い直しは後ろだけを依頼として扱う（後ろに対象の語があるときだけ）
   const corrected = whole.split(CORRECTION).at(-1)!;
-  const t =
+  const scoped =
     corrected !== whole &&
     Object.values(LEXICON).some((re) => re.test(corrected))
       ? corrected
       : whole;
+  // 対応していない機器の語は、その語がある節だけに効かせる。別の節に MAJEL の操作の依頼があれば、
+  // その節だけを依頼として読む（「音楽止めて、ついでにエアコンもつけといて」→ 音楽を止める）
+  const parts = scoped.split(CLAUSE).map(strip).filter(Boolean);
+  const otherParts = parts.filter((p) => UNSUPPORTED.test(p));
+  const ownParts = parts.filter((p) => !UNSUPPORTED.test(p));
+  const splitOther =
+    otherParts.length > 0 &&
+    ownParts.length > 0 &&
+    Object.values(LEXICON).some((re) => re.test(ownParts.join("、")));
+  const t = splitOther ? ownParts.join("、") : scoped;
+  /** 外した節が依頼の形（「エアコンもつけといて」）なら、できないことを一言添える。理由の節（「電話かかってきた」）には添えない */
+  const declinedOther =
+    splitOther &&
+    otherParts.some((p) => REQUEST_END.test(p) || CLEAR_REQUEST.test(p));
   const end = strip(t);
 
   // 否定の後ろに依頼が続くなら、否定は理由や一部の条件（「いらないから取り消して」）
@@ -199,7 +271,18 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   const reported =
     reports.length > 0 &&
     !(afterReport.length > 1 && REQUEST_END.test(afterReport));
-  const hypothetical = HYPOTHETICAL.test(t) || question || reported;
+  const clauses = t
+    .split(/[、。,]/)
+    .map(strip)
+    .filter(Boolean);
+  const pastReport =
+    !/[？?]\s*$/.test(t) &&
+    !REQUEST_END.test(end) &&
+    PAST_END.test(end) &&
+    !AMENDS.test(t) &&
+    !clauses.some((c) => CLEAR_REQUEST.test(c));
+  const hypothetical =
+    HYPOTHETICAL.test(t) || question || reported || pastReport;
 
   const domains = new Set<Domain>(
     (Object.keys(LEXICON) as Domain[]).filter((d) => LEXICON[d].test(t)),
@@ -213,6 +296,16 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   // アシスタントは画面を操作しない（capability policy）。画面の依頼は対応していない依頼として扱い、
   // ほかの依頼と一緒なら、ほかの依頼だけを対象にする（「画面消して、5分のタイマー」）
   const declined = new Set<Domain>();
+  // 「部屋の明るさ」は画面ではなく照度の読み取り
+  if (
+    LIGHT_WORD.test(t) &&
+    (ROOM_WORD.test(t) || /照度/.test(t)) &&
+    !SCREEN_WORD.test(t) &&
+    !LIGHT_CHANGE.test(t)
+  ) {
+    domains.delete("display");
+    domains.add("environment");
+  }
   if (domains.has("display")) {
     domains.delete("display");
     declined.add("display");
@@ -226,8 +319,19 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   ) {
     for (const d of previous.declined!) declined.add(d);
   }
+  // 断った依頼（画面）のほかに、操作の依頼も、画面の語を含まない節での読み取りの依頼もなければ全体を断る
+  // （「画面消して、明日の天気だけ教えて」は天気に答える。「部屋を明るくして」は断る）
+  const readElsewhere = t
+    .split(CLAUSE)
+    .some(
+      (c) =>
+        !LEXICON.display.test(c) &&
+        READ_DOMAINS.some((d) => LEXICON[d].test(c)),
+    );
   const onlyDeclined =
-    declined.size > 0 && !ACTION_DOMAINS.some((d) => domains.has(d));
+    declined.size > 0 &&
+    !ACTION_DOMAINS.some((d) => domains.has(d)) &&
+    !readElsewhere;
   const unsupported =
     (UNSUPPORTED.test(t) && !explicit) || playRequest || onlyDeclined;
   // MAJEL にない機器・機能の依頼は、似た領域の語があっても操作の対象にしない
@@ -286,6 +390,34 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
       (ACTION_VERB.test(t) || (demonstrative && REQUEST_END.test(end))),
     audioOp,
     declined,
+    declinedOther,
+    readAsked:
+      READ_DOMAINS.some((d) => domains.has(d)) &&
+      !negated &&
+      !reported &&
+      !pastReport &&
+      !HOW_TO.test(t),
+    roomAsked: domains.has("environment") && ROOM_EXPLICIT.test(t),
+    directRead:
+      domains.size === 1 &&
+      declined.size === 0 &&
+      !hasResidue(t) &&
+      (domains.has("time") || ROOM_EXPLICIT.test(t)) &&
+      !negated &&
+      !reported &&
+      !pastReport &&
+      !HYPOTHETICAL.test(t)
+        ? domains.has("time")
+          ? { domain: "time" }
+          : domains.has("environment")
+            ? {
+                domain: "environment",
+                fields: (Object.keys(FIELD_WORDS) as EnvironmentField[]).filter(
+                  (f) => FIELD_WORDS[f].test(t),
+                ),
+              }
+            : null
+        : null,
     taskRequest:
       REQUEST_END.test(end) && !hypothetical && !CONVERSATIONAL.test(t),
   };

@@ -63,3 +63,9 @@ test("claimsAction > a promise to do something is a claim even in a story-like a
   assert.equal(claimsAction("使わずに止めておきます。"), true);
   assert.equal(claimsAction("やっときました。"), true);
 });
+
+test("claimsAction > a passive report of a device change is a claim (「アラームは解除されました」)", () => {
+  assert.equal(claimsAction("アラームは解除されました。"), true);
+  assert.equal(claimsAction("タイマーが設定されました。"), true);
+  assert.equal(claimsAction("アラームは解除されませんでした。"), false);
+});

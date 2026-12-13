@@ -3,12 +3,18 @@
  * 本番の API（routes/api.ts）だけがこれを chat() に渡す。Shadow や評価は偽の家を渡すので、
  * ここに届かない（scripts/shadow/shadow_test.ts で import をたどって確かめる）
  */
-import { getWeather, resolvePlace } from "../services/weather.ts";
+import {
+  forecastSummary,
+  getForecast,
+  getWeather,
+  resolvePlace,
+} from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
 import { parseDuration } from "./duration.ts";
 import {
+  type ToolDefinition,
   timerMessage,
   toolDefinitions,
   validateArgs,
@@ -43,7 +49,14 @@ async function runTool(name: string, args: Args): Promise<string> {
           error: "place not resolved",
           ask: resolved.ask,
         });
-      return JSON.stringify(await getWeather(resolved.place));
+      // 現在の天気に、今日と明日の予報の要約を添える（予報が取れなくても現在の天気は返す）
+      const now = await getWeather(resolved.place);
+      const days = await getForecast(resolved.place).catch(() => []);
+      return JSON.stringify({
+        ...now,
+        ...(days[0] && { today: forecastSummary(days[0]) }),
+        ...(days[1] && { tomorrow: forecastSummary(days[1]) }),
+      });
     }
     case "get_current_time": {
       const now = new Date();
@@ -128,4 +141,18 @@ async function runTool(name: string, args: Args): Promise<string> {
     default:
       return JSON.stringify({ error: `Unknown tool: ${name}` });
   }
+}
+
+/**
+ * 能力の集合に限った実行部。集合にないツールは、名前が正しくても実行しない（モデルにも見せていない
+ * はずのツールを、プロンプトの外から呼ばれても届かない）
+ */
+export function executorFor(
+  tools: ToolDefinition[],
+): (name: string, rawArgs: unknown) => Promise<string> {
+  const allowed = new Set(tools.map((t) => t.name));
+  return async (name, rawArgs) =>
+    allowed.has(name)
+      ? executeTool(name, rawArgs)
+      : JSON.stringify({ error: `Unknown tool: ${name}` });
 }
