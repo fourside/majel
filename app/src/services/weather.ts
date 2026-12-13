@@ -28,9 +28,7 @@ export {
   wmoWeatherCodeLabels as _weatherLabels,
 };
 
-export interface WeatherData {
-  location: string;
-  region?: string;
+interface Observation {
   observedAt?: string;
   temperature: number;
   apparentTemperature: number;
@@ -41,12 +39,23 @@ export interface WeatherData {
   precipitation: number;
 }
 
+export interface WeatherData extends Observation {
+  location: string;
+  region?: string;
+}
+
+const atPlace = (place: Place, observation: Observation): WeatherData => ({
+  location: place.name,
+  ...(place.region && { region: place.region }),
+  ...observation,
+});
+
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 32;
 const DOMINANT_POPULATION_RATIO = 10;
 const weatherCache = new Map<
   string,
-  { data: WeatherData; fetchedAt: number }
+  { observation: Observation; fetchedAt: number }
 >();
 
 export interface Place {
@@ -165,13 +174,13 @@ export function choosePlace(q: string, results: GeoResult[]): ResolvedPlace {
 }
 
 export async function getWeather(place: Place = home()): Promise<WeatherData> {
-  const { latitude: lat, longitude: lon, name: locationName } = place;
+  const { latitude: lat, longitude: lon } = place;
   const cacheKey = `${lat},${lon}`;
   const cached = weatherCache.get(cacheKey);
   if (cached) {
     if (Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
       console.log(`[weather] cache hit for ${cacheKey}`);
-      return cached.data;
+      return atPlace(place, cached.observation);
     }
     weatherCache.delete(cacheKey);
   }
@@ -202,9 +211,7 @@ export async function getWeather(place: Place = home()): Promise<WeatherData> {
   const current = data.current;
   const code = current.weather_code as number;
 
-  const result: WeatherData = {
-    location: locationName,
-    ...(place.region && { region: place.region }),
+  const observation: Observation = {
     ...(typeof current.time === "string" && { observedAt: current.time }),
     temperature: current.temperature_2m,
     apparentTemperature: current.apparent_temperature,
@@ -219,8 +226,8 @@ export async function getWeather(place: Place = home()): Promise<WeatherData> {
     const oldest = weatherCache.keys().next().value;
     if (oldest !== undefined) weatherCache.delete(oldest);
   }
-  weatherCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
-  return result;
+  weatherCache.set(cacheKey, { observation, fetchedAt: Date.now() });
+  return atPlace(place, observation);
 }
 
 export interface DayForecast {

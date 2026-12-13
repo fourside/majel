@@ -337,3 +337,16 @@ test("analyze > the room's brightness is a reading; changing it is a device requ
     fields: ["light"],
   });
 });
+
+test("route > a timer request without a usable duration asks for one, even with 半 or 分 in other words", () => {
+  for (const t of [
+    "タイマー半分にして",
+    "タイマー半熟卵用にお願い",
+    "タイマーお願い",
+  ]) {
+    const r = route(analyze(t));
+    assert.equal(r.kind, "clarify", t);
+  }
+  assert.equal(route(analyze("タイマー1時間半")).kind, "act");
+  assert.equal(route(analyze("30分後にタイマー")).kind, "act");
+});

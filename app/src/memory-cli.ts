@@ -65,19 +65,21 @@ export function runMemoryCli(
     out(msg);
     return 2;
   };
-  const input = (kind: string, content: string, expiresAt?: string) => {
-    const r = parseMemoryInput({
+  const input = (
+    kind: string,
+    content: string,
+    expiry:
+      | { kind: "none" }
+      | { kind: "typed"; at: string }
+      | { kind: "kept"; at: string },
+  ) => {
+    if (expiry.kind === "typed" && Date.parse(expiry.at) <= now().getTime())
+      return { ok: false as const, error: "expiresAt is in the past" };
+    return parseMemoryInput({
       kind,
       content,
-      ...(expiresAt !== undefined && { expiresAt }),
+      ...(expiry.kind !== "none" && { expiresAt: expiry.at }),
     });
-    if (
-      r.ok &&
-      r.value.expiresAt &&
-      Date.parse(r.value.expiresAt) <= now().getTime()
-    )
-      return { ok: false as const, error: "expiresAt is in the past" };
-    return r;
   };
   const [cmd, ...rest] = args;
   switch (cmd) {
@@ -91,7 +93,13 @@ export function runMemoryCli(
       const p = parseArgs(rest, 2);
       if (!p.ok) return fail(`${p.error}\n${USAGE}`);
       if (p.noExpires) return fail("--no-expires is for update");
-      const r = input(p.positional[0]!, p.positional[1]!, p.expires);
+      const r = input(
+        p.positional[0]!,
+        p.positional[1]!,
+        p.expires === undefined
+          ? { kind: "none" }
+          : { kind: "typed", at: p.expires },
+      );
       if (!r.ok) return fail(r.error);
       out(JSON.stringify(store.add(r.value)));
       return 0;
@@ -103,10 +111,14 @@ export function runMemoryCli(
       if (id === null) return fail("bad id");
       const current = store.list().find((m) => m.id === id);
       if (!current) return fail("not found");
-      const expiresAt = p.noExpires
-        ? undefined
-        : (p.expires ?? current.expiresAt);
-      const r = input(p.positional[1]!, p.positional[2]!, expiresAt);
+      const expiry = p.noExpires
+        ? ({ kind: "none" } as const)
+        : p.expires !== undefined
+          ? ({ kind: "typed", at: p.expires } as const)
+          : current.expiresAt !== undefined
+            ? ({ kind: "kept", at: current.expiresAt } as const)
+            : ({ kind: "none" } as const);
+      const r = input(p.positional[1]!, p.positional[2]!, expiry);
       if (!r.ok) return fail(r.error);
       out(JSON.stringify(store.update(id, r.value)));
       return 0;

@@ -1,3 +1,5 @@
+import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -70,7 +72,6 @@ class ContrastTable(unittest.TestCase):
 
 class Numerals(unittest.TestCase):
     def test_reads_numerals_like_app_duration_ts_shared_fixture(self):
-        import json
 
         cases = json.loads((Path(__file__).parent / "numerals_fixture.json").read_text(encoding="utf-8"))["cases"]
         for text, want in cases:
@@ -98,11 +99,20 @@ class ReadIntents(unittest.TestCase):
                 self.assertEqual(command(t), {"intent": "GetEnvironment", "slots": {"fields": fields}})
 
 
+def serve_lines(stdin: str) -> list[dict]:
+    p = subprocess.run(
+        [sys.executable, "-I", str(Path(__file__).with_name("parse.py")), "--serve"],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return [json.loads(line) for line in p.stdout.splitlines()]
+
+
 class Serve(unittest.TestCase):
     def test_protocol(self):
-        import json
-        import subprocess
-
         p = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).with_name("parse.py")), "--serve"],
             input='{"id": 1, "text": "音楽止めて"}\nnot json\n{"id": 2, "text": 3}\n',
@@ -111,8 +121,13 @@ class Serve(unittest.TestCase):
         lines = [json.loads(l) for l in p.stdout.splitlines()]
         self.assertEqual(lines[0], {"v": 1, "ready": True})
         self.assertEqual(lines[1], {"v": 1, "id": 1, "kind": "matched", "intent": "StopAudio", "slots": {}})
-        self.assertEqual(lines[2]["kind"], "error")
+        self.assertEqual(lines[2], {"v": 1, "id": None, "kind": "error", "reason": "JSONDecodeError"})
         self.assertEqual(lines[3], {"v": 1, "id": 2, "kind": "error", "reason": "ValueError"})
+
+    def test_a_first_line_that_is_not_json_gets_an_error_and_serving_continues(self):
+        lines = serve_lines('not json\n{"id": 7, "text": "音楽止めて"}\n')
+        self.assertEqual(lines[1], {"v": 1, "id": None, "kind": "error", "reason": "JSONDecodeError"})
+        self.assertEqual(lines[2]["id"], 7)
 
 
 MUTATIONS = [
@@ -138,6 +153,7 @@ class GeneratedCounterexamples(unittest.TestCase):
             variants += [s.replace(a, b) for a, b in NEGATE if s.endswith(a)]
             leaks += [v for v in variants if kind(v) == "matched"]
         self.assertEqual(leaks[:20], [], f"{len(leaks)} mutated sentences matched")
+
 
 
 if __name__ == "__main__":
