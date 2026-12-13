@@ -1,5 +1,3 @@
-"""MAJEL sensor reader — HTU21D, BMP180, BH1750 via I2C."""
-
 from __future__ import annotations
 
 import json
@@ -13,11 +11,12 @@ if TYPE_CHECKING:
     import smbus2
 
 SENSOR_FILE = Path("/tmp/majel/majel_sensors.json")
-INTERVAL = 30
+INTERVAL_SEC = 30
 JST = timezone(timedelta(hours=9))
 
-# ── I2C アドレス ──
 HTU21D_ADDR = 0x40
+HTU21D_TEMP_HOLD_MASTER = 0xE3
+HTU21D_HUM_HOLD_MASTER = 0xE5
 BMP180_ADDR = 0x77
 BH1750_ADDR = 0x23
 
@@ -32,15 +31,13 @@ def create_bus() -> smbus2.SMBus | None:
         return None
 
 
-# ── HTU21D (温度・湿度) ──
 def read_htu21d(bus: smbus2.SMBus) -> tuple[float | None, float | None]:
     try:
-        # Hold Master mode: sensor holds SCL until measurement complete
-        data = bus.read_i2c_block_data(HTU21D_ADDR, 0xE3, 3)
+        data = bus.read_i2c_block_data(HTU21D_ADDR, HTU21D_TEMP_HOLD_MASTER, 3)
         raw_temp = (data[0] << 8) + data[1]
         temp = -46.85 + 175.72 * (raw_temp / 65536.0)
 
-        data = bus.read_i2c_block_data(HTU21D_ADDR, 0xE5, 3)
+        data = bus.read_i2c_block_data(HTU21D_ADDR, HTU21D_HUM_HOLD_MASTER, 3)
         raw_hum = (data[0] << 8) + data[1]
         hum = -6.0 + 125.0 * (raw_hum / 65536.0)
         hum = max(0.0, min(100.0, hum))
@@ -51,7 +48,6 @@ def read_htu21d(bus: smbus2.SMBus) -> tuple[float | None, float | None]:
         return None, None
 
 
-# ── BMP180 (温度・気圧) ──
 def read_bmp180_calibration(bus: smbus2.SMBus) -> dict[str, int]:
     data = bus.read_i2c_block_data(BMP180_ADDR, 0xAA, 22)
     return {
@@ -121,7 +117,6 @@ def read_bmp180(bus: smbus2.SMBus) -> tuple[float | None, float | None]:
         return None, None
 
 
-# ── BH1750 (照度) ──
 def read_bh1750(bus: smbus2.SMBus) -> float | None:
     try:
         bus.write_byte(BH1750_ADDR, 0x10)
@@ -134,7 +129,6 @@ def read_bh1750(bus: smbus2.SMBus) -> float | None:
         return None
 
 
-# ── メインループ ──
 def main() -> None:
     SENSOR_FILE.parent.mkdir(parents=True, exist_ok=True)
     bus = create_bus()
@@ -142,7 +136,7 @@ def main() -> None:
     if bus is None:
         print(f"Running in stub mode (no I2C), writing to {SENSOR_FILE}")
     else:
-        print(f"Sensor reader started (interval={INTERVAL}s)")
+        print(f"Sensor reader started (interval={INTERVAL_SEC}s)")
 
     while True:
         if bus is not None:
@@ -162,7 +156,7 @@ def main() -> None:
         }
 
         SENSOR_FILE.write_text(json.dumps(data))
-        time.sleep(INTERVAL)
+        time.sleep(INTERVAL_SEC)
 
 
 if __name__ == "__main__":

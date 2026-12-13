@@ -19,11 +19,11 @@ function fakeFetch(statusFor: (model: string) => number) {
   return calls;
 }
 
-test("generateContent > falls back to the next model when one stays busy", async () => {
+test("generateContent > falls back to the next model when one stays busy after one retry", async () => {
   const calls = fakeFetch((m) => (m === "busy" ? 503 : 200));
   const res = await generateContent(["busy", "spare"], req);
   assert.equal(res.candidates?.[0]?.content?.parts[0].text, "hi");
-  assert.deepEqual(calls, ["busy", "busy", "spare"]); // 1 try + 1 retry, then next
+  assert.deepEqual(calls, ["busy", "busy", "spare"]);
   mock.restoreAll();
 });
 
@@ -34,7 +34,7 @@ test("generateContent > does not retry or fall back on a client error", async ()
   mock.restoreAll();
 });
 
-test("generateContent > falls back to the next model on a timeout", async () => {
+test("generateContent > falls back to the next model on a timeout (a busy free tier may not answer at all)", async () => {
   _resetBusy();
   const calls: string[] = [];
   mock.method(globalThis, "fetch", async (url: string) => {

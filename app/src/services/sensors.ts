@@ -3,15 +3,16 @@ import { broadcast } from "../routes/ws.ts";
 
 const SENSORS_FILE =
   process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
-const HISTORY_SIZE = 120; // 直近120件 = 1時間分（30秒間隔）
 const POLL_INTERVAL = Number(process.env.SENSOR_POLL_INTERVAL ?? 30_000);
+const LIGHT_HISTORY_SPAN_MS = 60 * 60 * 1000;
+const HISTORY_SIZE = Math.round(LIGHT_HISTORY_SPAN_MS / POLL_INTERVAL);
 
 interface SensorReading {
   temperature: number;
   humidity: number;
   pressure: number;
   light: number;
-  co2?: number; // CO2 センサー追加時に有効化
+  co2?: number;
   timestamp: string;
 }
 
@@ -29,7 +30,6 @@ const lightHistory: number[] = [];
 let current: SensorReading | null = null;
 let timerId: ReturnType<typeof setInterval> | undefined;
 
-/** JSON パース結果を SensorReading として検証する */
 function validateReading(data: Record<string, unknown>): SensorReading | null {
   const required = [data.temperature, data.humidity, data.pressure, data.light];
   if (!required.every((v) => typeof v === "number") || !data.timestamp) {
@@ -38,7 +38,6 @@ function validateReading(data: Record<string, unknown>): SensorReading | null {
   return data as unknown as SensorReading;
 }
 
-/** 照度履歴に値を追加し、maxSize を超えたら古い値を削除する */
 function addToLightHistory(
   history: number[],
   value: number,
@@ -68,7 +67,6 @@ async function poll(): Promise<void> {
   }
 }
 
-/** 現在のセンサーデータを取得 */
 export function getSensorData(): SensorData {
   return {
     temperature: current?.temperature ?? null,
@@ -81,15 +79,13 @@ export function getSensorData(): SensorData {
   };
 }
 
-/** センサーポーリングを開始 */
 export function startSensorService(): void {
   if (timerId !== undefined) return;
   console.log("Sensor service started (polling every 30s)");
-  poll(); // 初回即時実行
+  poll();
   timerId = setInterval(poll, POLL_INTERVAL);
 }
 
-// テスト用にexport
 export {
   addToLightHistory as _addToLightHistory,
   validateReading as _validateReading,

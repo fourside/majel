@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { wmoCodeToIcon, formatTemperature } from "./weather.ts";
 
-// ── wmoCodeToIcon ──
-
 test("wmoCodeToIcon > known code returns image path", () => {
   assert.deepStrictEqual(wmoCodeToIcon(0), "/images/weather/sunny.gif");
 });
@@ -15,8 +13,6 @@ test("wmoCodeToIcon > thunderstorm code", () => {
 test("wmoCodeToIcon > unknown code returns unknown", () => {
   assert.deepStrictEqual(wmoCodeToIcon(999), "/images/weather/cloudy.gif");
 });
-
-// ── formatTemperature ──
 
 test("formatTemperature > rounds to integer", () => {
   assert.deepStrictEqual(formatTemperature(25.7), "26°C");

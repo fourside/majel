@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
-# For each model id given (default: the Q4_0 P0 set), start llama-server on 127.0.0.1,
-# run probe.py against it, stop it. Server logs kept per model for template/parser checks.
-# Usage: probe.sh [model_id ...]
 set -euo pipefail
 
+usage() {
+  cat <<'EOF'
+usage: probe.sh [model_id ...]
+For each model id (default: the Q4_0 P0 set), start llama-server on 127.0.0.1, run probe.py
+against it, stop it. Server logs are kept per model in $WORK/results/server-<id>-<RUN>.log.
+Environment:
+  BUILD        llama.cpp build dir (default build-nokleidi)
+  SERVER_ARGS  extra llama-server flags, e.g. "-ub 128 -cms 0 -cram 512"
+  RUN          tag for the results (default "default")
+  VARIANT      "" = prompt.json + cases.jsonl, "-v2" = prompt-v2.json + cases-v2.jsonl
+EOF
+}
+case ${1:-} in
+  -h | --help) usage; exit 0 ;;
+esac
+
 WORK=${WORK:-$HOME/llm-bench}
-BUILD=${BUILD:-build-nokleidi} # KleidiAI was slower on A76 (no i8mm); see bench results
+BUILD=${BUILD:-build-nokleidi}
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=8081
-# extra llama-server flags, e.g. SERVER_ARGS="-ub 128 -cms 0 -cram 512"; RUN tags the results
 SERVER_ARGS=${SERVER_ARGS:-}
 RUN=${RUN:-default}
-# prompt/cases variant: "" = baseline (prompt.json, cases.jsonl), "-v2" = prompt-v2.json, cases-v2.jsonl
 VARIANT=${VARIANT:-}
 mkdir -p "$WORK/results"
 ids=("$@")

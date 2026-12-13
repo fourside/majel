@@ -4,10 +4,9 @@ on:
   pull_request:
     branches: [main]
 
-# Read-only token: CI only checks code
 permissions:
   contents: read
-  pull-requests: read # dorny/paths-filter lists PR files via the API
+  pull-requests: read
 
 jobs:
   changes:
@@ -25,7 +24,6 @@ jobs:
             voice:
               - 'voice/**'
 
-  # Job names are required status checks in the branch ruleset: keep them stable.
   sensors:
     name: Sensors (Python)
     needs: changes

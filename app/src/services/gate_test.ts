@@ -4,7 +4,6 @@ import fc from "fast-check";
 import { authorize } from "./gate.ts";
 import { analyze, route } from "./intent.ts";
 
-/** Gate the call as chat() does for this utterance */
 function gate(
   text: string,
   name: string,
@@ -43,11 +42,10 @@ test("gate > the display is not a capability: no utterance lets a display call t
   }
 });
 
-test("gate > an operation the user said not to do is denied, the rest runs", () => {
+test("gate > an operation the user said not to do is denied, the rest runs; a negation about another device does not block it", () => {
   const text = "タイマーは止めないで、音楽は一時停止して";
   assert.equal(gate(text, "cancel_timer", {}).allow, false);
   assert.equal(gate(text, "pause_audio", {}).allow, true);
-  // a negation about the screen does not block stopping the music
   assert.equal(
     gate("画面は消さないで、音楽だけ止めて", "stop_audio", {}).allow,
     true,
@@ -93,7 +91,6 @@ test("gate > the timer duration comes from the utterance only; none said means a
     const r = gate(text, "set_timer", { duration: "10分" });
     assert.equal(r.allow && r.args.duration, want, text);
   }
-  // the model invented a duration the user never said
   assert.equal(
     gate("タイマーお願い", "set_timer", { duration: "5分" }).allow,
     false,
@@ -205,7 +202,7 @@ test("gate > a label from the previous turn is kept; a label that is a number or
   assert.equal(e.allow && e.args.label, undefined);
 });
 
-test("gate > the model's coordinates never pass, even when the place name is right (Tokyo with London's coordinates)", () => {
+test("gate > the model's coordinates never pass, even when the place name is right (Tokyo with London's coordinates); a blank place name counts as none said", () => {
   assert.deepEqual(
     gate("東京の天気を教えて", "get_weather", {
       location_name: "東京",
@@ -214,7 +211,6 @@ test("gate > the model's coordinates never pass, even when the place name is rig
     }),
     { allow: true, args: { location_name: "東京" } },
   );
-  // 空の場所名は「言っていない」と同じ（"" はどの文字列にも含まれる）
   assert.deepEqual(gate("天気は？", "get_weather", { location_name: " " }), {
     allow: true,
     args: {},

@@ -1,12 +1,3 @@
-"""openWakeWord-compatible wake-word scoring with only numpy + onnxruntime.
-
-Reproduces openwakeword 0.6.0's streaming features (melspectrogram -> /10+2 ->
-76-frame embedding windows every 80 ms -> last N embeddings -> wake-word model).
-Scores match openwakeword.Model exactly except the first few frames after reset
-(openwakeword seeds its buffer with random noise). openwakeword itself doesn't
-install on Python >= 3.13 (speexdsp-ns / tflite-runtime).
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import onnxruntime as ort
 
-CHUNK = 1280  # 80 ms at 16 kHz
+CHUNK = 1280
 
 
 def _session(path: Path) -> ort.InferenceSession:
@@ -60,7 +51,6 @@ class Detector:
         self._n = 0
 
     def process(self, chunk: np.ndarray) -> float:
-        """Score one 80 ms chunk of 16 kHz int16 mono audio."""
         if chunk.dtype != np.int16 or len(chunk) != CHUNK:
             raise ValueError(
                 f"expected {CHUNK} int16 samples, got {len(chunk)} {chunk.dtype}"

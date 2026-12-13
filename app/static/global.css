@@ -27,7 +27,6 @@
   --color-error-light: #ef9a9a;
   --color-user: #81d4fa;
   --color-assistant: #c5e1a5;
-  /* EaseOutQuint: fast start, soft landing, no overshoot */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 
   --font-display: 2.2rem;
@@ -47,7 +46,6 @@
   box-sizing: border-box;
 }
 
-/* The dashboard is display-only: hide the mouse pointer on the kiosk page */
 .kiosk,
 .kiosk * {
   cursor: none;
@@ -89,7 +87,6 @@ body::after {
   );
 }
 
-/* Preact root: let .dashboard fill the 800x480 body */
 #app {
   height: 100%;
 }
@@ -101,13 +98,11 @@ body::after {
   height: 100%;
   display: grid;
   grid-template-columns: 440px 360px;
-  /* closing is a little quicker than opening */
   transition: grid-template-columns 0.25s var(--ease-out-quint);
   --clock-size: 60px;
   --date-size: 22px;
 }
 
-/* MAJEL is listening / answering: the clock column gives way to the voice panel */
 .dashboard.voice {
   grid-template-columns: 290px 510px;
   transition-duration: 0.35s;

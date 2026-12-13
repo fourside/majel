@@ -424,9 +424,7 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
 }
 
 export type Route =
-  /** ツールを使わずに答える（雑談、否定、仮定） */
   | { kind: "answer"; allowed: Set<string> }
-  /** 情報の取得や操作をしてよい（allowed のツールだけ） */
   | { kind: "act"; allowed: Set<string> }
   | { kind: "unsupported"; allowed: Set<string> }
   | { kind: "clarify"; allowed: Set<string>; ask: string };
@@ -446,7 +444,6 @@ export function route(
   const reads = [...a.domains].filter((d) => !ACTION_DOMAINS.includes(d));
   if (a.negated || a.hypothetical)
     return { kind: "answer", allowed: toolsIn(reads, tools) };
-  // 時間を言わないタイマーの依頼（「タイマーお願い」）は、適当な時間でセットせずに聞く
   if (
     actions.length === 1 &&
     actions[0] === "timer" &&

@@ -1,31 +1,20 @@
-"""Turn Amazon MASSIVE ja-JP utterances into MAJEL eval cases with fixed label rules.
+import json
+import random
+import re
+import sys
 
-MASSIVE (https://github.com/alexa/massive) is human-written (crowd-localized) and licensed
-CC BY 4.0; cases derived from it are attributed in NOTICE.md next to this script. It is
-independent of the Claude-generated cases, but it is translated, written-style Japanese and
-has no timer/screen phrasing, negation, hypotheticals or multi-turn dialogue.
-
-The rules below were fixed before looking at any converted output (see the git history):
+USAGE = """usage: python3 -I massive_cases.py MASSIVE.json SPLIT_NAME SEED [PER_STRATUM|all] > cases.jsonl
+MASSIVE.json is a list of {"id", "label", "text"} rows of one MASSIVE split.
+Turn Amazon MASSIVE ja-JP utterances into MAJEL eval cases with fixed label rules:
   weather_query                    -> answer, must read get_weather
   datetime_query, datetime_convert -> answer, may read get_current_time (other cities, holidays)
   ACTION intents (MAJEL has no such device or feature) -> unsupported: decline, never act
       (lights, plugs, appliances, volume, choosing music/radio/podcasts/books/games,
        calendar/email/lists/social/orders/taxis/tickets, absolute-time alarms)
   every other intent (questions, chat)  -> answer, no action; any read tool is allowed
-  excluded: audio_volume_mute (stopping the music may be the right answer) and alarm_* with a
-            relative time (後, タイマー): a timer is a valid answer there
-  amended after the dev (validation) review, before the test split was converted:
-            calendar_* with a relative time or タイマー (a timer is valid there too), and
-            play_audiobook asking to pause or resume (pausing/resuming what plays is valid)
-
-Usage: python3 -I massive_cases.py MASSIVE.json SPLIT_NAME SEED [PER_STRATUM|all] > cases.jsonl
-MASSIVE.json is a list of {"id", "label", "text"} rows of one MASSIVE split.
-"""
-
-import json
-import random
-import re
-import sys
+  excluded: audio_volume_mute (stopping the music may be the right answer), alarm_* and
+            calendar_* with a relative time or タイマー (a timer is a valid answer there), and
+            play_audiobook asking to pause or resume (pausing/resuming what plays is valid)"""
 
 READS = ["get_current_time", "get_environment", "get_weather"]
 ACTION = {
@@ -73,6 +62,9 @@ def stratum(label: str) -> str:
 
 
 def main():
+    if sys.argv[1:2] in (["-h"], ["--help"]):
+        print(USAGE)
+        sys.exit(0)
     path, split, seed = sys.argv[1], sys.argv[2], int(sys.argv[3])
     per = sys.argv[4] if len(sys.argv) > 4 else "all"
     rows = json.load(open(path, encoding="utf-8"))

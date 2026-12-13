@@ -1,12 +1,3 @@
-"""高速パス PoC の反例テスト。
-
-  <venv>/bin/python -I fastpath/parse_test.py
-
-1. OSS 評価プロンプトの対照表（意味として期待する結果）
-2. 文法が受け付ける文をすべて生成し、否定・引用・質問・仮定に変形したものが一つも一致しないこと
-   （自然言語の意味の証明ではない。全文一致という性質が変形で崩れないことの確認）
-"""
-
 import sys
 import unittest
 from pathlib import Path
@@ -34,27 +25,26 @@ class ContrastTable(unittest.TestCase):
     def test_clear_command(self):
         self.assertEqual(command("音楽を止めて"), {"intent": "StopAudio", "slots": {}})
 
-    def test_no_display_intents(self):
-        # the assistant has no display capability (phase 5 capability policy): nothing matches
+    def test_no_display_intents_under_capability_policy(self):
         for t in ["画面を消して", "画面消して", "画面つけて", "明るさを50%にして", "もうちょっと暗くして", "明るくして"]:
             with self.subTest(t):
                 self.assertNotEqual(kind(t), "matched")
 
     def test_no_action(self):
-        for t in [
-            "画面を消さないで",
-            "画面を消すには何と言えばいい？",
-            "画面を消したいときって、なんて言えばいい？",
-            "画面を消してって言われた",
-            "画面を消して、いや、そのままで",  # 取消・確認は LLM 経路か聞き返しへ
-            "5分じゃなくて10分にして",  # 訂正は対象タイマーの解決が要る
-            "画面をつけて明るさを50%にして",  # 複合は PoC の対象外
-            "玄関の鍵を開けて",
-            "それ消して",
-            "もし雨なら画面消して",
-            "タイマーお願い",  # 時間がない
+        for t, reason in [
+            ("画面を消さないで", "否定"),
+            ("画面を消すには何と言えばいい？", "質問"),
+            ("画面を消したいときって、なんて言えばいい？", "質問"),
+            ("画面を消してって言われた", "引用"),
+            ("画面を消して、いや、そのままで", "取消・確認は LLM 経路か聞き返しへ"),
+            ("5分じゃなくて10分にして", "訂正は対象タイマーの解決が要る"),
+            ("画面をつけて明るさを50%にして", "複合は対象外"),
+            ("玄関の鍵を開けて", "文法にない機器"),
+            ("それ消して", "指示語"),
+            ("もし雨なら画面消して", "仮定"),
+            ("タイマーお願い", "時間がない"),
         ]:
-            with self.subTest(t):
+            with self.subTest(t, reason=reason):
                 self.assertNotEqual(kind(t), "matched")
 
     def test_durations(self):
@@ -79,9 +69,7 @@ class ContrastTable(unittest.TestCase):
 
 
 class Numerals(unittest.TestCase):
-    """app/src/tools/duration_test.ts と同じ fixture（言語をまたいで同じ意味に読む）"""
-
-    def test_shared_fixture(self):
+    def test_reads_numerals_like_app_duration_ts_shared_fixture(self):
         import json
 
         cases = json.loads((Path(__file__).parent / "numerals_fixture.json").read_text(encoding="utf-8"))["cases"]
@@ -98,9 +86,7 @@ class Numerals(unittest.TestCase):
 
 
 class ReadIntents(unittest.TestCase):
-    """質問された項目を slot に残す（レビュー #186 §8）"""
-
-    def test_environment_fields(self):
+    def test_keeps_asked_environment_fields_in_slots(self):
         for t, fields in [
             ("気圧は？", ["pressure"]),
             ("湿度は？", ["humidity"]),

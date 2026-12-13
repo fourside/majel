@@ -5,7 +5,7 @@ Phase 3 では、テキスト経路（app の `chat()` から llama-server ま�
 ## 今の処理の流れ（`voice/listener.py`、`tts.py`）
 
 1. ウェイクワードを検出し、`/api/voice/phase`（listening）を送る
-2. `record_request`：無音が `END_SILENCE`（1.2秒）続いたら録音を終える
+2. `record_request`：無音が `END_SILENCE_SEC`（1.2秒）続いたら録音を終える
 3. `stt.transcribe`（Kanaria）
 4. `ask_app`：`/api/voice` に全文を送り、応答を全文で受け取る（ストリーミングなし）
 5. `tts.speak`：文ごとに合成し、1文目を再生している間に次の文を合成する（`aplay`）
@@ -17,7 +17,7 @@ Phase 3 では、テキスト経路（app の `chat()` から llama-server ま�
 | 計測点 | 記録する場所 |
 |---|---|
 | t0 実際の発話の終わり | 録音 fixture の既知の時刻。マイクを使う場合は「最後に音量が閾値を超えたチャンク」の時刻 |
-| t1 録音の終了 | `record_request` が戻る時刻（t1 − t0 ≒ `END_SILENCE`） |
+| t1 録音の終了 | `record_request` が戻る時刻（t1 − t0 ≒ `END_SILENCE_SEC`） |
 | t2 STT の完了 | `transcribe` の後 |
 | t3 app への送信 | `ask_app` の直前 |
 | t3a Router / Gate の判定、LLM の初回トークン、ツールの実行、完了 | app 側：`chat()` の `onEvent` に時刻を付けてログに出す。応答ヘッダで turn ID を往復させる |

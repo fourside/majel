@@ -2,11 +2,8 @@ import { config } from "../config.ts";
 import { MEMORY_CONTEXT_HEADER } from "./memory.ts";
 import type { LlmSession, SessionRequest } from "./llm.ts";
 
-/** Gemini API (generateContent) の REST クライアント。SDK は使わず fetch で呼ぶ */
-
 const BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const TIMEOUT_MS = 15_000;
-/** 無料枠では混雑時に 503 / 429 が返るので、少し待って再試行する */
 const RETRY_STATUS = new Set([429, 500, 503]);
 const RETRY_DELAYS_MS = [800];
 /** 混雑していたモデルはしばらく飛ばす（同じ依頼の 2 ラウンド目や次の依頼で待たないため） */
@@ -22,7 +19,6 @@ export interface Part {
     name: string;
     response: Record<string, unknown>;
   };
-  /** thinking 付きモデルの関数呼び出しに付く署名。次のリクエストにそのまま返す */
   thoughtSignature?: string;
   thought?: boolean;
 }
@@ -51,9 +47,6 @@ export interface GenerateResponse {
   usageMetadata?: Record<string, number>;
 }
 
-/**
- * models を先頭から試す。混雑（503 / 429）が再試行しても続くときは次のモデルに切り替える
- */
 export async function generateContent(
   models: string | readonly string[],
   request: GenerateRequest,
@@ -82,7 +75,6 @@ export async function generateContent(
 
 class BusyError extends Error {}
 
-/** テスト用: 混雑の記録を消す */
 export function _resetBusy(): void {
   busyUntil.clear();
 }
@@ -104,7 +96,6 @@ async function generateWithRetry(
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (e) {
-      // 無料枠の混雑時は応答が返らないこともある。次のモデルに回す
       if (e instanceof DOMException && e.name === "TimeoutError") {
         throw new BusyError(`Gemini ${model} timed out after ${TIMEOUT_MS}ms`);
       }
@@ -122,12 +113,10 @@ async function generateWithRetry(
   }
 }
 
-/** 応答の最初の候補の parts（なければ空配列） */
 export function partsOf(response: GenerateResponse): Part[] {
   return response.candidates?.[0]?.content?.parts ?? [];
 }
 
-/** thought 以外の text part を連結する */
 export function textOf(parts: Part[]): string {
   return parts
     .filter((p) => p.text !== undefined && !p.thought)
@@ -136,14 +125,11 @@ export function textOf(parts: Part[]): string {
     .trim();
 }
 
-/** Gemini 用のセッション。thoughtSignature を含む model の parts をそのまま返し続ける */
 export function startGeminiSession({
   system,
   tools,
   history,
 }: SessionRequest): LlmSession {
-  // 過去ターンのツール実行（t.tools）は送らない。送り直すには thoughtSignature が要り、
-  // Gemini は文字列だけの履歴でもツールを使い続けるため
   const contents: Content[] = history.map((t) => ({
     role: t.role === "user" ? "user" : "model",
     parts: [{ text: t.text }],
@@ -176,7 +162,6 @@ export function startGeminiSession({
         }),
       );
       const calls = parts.filter((p) => p.functionCall);
-      // モデルの応答は thoughtSignature ごとそのまま返す
       if (calls.length > 0) contents.push({ role: "model", parts });
       return {
         text: textOf(parts),

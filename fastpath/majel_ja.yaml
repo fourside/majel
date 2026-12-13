@@ -1,6 +1,3 @@
-# MAJEL の決定的な高速パス用の hassil 文法（PoC）。
-# 発話「全体」がどれかの文に一致したときだけ候補を出す。部分一致では出さない。
-# 調整に使ってよいのは dev split と、OSS 評価プロンプトの対照表の発話だけ。
 language: ja
 settings:
   ignore_whitespace: true

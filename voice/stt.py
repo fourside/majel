@@ -1,10 +1,3 @@
-"""Local Japanese speech recognition with Kanaria v1.0 (RNN-T, ONNX, Apache-2.0).
-
-Model: https://huggingface.co/Parakeet-Inc/kanaria (revision v1.0), files under
-onnx/v1_0/: encoder.q8.onnx, decoder.onnx, joiner.onnx, tokens.txt.
-On a Pi 5 the q8 encoder runs at RTF ~0.09 (a 4 s request takes ~0.35 s).
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,6 +7,8 @@ import numpy as np
 import onnxruntime as ort
 
 SAMPLE_RATE = 16000
+ZERO_PAD_TOKEN = -1
+BLANK_TOKEN = 0
 
 
 def _session(path: Path, threads: int) -> ort.InferenceSession:
@@ -25,7 +20,6 @@ def _session(path: Path, threads: int) -> ort.InferenceSession:
 
 
 def _fbank(audio: np.ndarray) -> np.ndarray:
-    """80-bin Kaldi filterbank, as Kanaria's reference recognizer computes it."""
     opts = knf.FbankOptions()
     opts.frame_opts.samp_freq = SAMPLE_RATE
     opts.frame_opts.frame_length_ms = 25
@@ -53,7 +47,6 @@ class Recognizer:
         self._tokens = {int(i): tok for tok, i in (ln.rsplit(" ", 1) for ln in lines)}
 
     def transcribe(self, audio: np.ndarray) -> str:
-        """16 kHz mono int16 audio (0.09-60 s) -> text (greedy RNN-T decoding)."""
         feats = _fbank(audio)
         frames, lens = map(
             np.asarray,
@@ -62,8 +55,7 @@ class Recognizer:
                 {"x": feats[None], "x_lens": np.array([len(feats)], dtype=np.int64)},
             ),
         )
-        # two-token context: -1 = zero padding, 0 = blank
-        ctx = np.array([[-1, 0]], dtype=np.int64)
+        ctx = np.array([[ZERO_PAD_TOKEN, BLANK_TOKEN]], dtype=np.int64)
         dec_out = np.asarray(self._dec.run(["decoder_out"], {"y": ctx})[0])
         out: list[str] = []
         for i in range(int(lens[0])):
@@ -74,7 +66,7 @@ class Recognizer:
                 )[0]
             )
             tok = int(logits.argmax())
-            if tok != 0:
+            if tok != BLANK_TOKEN:
                 out.append(self._tokens[tok])
                 ctx[0] = [ctx[0, 1], tok]
                 dec_out = np.asarray(self._dec.run(["decoder_out"], {"y": ctx})[0])

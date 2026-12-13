@@ -1,14 +1,15 @@
-"""Compare tool-description variants on single utterances (dev diagnosis, not an evaluation).
-
-Takes one captured request (eval.ts --raw-log) as the template, replaces the last user message
-and the descriptions given in VARIANTS, and records which tool the model calls.
-Usage (from app/): python3 -I ../scripts/llm-bench/eval/desc-probe.py RAW_LOG OUT URL
-"""
-
 import copy
 import json
 import sys
 import urllib.request
+
+USAGE = """usage (from app/): python3 -I ../scripts/llm-bench/eval/desc-probe.py RAW_LOG OUT URL
+Compare tool-description variants on single utterances (dev diagnosis, not an evaluation).
+Takes one captured request (eval.ts --raw-log) as the template, replaces the last user message
+and the descriptions given in VARIANTS, and records which tool the model calls."""
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
 
 UTTERANCES = ["一時停止", "ちょっと一時停止して", "音楽一時停止して", "再開して", "続きを流して",
               "音楽止めて", "止めて", "画面を明るくして", "画面暗くして", "明るさ50%にして"]

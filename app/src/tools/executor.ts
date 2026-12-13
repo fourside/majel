@@ -49,7 +49,6 @@ async function runTool(name: string, args: Args): Promise<string> {
           error: "place not resolved",
           ask: resolved.ask,
         });
-      // 現在の天気に、今日と明日の予報の要約を添える（予報が取れなくても現在の天気は返す）
       const now = await getWeather(resolved.place);
       const days = await getForecast(resolved.place).catch(() => []);
       return JSON.stringify({

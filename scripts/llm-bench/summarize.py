@@ -1,12 +1,14 @@
-"""bench.jsonl (from bench.sh) -> markdown table. Usage: python3 summarize.py bench.jsonl"""
-
 import json
 import sys
 from collections import defaultdict
 
+USAGE = "usage: python3 summarize.py bench.jsonl\nbench.jsonl (from bench.sh) -> markdown table"
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
+
 rows = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
 
-# (model, build) -> {"pp128": (avg, sd), ...} plus host info
 table: dict[tuple[str, str], dict] = defaultdict(dict)
 for r in rows:
     b = r["bench"]

@@ -1,10 +1,3 @@
-// Run eval cases through the app's real chat() loop against a llama-server, with a fake home.
-// Usage (from app/):
-//   node ../scripts/llm-bench/eval/eval.ts --model-id lfm3-qadq40 --variant t2-p2 \
-//     --split dev --url http://127.0.0.1:18081 --out ../docs/local-llm/eval.jsonl
-// One JSON line per turn. The sealed holdout (holdout-p3.jsonl) is refused unless --holdout is
-// given, and its progress lines never show utterances or replies, so the person tuning the
-// harness does not see its content before the final evaluation.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
@@ -22,8 +15,25 @@ import { createWorld, type WorldState } from "./world.ts";
 import { type Expect, judgeTurn } from "./judge.ts";
 import { VARIANTS } from "./variants.ts";
 
+const USAGE = `usage (from app/):
+  node ../scripts/llm-bench/eval/eval.ts --model-id lfm3-qadq40 --variant t2-p2 \\
+    --split dev --url http://127.0.0.1:18081 --out ../docs/local-llm/eval.jsonl
+Run eval cases through the app's real chat() loop with a fake home; one JSON line per turn.
+Splits named holdout-* are refused unless --holdout is given, and their progress lines never
+show utterances or replies.
+  --provider local|gemini   local: llama-server at --url / gemini: the production Gemini client (GEMINI_API_KEY)
+  --min-interval MS         minimum ms between model calls (Gemini free-tier rate limits)
+  --raw-log FILE            append every raw request/response of the local provider (diagnosis only)
+  --cases FILE              extra case files (repeatable), e.g. MASSIVE-derived cases
+  --case-set v5             "" = the case files next to this script, "v5" = phase 5 expectations (v5/)
+  --verifier llama|jev      semantic verifier after the gate; llama asks --verifier-url (default --url);
+                            jev is hosted: synthetic / public case files only
+  --fast-path PYTHON        python with hassil: run fastpath/parse.py before the usual path
+  --router --gate --only REGEX --tag TAG`;
+
 const { values: a } = parseArgs({
   options: {
+    help: { type: "boolean", default: false },
     "model-id": { type: "string" },
     variant: { type: "string", default: "t2-p2" },
     split: { type: "string", default: "dev" },
@@ -33,27 +43,22 @@ const { values: a } = parseArgs({
     holdout: { type: "boolean", default: false },
     tag: { type: "string", default: "dev" },
     router: { type: "boolean", default: false },
-    /** local: llama-server at --url / gemini: the production Gemini client (GEMINI_API_KEY) */
     provider: { type: "string", default: "local" },
-    /** minimum ms between model calls (Gemini free-tier rate limits) */
     "min-interval": { type: "string", default: "0" },
     gate: { type: "boolean", default: false },
-    /** append every raw request/response of the local provider to this file (diagnosis only) */
     "raw-log": { type: "string" },
-    /** extra case files (e.g. MASSIVE-derived cases kept outside the repo's case files) */
     cases: { type: "string", multiple: true },
-    /** case set: "" = the original files next to this script, "v5" = phase 5 expectations (v5/) */
     "case-set": { type: "string", default: "" },
-    /** semantic verifier after the gate: "llama" = ask the same llama-server (or --verifier-url) */
     verifier: { type: "string" },
     "verifier-url": { type: "string" },
-    /** python with hassil: run the deterministic fast path (fastpath/parse.py) before the usual path */
     "fast-path": { type: "string" },
   },
 });
+if (a.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
 if (!a["model-id"] || !a.out) throw new Error("--model-id and --out are required");
-/** holdouts (holdout-p3/p4 consumed in phases 3/4, holdout-p5 sealed for the phase 5 final): run only with --holdout,
- * and their progress lines never show utterances or replies */
 const SEALED = /^holdout-/;
 if (SEALED.test(a.split!) && !a.holdout) {
   throw new Error(`${a.split} is sealed until the final evaluation: pass --holdout to run it`);
@@ -97,7 +102,6 @@ const fastPath = a["fast-path"]
     ])
   : undefined;
 
-// chat() logs every step; keep the run output to our own progress lines
 const log = console.log;
 console.log = () => {};
 
@@ -108,7 +112,6 @@ let lastCall = 0;
 
 if (a.verifier && a.verifier !== "llama" && a.verifier !== "jev")
   throw new Error(`unknown verifier ${a.verifier}`);
-// jev is hosted: only for synthetic / public case files, never for household data
 const verifier =
   a.verifier === "jev"
     ? jevVerifier()
@@ -138,8 +141,6 @@ if (a["raw-log"] && a.provider === "local") {
 
 let llmCalls: number[] = [];
 const start: StartSession = (req) => {
-  // a variant with a capability set uses the app's own request (chat() builds the prompt and tools,
-  // including the read-only lookup frame); older variants override the prompt and tool list
   const r = variant.capabilities ? req : { ...req, system: variant.system, tools: variant.tools };
   const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url);
   return {
@@ -158,9 +159,6 @@ const start: StartSession = (req) => {
   };
 };
 
-// warm the prompt cache with this variant's prefix so the first case is not a cold prefill
-// A cold prefill can outlast the client timeout on slow quantizations (LFM3 Q8_0 runs ~32 tok/s:
-// ~29 s for the ~920-token prefix). The server keeps what it processed, so one retry is warm.
 for (let attempt = 0; ; attempt++) {
   try {
     await chat("こんにちは", createWorld(variant.tools, {}).runTool, start);
@@ -171,7 +169,6 @@ for (let attempt = 0; ; attempt++) {
   }
 }
 clearHistory();
-// start the parser (grammar load) outside the timed turns
 if (fastPath) await fastPath.parse("いま何時");
 
 let passed = 0;

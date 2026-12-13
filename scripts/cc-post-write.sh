@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Claude Code post-write hook: format and lint the saved file
 set -euo pipefail
+usage() {
+  echo "usage: cc-post-write.sh < hook-input.json"
+  echo "Claude Code post-write hook: format and lint the saved file (.tool_input.file_path)."
+}
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 INPUT=$(cat)
 FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path // empty')

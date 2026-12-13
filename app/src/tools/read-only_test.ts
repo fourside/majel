@@ -6,8 +6,6 @@ import { executorFor } from "./executor.ts";
 import { getTimerStatus, cancelTimer } from "../services/timer.ts";
 import { getPlaybackState } from "../services/audio-player.ts";
 
-// ── read-only mode (phase 6B): the capability set, enforced at the executor ──
-
 test("read-only > only time, room environment and weather", () => {
   assert.deepEqual(
     toolsFor("read-only")

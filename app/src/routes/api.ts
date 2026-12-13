@@ -19,14 +19,12 @@ import { broadcast } from "./ws.ts";
 
 export const apiRoutes = new Hono();
 
-/** ヘルスチェック */
 apiRoutes.get("/health", (c) => {
   return c.json({ status: "ok", timestamp: new Date().toISOString() });
 });
 
 const MAX_LOCATION_NAME = 50;
 
-/** 緯度・経度のクエリ値を検証。未指定は undefined、不正なら null */
 function parseCoordinate(
   value: string | undefined,
   limit: number,
@@ -37,7 +35,6 @@ function parseCoordinate(
   return n;
 }
 
-/** 天気取得 */
 apiRoutes.get("/weather", async (c) => {
   const lat = parseCoordinate(c.req.query("lat"), 90);
   const lon = parseCoordinate(c.req.query("lon"), 180);
@@ -49,7 +46,6 @@ apiRoutes.get("/weather", async (c) => {
     return c.json({ error: "name is too long" }, 400);
   }
 
-  // ダッシュボードの表示用（座標で指定）。アシスタントの経路は場所の名前から resolvePlace() で決める
   const weather = await getWeather({
     name: name ?? config.weatherLocationName,
     latitude: lat ?? config.weatherLat,
@@ -58,23 +54,16 @@ apiRoutes.get("/weather", async (c) => {
   return c.json(weather);
 });
 
-// ── 永続メモリ: 管理（登録・訂正・削除）は memory-cli.ts だけ。HTTP では扱わない。
-//    声の経路は読むだけで、記憶を渡すのはローカルの LLM のときだけ（memoryOptions） ──
-
 const memoryStore = config.memoryDb ? new MemoryStore(config.memoryDb) : null;
 
-/** スプライト画像の一覧（/sprites/<name> で取得できる） */
 apiRoutes.get("/sprites", async (c) => {
   return c.json({ sprites: await listSprites() });
 });
 
-/** センサー現在値 + 照度履歴 */
 apiRoutes.get("/sensors", (c) => {
   return c.json(getSensorData());
 });
 
-/** 音声アシスタントの状態（voice コンテナから）: ウェイクワード検出 / 会話終了。
- *  画面に反映し、画面が消えているか返す（消えていれば voice 側がビープで知らせる） */
 apiRoutes.post("/voice/phase", async (c) => {
   const body = await c.req.json().catch(() => null);
   const phase: unknown = body?.phase;
@@ -85,11 +74,8 @@ apiRoutes.post("/voice/phase", async (c) => {
   return c.json({ displayOn: isDisplayOn() });
 });
 
-/** 音声アシスタントへの依頼文の上限（文字数） */
 const MAX_VOICE_TEXT = 500;
 
-/** 音声アシスタント: voice コンテナが文字起こしした依頼文 → LLM の応答文
- *  音声の録音・文字起こし・読み上げは voice コンテナ（Pi 上）で行う */
 apiRoutes.post("/voice", async (c) => {
   if (config.llmProvider === "gemini" && !config.geminiApiKey) {
     return c.json({ error: "GEMINI_API_KEY is not set" }, 503);
@@ -120,7 +106,6 @@ apiRoutes.post("/voice", async (c) => {
     );
     console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
     broadcast("status", { phase: "speaking", response });
-    // 音楽が鳴っている（声と聞き分けられない）か、会話を終える一言なら続きを聞かない
     const skipFollowup =
       audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
     return c.json({ transcription: text, response, skipFollowup });
@@ -133,7 +118,6 @@ apiRoutes.post("/voice", async (c) => {
   // ここで送ると、読み上げの途中で画面の返事が閉じる
 });
 
-/** ディスプレイ明るさ設定 */
 apiRoutes.post("/display/brightness", async (c) => {
   const body = await c.req.json();
   const value = body.value;
@@ -150,7 +134,6 @@ apiRoutes.post("/display/brightness", async (c) => {
   return c.json({ ok: true, brightness: value });
 });
 
-/** ディスプレイ電源制御 */
 apiRoutes.post("/display/power", async (c) => {
   const body = await c.req.json();
   const on = body.on as boolean;
@@ -161,19 +144,16 @@ apiRoutes.post("/display/power", async (c) => {
   return c.json({ ok: true, power: on });
 });
 
-/** ディスプレイ状態取得 */
 apiRoutes.get("/display/status", async (c) => {
   const brightness = await getBrightness();
   return c.json({ brightness });
 });
 
-/** オーディオ再生停止（UIからのフォールバック用） */
 apiRoutes.post("/audio/stop", async (c) => {
   await audioPlayer.stop();
   return c.json({ ok: true });
 });
 
-/** オーディオ再生状態取得 */
 apiRoutes.get("/audio/status", (c) => {
   return c.json({
     state: audioPlayer.getPlaybackState(),
@@ -181,19 +161,16 @@ apiRoutes.get("/audio/status", (c) => {
   });
 });
 
-/** オーディオ音量ダッキング（wakeword検出時用） */
 apiRoutes.post("/audio/duck", async (c) => {
   await audioPlayer.duck();
   return c.json({ ok: true });
 });
 
-/** オーディオ音量ダッキング解除 */
 apiRoutes.post("/audio/unduck", async (c) => {
   await audioPlayer.unduck();
   return c.json({ ok: true });
 });
 
-/** 会話履歴クリア */
 apiRoutes.post("/clear", (c) => {
   clearHistory();
   return c.json({ status: "cleared" });

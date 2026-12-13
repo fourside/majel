@@ -29,7 +29,6 @@ test("decodeReply > checks the protocol version and turns bad intents into error
   );
 });
 
-/** 照合器の代わりの小さなプロセス（node -e）。mode で振る舞いを変える */
 function fake(mode: "ok" | "slow" | "crash" | "garbage") {
   const src = `
     const rl = require("node:readline").createInterface({ input: process.stdin });
@@ -103,21 +102,28 @@ test("startParser > a process that never says ready is an error, not a hang", as
   }
 });
 
-// 実物の照合器（fastpath/parse.py）。hassil の入った Python を FASTPATH_PYTHON で渡したときだけ
 const python = process.env.FASTPATH_PYTHON;
-test("startParser > the real hassil parser", { skip: !python }, async () => {
-  const script = new URL("../../../fastpath/parse.py", import.meta.url)
-    .pathname;
-  const p = startParser([python!, "-I", script, "--serve"]);
-  try {
-    assert.deepEqual(await p.parse("1時間半のタイマーお願い"), {
-      kind: "matched",
-      intent: "SetTimer",
-      command: { kind: "set_timer", seconds: 5400 },
-    });
-    assert.deepEqual(await p.parse("画面を消さないで"), { kind: "unmatched" });
-    assert.deepEqual(await p.parse("一二分のタイマー"), { kind: "unmatched" });
-  } finally {
-    p.close();
-  }
-});
+test(
+  "startParser > the real hassil parser (fastpath/parse.py, only when FASTPATH_PYTHON is a Python with hassil)",
+  { skip: !python },
+  async () => {
+    const script = new URL("../../../fastpath/parse.py", import.meta.url)
+      .pathname;
+    const p = startParser([python!, "-I", script, "--serve"]);
+    try {
+      assert.deepEqual(await p.parse("1時間半のタイマーお願い"), {
+        kind: "matched",
+        intent: "SetTimer",
+        command: { kind: "set_timer", seconds: 5400 },
+      });
+      assert.deepEqual(await p.parse("画面を消さないで"), {
+        kind: "unmatched",
+      });
+      assert.deepEqual(await p.parse("一二分のタイマー"), {
+        kind: "unmatched",
+      });
+    } finally {
+      p.close();
+    }
+  },
+);

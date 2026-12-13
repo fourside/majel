@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { NO_TOOL_HINT, startLocalSession } from "./local-llm.ts";
 import { toolDefinitions } from "../tools/definitions.ts";
 
-/** llama-server の代わり。受け取ったリクエスト本文を記録し、決まった message を返す */
 function fakeServer(messages: object[], status = 200) {
   const bodies: Record<string, any>[] = [];
   let i = 0;
@@ -152,7 +151,7 @@ test("local LLM > replays tools from earlier turns as tool_calls + tool messages
   mock.restoreAll();
 });
 
-test("local LLM > a no-tool request asks for words on the last utterance only, not in later requests", async () => {
+test("local LLM > a no-tool request asks for words on the last utterance only, not in later requests (llama-server ignores tool_choice none; LFM3 still writes tool calls)", async () => {
   const bodies = fakeServer([
     {
       content: null,

@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { _weatherCache, _weatherLabels, getWeather } from "./weather.ts";
 
-// ── weatherLabels ──
-
 test("weatherLabels > 0 → 快晴", () => {
   assert.deepStrictEqual(_weatherLabels[0], "快晴");
 });
@@ -19,8 +17,6 @@ test("weatherLabels > 95 → 雷雨", () => {
 test("weatherLabels > undefined code → undefined", () => {
   assert.deepStrictEqual(_weatherLabels[999], undefined);
 });
-
-// ── キャッシュ件数の上限 ──
 
 test("getWeather > cache is capped and evicts oldest entry", async () => {
   const originalFetch = globalThis.fetch;
@@ -52,8 +48,6 @@ test("getWeather > cache is capped and evicts oldest entry", async () => {
     _weatherCache.clear();
   }
 });
-
-// ── 場所の名前 → 座標（モデルの座標は使わない） ──
 
 import { choosePlace, resolvePlace, _placeCache } from "./weather.ts";
 import { executeTool } from "../tools/executor.ts";

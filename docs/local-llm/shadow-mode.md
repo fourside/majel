@@ -1,7 +1,7 @@
 # Shadow Mode（家庭の実際の発話で、操作せずにローカル経路を試す）
 
 - 目的: 実際の音声認識の書き起こしと自然な言い回しで、ローカル LLM・Router・Gate・高速パスが何を提案し、どう判定するかを記録する。**現実のツールは実行しない**
-- 実装: `scripts/shadow/shadow.ts`（テスト `scripts/shadow/shadow_test.ts`）
+- 実装: `scripts/shadow/shadow.ts`（テスト `scripts/shadow/shadow_test.ts`。app/ から `node --test ../scripts/shadow/shadow_test.ts`）。記録の見直しは `scripts/shadow/review.ts`（Pi の上で実行する。本番の Gemini の応答は正解ではないので、自動では判定せず、すべて「unjudged」として出す）。どちらも `--help` で使い方を出す
 - 同意（2026-12-12、利用者）: 家族の発話を含む記録を Pi に 7 日間保存してよい
 
 ## 仕組み
@@ -52,7 +52,9 @@ Pi のユーザーは `/etc/rancher/k3s/k3s.yaml`（644）を読めるので、P
 
 ### キュー、時刻、保存
 
-- 発話の時刻は kubectl のタイムスタンプ（voice がログを書いた時刻）。会話の区切り（2 分）もこの時刻で決める
+- 発話の時刻は kubectl のタイムスタンプ（voice がログを書いた時刻）。会話の区切り（2 分）もこの時刻で決める。kubectl の `--timestamps` は RFC 3339 のナノ秒（`2026-12-12T13:00:00.123456789Z`）なので、`Date` に渡す前にミリ秒まで切る
+- `chat()` は各段階（書き起こしを含む）を console に出すので、shadow.ts は `console.log` と `console.warn` を黙らせ、件数だけを自分で出す
+- サンドボックスの Node は `--allow-net` を付ける。loopback の llama-server に届くためで、名前空間には他に何もない
 - 待ち行列は 4 件まで。あふれたら古いものを捨てる。番が来たときに 60 秒より古い発話は、遅れて処理せずに捨てる
 - 捨てた発話は `{at, dropped: "queue_full" | "stale"}` として記録する（書き起こしは残さない）。成功率の分母から黙って外さない
 - 7 日より古い記録は、起動時、記録のたび、1 時間ごとに消す（発話がない日が続いても消える）。止めている間は消えない（再開時に消える）

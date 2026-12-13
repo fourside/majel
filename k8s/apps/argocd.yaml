@@ -21,7 +21,6 @@ spec:
   syncPolicy:
     automated:
       selfHeal: true
-      # prune: false to prevent ArgoCD from accidentally deleting its own resources
       prune: false
     syncOptions:
       - CreateNamespace=true

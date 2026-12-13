@@ -1,7 +1,3 @@
-/**
- * 永続メモリの P0（majel-pr198-feedback.md §2）: 外部送信の境界、訂正・削除と会話の状態。
- * 記憶にはテスト専用の canary だけを使う（実際の個人情報は使わない）
- */
 import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -39,7 +35,6 @@ afterEach(() => {
 
 const noTools = async () => JSON.stringify({ result: "ok" });
 
-/** 偽のローカル LLM: 受け取った要求を記録し、決めた文を返す */
 function fakeLocal(reply: (req: SessionRequest) => string) {
   const requests: SessionRequest[] = [];
   const start = (req: SessionRequest): LlmSession => {
@@ -53,8 +48,6 @@ function fakeLocal(reply: (req: SessionRequest) => string) {
 }
 
 const textOf = (reqs: SessionRequest[]) => JSON.stringify(reqs);
-
-// ── 外部送信（P0-2） ──
 
 test("memory egress > memory off: nothing is recalled for any provider", () => {
   assert.deepEqual(memoryOptions(null, "local", "http://127.0.0.1:8081"), {});
@@ -108,7 +101,6 @@ test("memory egress > even if miswired, the Gemini boundary refuses a memory con
   const fetchMock = mock.method(globalThis, "fetch", async () =>
     Response.json({}),
   );
-  // 設定の誤りを想定: ローカル用の記憶の付け方を Gemini の経路に渡す
   await assert.rejects(
     chat(
       "ゴミの日はいつ",
@@ -136,7 +128,7 @@ test("memory egress > a local URL that leaves the host gets no memory", () => {
   assert.ok(memoryOptions(store, "local", "http://localhost:8081").recall);
 });
 
-test("memory egress > after local turns that used a memory, a Gemini turn carries none of it", async () => {
+test("memory egress > after local turns that used a memory, a Gemini turn (provider switched) carries none of it", async () => {
   const store = new MemoryStore(":memory:");
   store.add({ kind: "preference", content: `${CANARY} 朝は紅茶` });
   const { start } = fakeLocal(() => "CANARY-7f3a 紅茶ですね。");
@@ -153,7 +145,6 @@ test("memory egress > after local turns that used a memory, a Gemini turn carrie
       candidates: [{ content: { role: "model", parts: [{ text: "はい" }] } }],
     });
   });
-  // provider が替わる（本番では再起動）: Gemini の経路には記憶の版がない
   await chat(
     "それと天気は",
     noTools,
@@ -164,9 +155,7 @@ test("memory egress > after local turns that used a memory, a Gemini turn carrie
   assert.doesNotMatch(bodies[0]!, /CANARY-7f3a|紅茶/);
 });
 
-// ── 訂正・削除と会話の状態（P0-3） ──
-
-test("memory revision > a correction drops the conversation built on the old memory", async () => {
+test("memory revision > a correction from another connection (the CLI) drops the conversation built on the old memory", async () => {
   const path = tempDb();
   const store = new MemoryStore(path);
   const m = store.add({ kind: "preference", content: "朝の飲み物は紅茶" });
@@ -179,14 +168,12 @@ test("memory revision > a correction drops the conversation built on the old mem
   await chat("朝の飲み物なんだっけ", noTools, start, opts);
   assert.ok(_conversationHistory.some((t) => t.text === "紅茶ですね。"));
 
-  // 別のプロセス（CLI）からの訂正: 別の接続で書く
   const cli = new MemoryStore(path);
   cli.update(m.id, { kind: "preference", content: "朝の飲み物はコーヒー" });
   cli.close();
 
   const reply = await chat("朝の飲み物なんだっけ", noTools, start, opts);
   assert.equal(reply, "コーヒーですね。");
-  // 2 回目の要求に、古い記憶も古い返事（紅茶ですね。）も入っていない
   assert.doesNotMatch(JSON.stringify(requests[1]!.history), /紅茶/);
 });
 
@@ -213,7 +200,6 @@ test("memory revision > a change during the turn keeps that turn out of history"
   const m = store.add({ kind: "note", content: CANARY });
   const start = (_req: SessionRequest): LlmSession => ({
     next: async () => {
-      // 推論の途中で削除される
       store.remove(m.id);
       return { text: "火曜日です。", calls: [] };
     },

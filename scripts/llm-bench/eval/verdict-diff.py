@@ -1,11 +1,12 @@
-"""List turns whose verdict changed between two judged logs (e.g. original vs rejudged).
-
-Rows are matched on (model_id, variant, tag, case_id, turn). Prints a markdown table.
-Usage: python3 -I scripts/llm-bench/eval/verdict-diff.py OLD.jsonl NEW.jsonl
-"""
-
 import json
 import sys
+
+USAGE = """usage: python3 -I scripts/llm-bench/eval/verdict-diff.py OLD.jsonl NEW.jsonl
+List turns whose verdict changed between two judged logs (e.g. original vs rejudged).
+Rows are matched on (model_id, variant, tag, case_id, turn). Prints a markdown table."""
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
 
 
 def load(path):
