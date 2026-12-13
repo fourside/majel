@@ -1,5 +1,5 @@
 module voice {
-  pure val PHASE_MAX = 9
+  pure val PHASE_MAX = 15
   pure val HOLD = 1
   pure val ASK_TIMEOUT = 12
   pure val RECORD_MAX = 4
@@ -72,21 +72,25 @@ module voice {
   action hearUtterance = all {
     voice.mode == "recording",
     ui' = onPhase(ui, "thinking", nextU, 0),
-    history' = history.append({ role: "user", u: nextU }),
+    history' = history,
     pending' = pending.union(Set(nextU)),
     voice' = { ...voice, mode: "asking", u: nextU, t: 0 },
     nextU' = nextU + 1,
     wakes' = wakes,
   }
 
+  def awaited(u: int): bool = voice.mode == "asking" and voice.u == u
+
   action chatSucceeds(u: int): bool = all {
     pending.contains(u),
     nondet skip = Set(true, false).oneOf()
     all {
-      history' = history.append({ role: "assistant", u: u }),
-      ui' = onPhase(ui, "speaking", 0, u),
+      history' = if (awaited(u))
+        history.append({ role: "user", u: u }).append({ role: "assistant", u: u })
+      else history,
+      ui' = if (awaited(u)) onPhase(ui, "speaking", 0, u) else ui,
       pending' = pending.exclude(Set(u)),
-      voice' = if (voice.mode == "asking" and voice.u == u) reading(voice, true, skip) else voice,
+      voice' = if (awaited(u)) reading(voice, true, skip) else voice,
       nextU' = nextU,
       wakes' = wakes,
     },
@@ -94,9 +98,9 @@ module voice {
 
   action chatFails(u: int): bool = all {
     pending.contains(u),
-    ui' = onPhase(ui, "done", 0, 0),
+    ui' = if (awaited(u)) onPhase(ui, "done", 0, 0) else ui,
     pending' = pending.exclude(Set(u)),
-    voice' = if (voice.mode == "asking" and voice.u == u) reading(voice, false, true) else voice,
+    voice' = if (awaited(u)) reading(voice, false, true) else voice,
     history' = history,
     nextU' = nextU,
     wakes' = wakes,

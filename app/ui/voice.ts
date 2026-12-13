@@ -17,12 +17,7 @@ export const voiceView = signal<VoiceView>("idle");
 export const DONE_HOLD_MS = 3000;
 /** Woken but nothing was asked: close quickly */
 export const EMPTY_HOLD_MS = 800;
-/**
- * Each phase restarts this; close anyway if the next never comes (voice restarted mid-read,
- * a lost "done", or a reply requested without voice). Longer than one read-aloud plus the
- * follow-up window
- */
-export const PHASE_MAX_MS = 45_000;
+export const PHASE_MAX_MS = 75_000;
 
 let closeTimer: ReturnType<typeof setTimeout> | null = null;
 /** Between the wake word (or a request) and voice's "done" */

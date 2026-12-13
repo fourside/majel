@@ -177,6 +177,59 @@ test("chat > returns the model's text and keeps it in history", async () => {
   ]);
 });
 
+test("chat > a turn the asker stopped waiting for runs no tool and leaves no history", async () => {
+  clearHistory();
+  const asker = new AbortController();
+  const call = { id: "c1", name: "set_timer", args: { duration: "3分" } };
+  const start = (): LlmSession => ({
+    next: async () => {
+      asker.abort();
+      return { text: "", calls: [call] };
+    },
+    addToolResults: () => {},
+  });
+  const ran: string[] = [];
+
+  await chat(
+    "3分のタイマー",
+    home(async (name) => {
+      ran.push(name);
+      return done("タイマーを3分にセットしました。");
+    }),
+    start,
+    { abandoned: asker.signal },
+  );
+
+  assert.deepEqual(ran, []);
+  assert.deepEqual(_conversationHistory, []);
+});
+
+test("chat > turns in flight together keep each reply next to its own request", async () => {
+  clearHistory();
+  let releaseSlow = () => {};
+  const slowAnswer = new Promise<void>((r) => (releaseSlow = r));
+  const start = (req: SessionRequest): LlmSession => ({
+    next: async () => {
+      const asked = req.history.at(-1)?.text;
+      if (asked === "ゆっくり") await slowAnswer;
+      return { text: `${asked}への返事`, calls: [] };
+    },
+    addToolResults: () => {},
+  });
+
+  const slow = chat("ゆっくり", home(noTools), start);
+  await chat("すぐ", home(noTools), start);
+  releaseSlow();
+  await slow;
+
+  assert.deepEqual(_conversationHistory, [
+    { role: "user", text: "すぐ" },
+    { role: "assistant", text: "すぐへの返事" },
+    { role: "user", text: "ゆっくり" },
+    { role: "assistant", text: "ゆっくりへの返事" },
+  ]);
+});
+
 test("chat > speaks a successful action's result without a second model call and keeps the tool call in history", async () => {
   clearHistory();
   const call = { id: "c1", name: "set_timer", args: { duration: "3分" } };

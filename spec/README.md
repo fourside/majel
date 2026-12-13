@@ -12,12 +12,14 @@
 
 1 単位 = 5 秒。`tick` で時間が進み、期限が来たタイマー（UI の `closeIn == 0`、`voice` の打ち切り）は時間がそれ以上進む前に発火する。
 
-- `PHASE_MAX`: `PHASE_MAX_MS`
+- `PHASE_MAX`: `PHASE_MAX_MS`。`ASK_TIMEOUT` より長くないと、voice が返事を待っている間に画面が閉じる（`waitingIsVisible`、`spokenReplyIsShown`）
 - `HOLD`: `DONE_HOLD_MS` / `EMPTY_HOLD_MS`
 - `ASK_TIMEOUT`: `ask_app` の `urlopen(timeout=60)`
 - `RECORD_MAX`: 声の始まりまで 5 秒、発話は最大 10 秒、終わりの無音 1.2 秒、STT を合わせた上限（仮定）
 - `SPEAK_MAX`: 返事 1 回の読み上げの上限（仮定）
 - `chat()` の所要時間には上限を置かない（モデル呼び出し 1 回は 15〜30 秒で打ち切られるが、1 ターンに最大 5 ラウンドある）
+
+voice が待つのをやめた依頼（打ち切りで接続が閉じ、`c.req.raw.signal` が abort される）は、`chat()` が終わっても何も残さない。履歴に入れず、broadcast せず、残りのツールも実行しない（`chat()` の `abandoned`）。モデルでは `awaited(u)` が偽のときにあたる。履歴は、依頼と返事を組にして `chat()` の終わりに一度に入れる。
 
 WebSocket の broadcast はサーバーの送信順に届き、届くまでの時間は秒の単位より十分短いので、broadcast と同時に UI に反映する。
 
