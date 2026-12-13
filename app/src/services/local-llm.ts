@@ -1,21 +1,9 @@
 import { config } from "../config.ts";
 import type { LlmSession, SessionRequest, Turn } from "./llm.ts";
 
-/**
- * ローカルの llama-server（OpenAI 互換 /v1/chat/completions）用のセッション。
- * 「OpenAI 互換」は HTTP の形式のことで、通信先はローカルのみ。API キーは使わない
- */
-
 const TIMEOUT_MS = 30_000;
-/** 音声で読み上げる長さ（3 文程度）に抑える。1.7B 級は約 8 token/s なので長い生成はそれだけで遅い */
 const MAX_TOKENS = 100;
 
-/**
- * llama-server は tool_choice "none" でもツール定義をプロンプトに残し、出力を制約しない。
- * LFM3 はそのままだと雑談にもツール呼び出しを書き、取り除くと応答が空になる
- * （Phase 4 の診断で 23/23）。そのリクエストに限り、最後の発話に言葉で答える指示を足す。
- * 末尾に足すのでプロンプトのキャッシュは崩れない
- */
 export const NO_TOOL_HINT = "（ツールは使わず、言葉だけで短く答えてください）";
 
 function withNoToolHint(messages: Message[]): Message[] {
@@ -27,10 +15,6 @@ function withNoToolHint(messages: Message[]): Message[] {
   );
 }
 
-/**
- * ツール呼び出しの書式がテキストとして出てきた断片を取り除く（読み上げさせない）。
- * ツールを禁止したターンでも、小さいモデルは <tool_call> を文章に書くことがある
- */
 export function stripToolMarkup(text: string): string {
   return text
     .replace(/<tool_call>[\s\S]*?(<\/tool_call>|$)/g, "")
@@ -39,7 +23,6 @@ export function stripToolMarkup(text: string): string {
     .trim();
 }
 
-/** 上限で切れた応答は、最後に文が終わったところまでにする */
 export function cutAtSentence(text: string): string {
   const end = Math.max(...[..."。！？!?"].map((c) => text.lastIndexOf(c)));
   return end >= 0 ? text.slice(0, end + 1) : text;
@@ -63,7 +46,6 @@ interface ChatResponse {
   }[];
 }
 
-/** 引数の JSON が壊れていたら文字列のまま返す（executeTool の検証でエラーになり、モデルに伝わる） */
 function parseArgs(json: string): unknown {
   try {
     return JSON.parse(json || "{}");
@@ -72,7 +54,6 @@ function parseArgs(json: string): unknown {
   }
 }
 
-/** 履歴の 1 ターン → メッセージ。実行したツールは tool_calls と tool メッセージで再現する */
 function toMessages(turn: Turn, index: number): Message[] {
   if (turn.role === "user") return [{ role: "user", content: turn.text }];
   const tools = (turn.tools ?? []).flatMap((t, j): Message[] => {
@@ -124,7 +105,6 @@ export function startLocalSession(
           tool_choice: opts.toolChoice ?? "auto",
           max_tokens: MAX_TOKENS,
           temperature: 0,
-          // 思考モードのあるモデル（LFM3 など）は思考させない
           chat_template_kwargs: { enable_thinking: false },
         }),
         signal: AbortSignal.timeout(TIMEOUT_MS),

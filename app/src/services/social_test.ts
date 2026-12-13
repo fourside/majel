@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { endsConversation, socialReply } from "./social.ts";
 
-test("social > a greeting, thanks or goodbye on its own gets a fixed reply", () => {
+test("social > a greeting, thanks or goodbye on its own gets a fixed reply, even when the transcript drops the 「、」 after a filler or the name", () => {
   for (const [text, reply] of [
     ["こんにちは", "こんにちは！"],
     ["おはよう", "おはようございます！"],

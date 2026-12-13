@@ -13,7 +13,6 @@ export type EnvironmentField =
 
 export type Command =
   | { kind: "read_time" }
-  /** fields: 質問された項目（空なら全部） */
   | { kind: "read_environment"; fields: EnvironmentField[] }
   | { kind: "read_weather"; args: Record<string, unknown> }
   | { kind: "stop_audio" }
@@ -52,10 +51,8 @@ export function toToolCall(c: Command): {
 
 export type FromToolCall =
   | { ok: true; command: Command }
-  /** retry: 引数を直せば通る（モデルに返して選び直させる） */
   | { ok: false; error: string; retry: boolean };
 
-/** LLM のツール呼び出し → コマンド。スキーマと値域を確かめ、時間はここで秒に直す */
 export function fromToolCall(name: string, raw: unknown): FromToolCall {
   const def = toolDefinitions.find((t) => t.name === name);
   if (!def) return { ok: false, error: `Unknown tool: ${name}`, retry: false };
@@ -96,7 +93,6 @@ export function fromToolCall(name: string, raw: unknown): FromToolCall {
   return { ok: false, error: `Unknown tool: ${name}`, retry: false };
 }
 
-/** 意味が同じコマンドは同じ文字列（キーの順序や「3分」「180秒」の違いを消す） */
 export function commandKey(c: Command): string {
   const sorted = (v: unknown): unknown =>
     v && typeof v === "object" && !Array.isArray(v)

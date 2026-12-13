@@ -25,7 +25,6 @@ async function sendCommand(command: unknown[]): Promise<void> {
       });
       conn.once("error", reject);
       conn.once("connect", () => conn.write(msg));
-      // Read response to avoid broken pipe
       conn.once("data", () => {
         conn.end();
         resolve();
@@ -63,7 +62,6 @@ export async function play(filePath: string, label: string): Promise<void> {
   );
   mpvProcess = proc;
   mpvExited = new Promise((resolve) => {
-    // "error"（起動失敗）でも "close" は発火する
     proc.once("close", () => resolve());
   });
   proc.once("error", (e) => console.error("[audio-player] mpv failed:", e));
@@ -99,9 +97,7 @@ export async function stop(): Promise<void> {
   const timeout = setTimeout(() => {
     try {
       mpvProcess?.kill("SIGTERM");
-    } catch {
-      /* ignore */
-    }
+    } catch {}
   }, 2000);
   await mpvExited;
   clearTimeout(timeout);

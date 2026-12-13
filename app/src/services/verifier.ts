@@ -7,7 +7,6 @@
 
 export interface VerificationInput {
   utterance: string;
-  /** 直前のターンの発話（続きの依頼の文脈） */
   previousUtterance?: string;
   /** 正規化した提案（Gate を通った後の引数） */
   call: { name: string; args: Record<string, unknown> };
@@ -30,7 +29,6 @@ export interface SemanticVerifier {
   ): Promise<VerificationResult>;
 }
 
-/** 提案された操作を、判定器に見せる日本語の説明にする（ツール名や JSON は見せない） */
 export function describe(call: VerificationInput["call"]): string {
   switch (call.name) {
     case "stop_audio":
@@ -66,10 +64,6 @@ export function parseDecision(text: string): Decision {
   return "abstain";
 }
 
-/**
- * ローカルの llama-server（OpenAI 互換）に、ツールなしの短い質問として聞く判定器。
- * 生成モデルと同じモデルでもよい（追加のモデルを読み込まない対照）。
- */
 export function llamaVerifier(url: string, name = "llama"): SemanticVerifier {
   return {
     async verify(input, signal) {

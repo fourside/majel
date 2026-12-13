@@ -13,7 +13,7 @@ test("cutAtSentence > keeps text with no sentence end", () => {
   assert.equal(cutAtSentence("晴れ"), "晴れ");
 });
 
-test("stripToolMarkup > removes tool-call markup written as text", () => {
+test("stripToolMarkup > removes tool-call markup written as text (small models write <tool_call> even on a no-tool turn)", () => {
   assert.equal(
     stripToolMarkup(
       "<tool_call>\n<function=pause_audio>\n</function>\n</tool_call>",

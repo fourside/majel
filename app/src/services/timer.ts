@@ -26,7 +26,6 @@ function stopTick(): void {
   broadcast("timer", { active: false, label: "", remainingSec: null });
 }
 
-/** タイマーをセットする。既にあれば置き換える（「5分に変更して」を 1 回の操作で済ませる） */
 export function setTimer(
   durationSec: number,
   label: string,
