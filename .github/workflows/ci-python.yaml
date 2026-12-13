@@ -26,6 +26,8 @@ jobs:
               - 'voice/**'
             fastpath:
               - 'fastpath/**'
+              - 'scripts/check-fastpath.sh'
+              - '.github/workflows/ci-python.yaml'
 
   sensors:
     name: Sensors (Python)
