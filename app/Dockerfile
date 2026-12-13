@@ -13,8 +13,15 @@ FROM node:26.14.0-slim
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends alsa-utils mpv \
+RUN apt-get update && apt-get install -y --no-install-recommends alsa-utils mpv python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
+
+# Fast path (hassil): the app spawns `python -I parse.py --serve` when FASTPATH_CMD is set.
+# The fastpath build context is the repo's fastpath/ directory (see build-and-push.yaml).
+COPY --from=fastpath requirements.txt /opt/fastpath/requirements.txt
+RUN python3 -m venv /opt/fastpath/venv \
+    && /opt/fastpath/venv/bin/pip install --no-cache-dir --require-hashes -r /opt/fastpath/requirements.txt
+COPY --from=fastpath parse.py majel_ja.yaml /opt/fastpath/
 
 ENV NODE_ENV=production
 
