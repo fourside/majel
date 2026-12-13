@@ -1,6 +1,7 @@
 {
   "_comment": "Irodori-TTS evaluation inputs (2026-12-13). Texts are synthetic; no real schedules or private data. expected_readings lists accepted readings of the risky spans; more than one entry means each is correct.",
-  "style_caption": "高度な宇宙船のシステムによる音声応答。感情の起伏は小さく、正確で明瞭な発音、安定したテンポ。淡々としているが冷たくない。親しげすぎず、媚びない。過度な演技、語尾の引き伸ばし、息の多さを避ける。",
+  "style_caption": "落ち着いた知的なシステム音声。語尾は短く簡潔に言い切る。平坦で安定したテンポ、はっきりした発音。",
+  "style_caption_rejected_s1": "高度な宇宙船のシステムによる音声応答。感情の起伏は小さく、正確で明瞭な発音、安定したテンポ。淡々としているが冷たくない。親しげすぎず、媚びない。過度な演技、語尾の引き伸ばし、息の多さを避ける。",
   "voice_captions": {
     "V1": "成熟した女性の低めのアルトボイス。明瞭で知的、芯があり、落ち着いた自然な声。",
     "V2": "中年の女性の自然な中低音。柔らかさと端正さがあり、声の響きは控えめ。",
