@@ -3,11 +3,7 @@ import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory, configuredChatOptions } from "../services/llm.ts";
 import { executorFor } from "../tools/executor.ts";
-import {
-  MemoryStore,
-  memoryContext,
-  parseMemoryInput,
-} from "../services/memory.ts";
+import { MemoryStore, memoryOptions } from "../services/memory.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import {
   getBrightness,
@@ -61,41 +57,10 @@ apiRoutes.get("/weather", async (c) => {
   return c.json(weather);
 });
 
-// ── 永続メモリの管理（登録・訂正・削除はここだけ。声からは書かない） ──
+// ── 永続メモリ: 管理（登録・訂正・削除）は memory-cli.ts だけ。HTTP では扱わない。
+//    声の経路は読むだけで、記憶を渡すのはローカルの LLM のときだけ（memoryOptions） ──
 
 const memoryStore = config.memoryDb ? new MemoryStore(config.memoryDb) : null;
-
-apiRoutes.get("/memory", (c) =>
-  memoryStore
-    ? c.json({ memories: memoryStore.list() })
-    : c.json({ error: "memory is disabled" }, 503),
-);
-
-apiRoutes.post("/memory", async (c) => {
-  if (!memoryStore) return c.json({ error: "memory is disabled" }, 503);
-  const input = parseMemoryInput(await c.req.json().catch(() => null));
-  if (!input.ok) return c.json({ error: input.error }, 400);
-  return c.json(memoryStore.add(input.value), 201);
-});
-
-apiRoutes.put("/memory/:id", async (c) => {
-  if (!memoryStore) return c.json({ error: "memory is disabled" }, 503);
-  const id = Number(c.req.param("id"));
-  const input = parseMemoryInput(await c.req.json().catch(() => null));
-  if (!Number.isInteger(id) || !input.ok)
-    return c.json({ error: input.ok ? "bad id" : input.error }, 400);
-  const m = memoryStore.update(id, input.value);
-  return m ? c.json(m) : c.json({ error: "not found" }, 404);
-});
-
-apiRoutes.delete("/memory/:id", (c) => {
-  if (!memoryStore) return c.json({ error: "memory is disabled" }, 503);
-  const id = Number(c.req.param("id"));
-  if (!Number.isInteger(id)) return c.json({ error: "bad id" }, 400);
-  return memoryStore.remove(id)
-    ? c.body(null, 204)
-    : c.json({ error: "not found" }, 404);
-});
 
 /** スプライト画像の一覧（/sprites/<name> で取得できる） */
 apiRoutes.get("/sprites", async (c) => {
@@ -152,9 +117,7 @@ apiRoutes.post("/voice", async (c) => {
     // 実行部もモデルに見せる一覧と同じ能力の集合に限る（ASSISTANT_MODE）
     const opts = {
       ...configuredChatOptions(),
-      ...(memoryStore && {
-        recall: (u: string) => memoryContext(memoryStore.search(u)),
-      }),
+      ...memoryOptions(memoryStore, config.llmProvider),
     };
     const response = await chat(
       text,

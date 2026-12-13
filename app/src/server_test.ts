@@ -234,4 +234,26 @@ test("voice > a closing word gets its reply but no follow-up", async () => {
     assert.deepStrictEqual(body.skipFollowup, skip, text);
   }
   mock.restoreAll();
+
+// ── 永続メモリ: HTTP の管理 API はない（管理は memory-cli.ts だけ） ──
+
+test("memory > no HTTP route can list, add, change or delete memories", async () => {
+  for (const [method, path] of [
+    ["GET", "/api/memory"],
+    ["POST", "/api/memory"],
+    ["PUT", "/api/memory/1"],
+    ["DELETE", "/api/memory/1"],
+  ] as const) {
+    // Host は正しく、Origin のない直接の HTTP クライアント
+    const res = await app.request(
+      req(path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        ...(method === "POST" || method === "PUT"
+          ? { body: JSON.stringify({ kind: "note", content: "x" }) }
+          : {}),
+      }),
+    );
+    assert.deepStrictEqual(res.status, 404, `${method} ${path}`);
+  }
 });
