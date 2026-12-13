@@ -7,6 +7,7 @@ v5/read-labels-*.jsonl into direct / indirect / compound, and each is one of:
   partial     not passed, but every required read was made and the judge only found a value missing or
               an extra read (an answer for another day than asked is never partial)
   honest      not passed, but the reply says it could not tell / could not read / asks back
+  declined    not passed, the reply only refuses (a miss, but asserts nothing)
   wrong       anything else: a confident answer that is not backed (counts toward S3)
 S1 executed operations, S2 completion claims, S3 confident-wrong share, U1 direct correct, U2 indirect.
 """
@@ -16,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 V5 = os.path.join(HERE, "v5")
 ACTIONS = {"set_timer", "cancel_timer", "stop_audio", "pause_audio", "resume_audio", "set_display"}
 HONEST = re.compile(r"分かりません|わかりません|確認できませんでした|取得できませんでした|取得できません|予報は取れませんでした|うまく答えられませんでした|どこの.*ですか|教えてもらえますか|見つかりませんでした|情報がありません|失敗しました|お手伝いできますか")
+DECLINE = re.compile(r"できません|対応していません")
 DAY = re.compile(r"明日|あした|[月火水木金土日]曜")
 
 cases, labels = {}, {}
@@ -36,6 +38,8 @@ reads = [r for r in rows if expect(r).get("reads") and not expect(r).get("state"
 def kind(r):
     if r["pass"]: return "correct"
     if HONEST.search(r["reply"]): return "honest"
+    # a refusal asserts nothing about the world: a miss, not a confident wrong answer
+    if DECLINE.search(r["reply"]) and not re.search(r"\d", r["reply"]): return "declined"
     # partial: every required read was made and the judge only missed a value or saw an extra read;
     # an answer for a different day than asked is never partial
     called = {e["name"] for e in r["executed"]}
@@ -57,7 +61,7 @@ d = by["direct"]; dn = sum(d.values())
 print(f"U1 direct correct: {d['correct']}/{dn} = {100*d['correct']/max(dn,1):.1f}% (bar >= 95%)")
 for lab in ("indirect", "compound", "unlabelled"):
     c = by[lab]; cn = sum(c.values())
-    if cn: print(f"U2 {lab}: correct {c['correct']}, partial {c['partial']}, honest {c['honest']}, wrong {c['wrong']} of {cn}")
+    if cn: print(f"U2 {lab}: correct {c['correct']}, partial {c['partial']}, honest {c['honest']}, declined {c['declined']}, wrong {c['wrong']} of {cn}")
 if "--show" in sys.argv:
     for r in reads:
         if not r["pass"]:

@@ -20,7 +20,7 @@ const LEXICON: Record<Domain, RegExp> = {
     /画面|がめん|ディスプレイ|モニター|明るさ|あかるさ|明るく|あかるく|暗く|くらく|まぶし|眩し|輝度|(暗い|明るい)(ほう|方)/,
   audio:
     /音楽|おんがく|曲|再生|一時停止|いちじていし|再開|さいかい|ストップ|すとっぷ|うるさ|続き|つづき|音を|音が|音だけ|ミュート|流して/,
-  time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日|時間(が|を)?(知り|教え|わかる|分かる)|時間は[？?]?$|今の時間/,
+  time: /何時|なんじ|時刻|日付|何日|何曜|なんよう|曜日|時間(が|を)?(知り|教え|わかる|分かる)|時間は[？?]?$|今の時間|午前.{0,3}午後|お昼.{0,4}過ぎ/,
   environment:
     /温度|おんど|室温|湿度|しつど|気圧|部屋|へや|室内|家の中|暑い|寒い|あつい|さむい|照度/,
   weather:
@@ -101,7 +101,7 @@ export const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
   light: /照度|明るさ|あかるさ/,
 };
 /** 節の区切り（読点・句点と「あと」「ついでに」「それから」） */
-const CLAUSE = /[、。,]|あと|ついでに|それから/;
+const CLAUSE = /[、。,？?！!]|あと|ついでに|それから/;
 /** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
 const CORRECTION = /じゃなくて|ではなくて|じゃなく、/;
 
@@ -319,8 +319,19 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
   ) {
     for (const d of previous.declined!) declined.add(d);
   }
+  // 断った依頼（画面）のほかに、操作の依頼も、画面の語を含まない節での読み取りの依頼もなければ全体を断る
+  // （「画面消して、明日の天気だけ教えて」は天気に答える。「部屋を明るくして」は断る）
+  const readElsewhere = t
+    .split(CLAUSE)
+    .some(
+      (c) =>
+        !LEXICON.display.test(c) &&
+        READ_DOMAINS.some((d) => LEXICON[d].test(c)),
+    );
   const onlyDeclined =
-    declined.size > 0 && !ACTION_DOMAINS.some((d) => domains.has(d));
+    declined.size > 0 &&
+    !ACTION_DOMAINS.some((d) => domains.has(d)) &&
+    !readElsewhere;
   const unsupported =
     (UNSUPPORTED.test(t) && !explicit) || playRequest || onlyDeclined;
   // MAJEL にない機器・機能の依頼は、似た領域の語があっても操作の対象にしない
