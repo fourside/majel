@@ -932,7 +932,7 @@ test("chat > the supported part runs and the other device is declined in one sho
   );
 });
 
-test("systemPromptFor > the full set keeps the prompt; read-only drops the action rules and says what it can do", () => {
+test("systemPromptFor > the full set keeps the prompt unchanged (eval baseline, prompt cache); read-only drops the action rules and says what it can do", () => {
   const ro = systemPromptFor(toolsFor("read-only"));
   assert.equal(systemPromptFor(toolsFor("full")), SYSTEM_PROMPT);
   for (const name of [

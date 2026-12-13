@@ -152,7 +152,7 @@ test("local LLM > replays tools from earlier turns as tool_calls + tool messages
   mock.restoreAll();
 });
 
-test("local LLM > a no-tool request asks for words on the last utterance only, not in later requests", async () => {
+test("local LLM > a no-tool request asks for words on the last utterance only, not in later requests (llama-server ignores tool_choice none; LFM3 still writes tool calls)", async () => {
   const bodies = fakeServer([
     {
       content: null,

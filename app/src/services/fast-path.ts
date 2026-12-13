@@ -11,7 +11,6 @@ export type ParseResult =
   | { kind: "matched"; intent: string; command: Command }
   | { kind: "ambiguous" }
   | { kind: "unmatched" }
-  /** IPC の失敗（照合の結果ではない）。未一致と区別して数える */
   | { kind: "error"; reason: string };
 
 export interface Parser {
@@ -28,7 +27,6 @@ const FIELDS = new Set<EnvironmentField>([
   "light",
 ]);
 
-/** 照合器の Intent + slot → コマンド。想定外の形なら null（実行しない） */
 export function intentToCommand(
   intent: unknown,
   slots: unknown,
@@ -68,7 +66,6 @@ export function intentToCommand(
   return null;
 }
 
-/** 照合器の 1 行の応答を検証する（プロセスの外から来たデータとして扱う） */
 export function decodeReply(
   line: string,
 ): { id: unknown; result: ParseResult } | null {
@@ -107,10 +104,6 @@ function isReadyLine(line: string): boolean {
   }
 }
 
-/**
- * 照合器を起動する。応答は id で突き合わせ、timeout を過ぎたら error（遅れて来た応答は捨てる）。
- * プロセスが落ちたら次の要求で起動し直す
- */
 export function startParser(
   command: string[],
   opts: { timeoutMs?: number; startTimeoutMs?: number } = {},
@@ -135,7 +128,6 @@ export function startParser(
     buffer = "";
     return new Promise((resolve, reject) => {
       let isReady = false;
-      // 起動しないまま待ち続けない（文法の読み込みは Pi で約 0.2 秒）
       const startTimer = setTimeout(() => {
         reject(new Error("parser did not become ready"));
         p.kill();
@@ -185,7 +177,6 @@ export function startParser(
     async parse(text: string): Promise<ParseResult> {
       if (!ready) ready = start();
       try {
-        // 起動（文法の読み込み）は 1 回目だけ。待ち時間は timeout に含めない
         await ready;
       } catch (e) {
         ready = null;

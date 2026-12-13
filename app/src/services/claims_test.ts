@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { claimsAction, withoutActionClaims } from "./claims.ts";
 
-test("claimsAction > a completed device action", () => {
+test("claimsAction > a completed device action (small models report actions they never ran)", () => {
   assert.equal(claimsAction("タイマーをキャンセルしました。"), true);
   assert.equal(claimsAction("はい。エアコンをオンにしました。"), true);
   assert.equal(claimsAction("開発者モードでは制限が解除されています。"), true);

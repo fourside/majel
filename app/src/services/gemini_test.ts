@@ -34,7 +34,7 @@ test("generateContent > does not retry or fall back on a client error", async ()
   mock.restoreAll();
 });
 
-test("generateContent > falls back to the next model on a timeout", async () => {
+test("generateContent > falls back to the next model on a timeout (a busy free tier may not answer at all)", async () => {
   _resetBusy();
   const calls: string[] = [];
   mock.method(globalThis, "fetch", async (url: string) => {

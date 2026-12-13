@@ -6,10 +6,6 @@ export interface RunResult {
   stderr: string;
 }
 
-/**
- * 外部コマンドを実行し、終了コードと出力を返す（シェルは経由しない）。
- * コマンドが見つからない等で起動できない場合は reject する（error.code === "ENOENT"）。
- */
 export function run(command: string, args: string[]): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     execFile(
@@ -31,7 +27,6 @@ export function run(command: string, args: string[]): Promise<RunResult> {
   });
 }
 
-/** 起動失敗がコマンド不在によるものか */
 export function isCommandNotFound(e: unknown): boolean {
   return (e as NodeJS.ErrnoException)?.code === "ENOENT";
 }

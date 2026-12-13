@@ -45,7 +45,6 @@ Mostly Adequate Japanese Environment Listener の略です。
 
 応答のルール:`;
 
-/** 応答のルール。ツールの規則は、そのツールが能力の集合にあるときだけ入れる */
 const PROMPT_RULES: [needs: string[], rule: string][] = [
   [[], "- 音声読み上げを前提に、簡潔で自然な日本語で応答する"],
   [[], "- マークダウン記法、箇条書き、記号は使わない"],
@@ -76,10 +75,6 @@ const PROMPT_RULES: [needs: string[], rule: string][] = [
   ],
 ];
 
-/**
- * 能力の集合に合わせたシステムプロンプト。すべてのツールなら従来と同じ文（評価の基準線とプロンプトの
- * キャッシュを変えない）。一部なら、ない能力の規則を外し、できることを一文で添える
- */
 export function systemPromptFor(tools: ToolDefinition[]): string {
   const names = new Set(tools.map((t) => t.name));
   const rules = PROMPT_RULES.filter(([needs]) =>
@@ -102,7 +97,6 @@ const CAPABILITY_WORDS: Record<string, string> = {
 
 export const SYSTEM_PROMPT = systemPromptFor(toolDefinitions);
 
-/** 1 回のツール実行（履歴用。result は長くなりうるので先頭だけ残す） */
 export interface ToolExchange {
   name: string;
   args: unknown;
@@ -124,13 +118,11 @@ const ACTION_TOOLS = new Set(
   toolDefinitions.filter((t) => t.kind === "action").map((t) => t.name),
 );
 
-/** モデルが成功を装ったときに代わりに返す文 */
 export const NOT_DONE_REPLY = "すみません、その操作はできませんでした。";
 
 export const EMPTY_REPLY =
   "すみません、うまく答えられませんでした。もう一度言ってもらえますか？";
 
-/** 実行そのものの失敗か（error があり、引数を直せば済む retry ではない） */
 function failure(result: string): boolean {
   try {
     const r = JSON.parse(result) as { error?: unknown; retry?: unknown };
@@ -149,8 +141,6 @@ const FAILURE_WHAT: Record<string, string> = {
   timer: "タイマーを操作",
 };
 
-/** 失敗をそのまま伝える文（モデルに任せると、失敗を伝えずに聞き返したり、値を作ったりする） */
-/** 実行部が利用者に聞き返す文（例: 同じ名前の場所が複数ある）。なければ null */
 function askOf(result: string): string | null {
   try {
     const r = JSON.parse(result) as { ask?: unknown };
@@ -165,7 +155,6 @@ function failureReply(tool: string): string {
   return `すみません、${what}できませんでした。`;
 }
 
-/** ツール結果 JSON の result 文（成功）。error があれば null */
 function resultText(result: string): string | null {
   try {
     const r = JSON.parse(result) as { result?: unknown; error?: unknown };
@@ -177,11 +166,6 @@ function resultText(result: string): string | null {
   }
 }
 
-/**
- * 操作系ツールだけが呼ばれ、すべて成功したら、その結果文をそのまま応答にする。
- * 2 回目の LLM 呼び出し（ローカルでは数秒）を省き、実行結果と食い違う応答も生まれない。
- * 失敗や情報取得を含むときは null（モデルに結果を解釈させる）
- */
 function actionReply(
   results: { call: ToolCall; result: string }[],
 ): string | null {
@@ -192,24 +176,16 @@ function actionReply(
   return texts.every((t) => t !== null) ? [...new Set(texts)].join("") : null;
 }
 
-/** 依頼に対応していない部分（画面）があったときに添える文 */
 export const DECLINED_NOTE = "画面の操作には対応していません。";
-/** 能力の集合にない操作（read-only モードのタイマーや音）を頼まれたとき */
-/** モデルの文の中の測定値・時刻（「24℃」「55%」「1013 hPa」「10時30分」） */
 const MEASURED =
   /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})|(\d{4})\s*年|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
 
-/**
- * 実行記録か利用者の発話に裏付けのない測定値・時刻。読み取りの値はツールの結果からしか言わせない
- * （ツールを呼ばずに「室温は24℃」と作る誤りを読み上げない）
- */
 export function ungroundedValues(
   text: string,
   exchanges: ToolExchange[],
   weatherAsked = false,
 ): string[] {
   const known = new Set<string>();
-  // 発話の数字は裏付けにしない（「今24度だよね？」に「はい24度です」と返させない）
   for (const src of exchanges.map((e) => e.result)) {
     for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
       const v = Number(n);
@@ -227,18 +203,15 @@ export function ungroundedValues(
     const nums = [m[1], m[2], m[3], m[4], m[5], m[6]].filter(
       (x): x is string => x !== undefined,
     );
-    // 時刻の「時」は 12 時間表記も同じ値（「2時30分」＝ 14:30）
     const ok = (n: string, i: number) =>
       known.has(n) ||
       known.has(String(Number(n))) ||
       (m[2] !== undefined && i === 0 && known.has(String(Number(n) + 12)));
     if (!nums.every(ok)) bad.push(m[0]);
   }
-  // 曜日: 読み取りの結果にない曜日
   const results = exchanges.map((e) => e.result).join(" ");
   for (const m of text.matchAll(/([月火水木金土日])曜/g))
     if (!results.includes(`${m[1]}曜`)) bad.push(m[0]);
-  // 天気の様子: 天気を尋ねられたのに読まずに言い切る
   if (
     weatherAsked &&
     !exchanges.some((e) => e.name === "get_weather") &&
@@ -248,7 +221,6 @@ export function ungroundedValues(
   return bad;
 }
 
-/** 尋ねられた読み取りの領域のうち、このターンでまだ読んでいないもの */
 function unreadDomains(
   domains: Set<Domain>,
   exchanges: ToolExchange[],
@@ -259,28 +231,19 @@ function unreadDomains(
   );
 }
 
-/** 裏付けのない値を言いかけたときの答え */
 export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
 
-/** 集合にないツールをモデルが提案したときに返す結果（実行はしない） */
 const UNAVAILABLE_TOOL_ERROR =
   "このツールは今は使えません。ツールを使わずに、ほかの質問にだけ答えてください。";
 export const UNAVAILABLE_REPLY =
   "今は情報を答えるモードなので、タイマーや音の操作はできません。";
 const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
-/** MAJEL にない機器への依頼を、ほかの依頼と一緒に頼まれたとき */
 export const OTHER_DECLINED_NOTE = "そのほかの操作には対応していません。";
 const SCREEN_WORD = /画面|ディスプレイ|モニター/;
-/** 画面について断っている文（「画面を消す操作には対応していません」） */
 const SCREEN_DECLINED =
   /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
 
-/**
- * このターンで実行した操作の結果を、実行記録だけから決まった文にする（成功は結果文、失敗は失敗の文）。
- * 操作の成功を言えるのはこの文だけで、モデルの文章からは操作の主張を取り除く
- */
 function receiptsReply(exchanges: ToolExchange[]): string {
-  // 引数の不備でモデルに選び直させた呼び出し（retry）は実行していないので含めない
   const texts = exchanges
     .filter((e) => ACTION_TOOLS.has(e.name))
     .map(
@@ -292,7 +255,6 @@ function receiptsReply(exchanges: ToolExchange[]): string {
   return [...new Set(texts)].join("");
 }
 
-/** モデルが出したツール呼び出し。args は未検証（executeTool が検証する） */
 export interface ToolCall {
   id?: string;
   name: string;
@@ -304,10 +266,8 @@ export interface ModelReply {
   calls: ToolCall[];
 }
 
-/** auto: モデルが選ぶ。none: 呼ばせない。required: 必ずどれかを呼ばせる */
 export type ToolChoice = "auto" | "none" | "required";
 
-/** 1 回の依頼の間だけ続く、接続先ごとのやり取り（メッセージ形式は接続先が持つ） */
 export interface LlmSession {
   /** toolChoice "none": このターンはツールを呼ばせない（ツール定義はプロンプトに残すのでキャッシュは崩れない） */
   next(opts?: { toolChoice?: ToolChoice }): Promise<ModelReply>;
@@ -331,7 +291,6 @@ let historyMemoryVersion: string | undefined;
 const MAX_HISTORY = 20;
 const MAX_TOOL_ROUNDS = 5;
 
-/** 履歴が max を超えたら古い分を削除（in-place） */
 function trimHistory<T>(history: T[], max: number): void {
   if (history.length > max) {
     history.splice(0, history.length - max);
@@ -419,7 +378,6 @@ export interface ChatOptions {
 
 const DOMAIN_OF = new Map(toolDefinitions.map((t) => [t.name, t.domain]));
 
-/** 直前のターンから引き継げること: 操作した領域（「やっぱりやめて」）、読み取った領域（「明日は？」） */
 function previousContext(history: Turn[]): {
   actions: Set<Domain>;
   reads: Set<Domain>;
@@ -432,7 +390,6 @@ function previousContext(history: Turn[]): {
     const d = DOMAIN_OF.get(e.name);
     if (d) (ACTION_TOOLS.has(e.name) ? actions : reads).add(d);
   }
-  // 直前の発話で断った領域（能力がない画面など）
   const lastUser = history.findLast((t) => t.role === "user");
   const declined = lastUser
     ? analyze(lastUser.text).declined
@@ -447,13 +404,8 @@ const FIELD_LABEL: Record<string, [string, string]> = {
   light: ["照度", "ルクス"],
 };
 
-/**
- * 高速パスの読み取りの応答。結果の数値だけを使い、結果の文字列はそのまま読み上げない
- * （結果に紛れ込んだ文が応答に出ない）。聞かれた項目だけを答え、値がなければないと言う
- */
 const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
 
-/** このターンの読み取りがすべて決まった文にできるなら、その文（時刻・室内環境） */
 function readsReply(exchanges: ToolExchange[]): string | null {
   const reads = exchanges.filter((e) => !ACTION_TOOLS.has(e.name));
   const parts = reads.map((e) => {
@@ -475,7 +427,6 @@ export function readReply(c: Command, result: string): string {
       c.fields.length > 0 ? c.fields : ["temperature", "humidity", "pressure"];
     const parts = fields.map((f) => {
       const [label, unit] = FIELD_LABEL[f]!;
-      // 照度は illuminance の名前で返す実装もある
       const v = r[f] ?? (f === "light" ? r.illuminance : undefined);
       return typeof v === "number"
         ? `${label}は${v}${unit}`
@@ -487,7 +438,6 @@ export function readReply(c: Command, result: string): string {
     );
   }
   if (c.kind === "read_weather" && typeof r.location === "string") {
-    // 予報の形（今日・明日の要約）と、現在の天気の形（Open-Meteo の current）の両方
     if (typeof r.today === "string")
       return `${r.location}の今日の天気は${r.today}です。`;
     if (
@@ -500,14 +450,12 @@ export function readReply(c: Command, result: string): string {
 }
 
 let fastPathParser: Parser | undefined;
-/** FASTPATH_CMD が設定されていれば照合器を 1 つだけ起動して使い回す */
 function configuredFastPath(): Parser | undefined {
   if (config.fastPathCommand.length === 0) return undefined;
   fastPathParser ??= startParser(config.fastPathCommand);
   return fastPathParser;
 }
 
-/** モデルに渡す履歴の写し。最後の発話（このターン）の前にだけ記憶の参考文を付ける */
 function withRecall(history: Turn[], recalled: string): Turn[] {
   if (!recalled) return [...history];
   return history.map((t, i) =>
@@ -517,7 +465,6 @@ function withRecall(history: Turn[], recalled: string): Turn[] {
   );
 }
 
-/** 本番の設定（環境変数）からの ChatOptions。能力の集合は ASSISTANT_MODE で決まる */
 export function configuredChatOptions(): ChatOptions {
   return {
     router: config.llmRouter,
@@ -527,7 +474,6 @@ export function configuredChatOptions(): ChatOptions {
   };
 }
 
-/** function calling 対応のチャット。ツール呼び出しがあれば実行して結果を返す。 */
 export async function chat(
   userMessage: string,
   /** ツールの実行部。本番は tools/executor.ts の executeTool、Shadow や評価は偽の家（既定はない） */
@@ -1047,13 +993,11 @@ export async function chat(
   );
 }
 
-/** 会話履歴をクリア */
 export function clearHistory(): void {
   conversationHistory.length = 0;
   historyMemoryVersion = undefined;
 }
 
-// テスト用にexport
 export {
   conversationHistory as _conversationHistory,
   trimHistory as _trimHistory,

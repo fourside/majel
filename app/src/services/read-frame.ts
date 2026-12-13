@@ -1,10 +1,3 @@
-/**
- * 読み取り専用モードの「枠」（Phase 6B の作り直し、read-only-mode.md §8）。
- * モデルには、何を読むか（時刻・部屋・天気、場所、今日か明日か）だけを lookup の引数として出させ、
- * 読むのも文を作るのもコードが行う。場所と日は発話に根拠があるときだけ使う。
- * 読んだ場所と日を文にそのまま入れるので、「札幌の寒さを部屋の温度で答える」「明日を今日の値で答える」
- * といった自信を持った誤答が起きない
- */
 import type { ToolDefinition } from "../tools/definitions.ts";
 import type { EnvironmentField } from "./command.ts";
 import { FIELD_WORDS } from "./intent.ts";
@@ -46,14 +39,12 @@ export const FRAME_PROMPT = `あなたは音声アシスタント MAJEL の読�
 - 「部屋」「家の中」や加湿器・エアコンの判断に使う部屋の様子は部屋
 - どれも要らない雑談なら なし`;
 
-/** 今日・明日以外の日（その日の予報は持っていない） */
 const OTHER_DAY =
   /明後日|あさって|しあさって|[月火水木金土日]曜|週末|来週|今週末/;
 
 export const OTHER_DAY_REPLY =
   "すみません、その日の予報は分かりません。今日と明日の天気ならお答えできます。";
 
-/** 天気について、今日・明日以外の日を尋ねているか */
 export function asksOtherDay(utterance: string): boolean {
   return OTHER_DAY.test(utterance.normalize("NFKC"));
 }
@@ -70,16 +61,11 @@ export interface ReadFrame {
 const TOMORROW = /明日|あした|あす/;
 const OUTSIDE = /外|そと/;
 
-/**
- * モデルの lookup の引数を、発話の根拠で正す。場所は発話（か直前の発話）に出てきたときだけ、
- * 明日は発話に「明日」があるときだけ。場所や「外」があれば部屋ではなく天気を読む（部屋は自宅の中だけ）
- */
 export function normalizeFrame(
   raw: unknown,
   utterance: string,
   previousUtterance: string,
   home: string,
-  /** Router が語彙から見つけた読み取りの領域。モデルが省いても読む */
   asked: { time: boolean; room: boolean; weather: boolean } = {
     time: false,
     room: false,
@@ -121,11 +107,9 @@ export function normalizeFrame(
   };
 }
 
-/** 天気の結果（現在の天気と今日・明日の要約）を、読んだ場所と日を明記した文にする */
 export function weatherSentence(
   result: string,
   day: "今日" | "明日",
-  /** 結果に地名がないときの名前（調べた場所、なければ自宅） */
   fallbackLocation: string,
 ): string | null {
   const r = JSON.parse(result) as Record<string, unknown>;
@@ -143,10 +127,6 @@ export function weatherSentence(
   return `${location}の${day}の予報は取れませんでした。`;
 }
 
-/**
- * 雑談の返事として読み上げてよいか。値・日付・曜日・天気の様子や、時刻・気温についての判断
- * （「まだ遅い時間ではありません」「外は寒いです」）は、読んでいないので言わせない
- */
 export function plainChat(text: string): boolean {
   const t = text.normalize("NFKC");
   return !(
