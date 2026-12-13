@@ -27,6 +27,7 @@ jobs:
             fastpath:
               - 'fastpath/**'
               - 'scripts/check-fastpath.sh'
+              - 'scripts/fastpath-venv.sh'
               - '.github/workflows/ci-python.yaml'
 
   sensors:
