@@ -11,7 +11,7 @@
  * 検索: 家庭の記憶は多くても数百件なので、発話の漢字・カタカナ・英数字の 2 文字の組で LIKE を引き、
  * 一致した組の数で並べる。FTS5 の trigram は 2 文字の語（紅茶、予定）を引けないため使わない
  */
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 export type MemoryKind = "profile" | "preference" | "note";
@@ -116,10 +116,14 @@ export class MemoryStore {
   private now: () => Date;
 
   constructor(path: string, now: () => Date = () => new Date()) {
-    const created = path !== ":memory:" && !existsSync(path);
-    this.db = new DatabaseSync(path);
-    // 家族の生活の情報なので、app のユーザーだけが読み書きできるようにする（SQLite の一時ファイルも同じ権限になる）
-    if (created) chmodSync(path, 0o600);
+    // 家族の生活の情報なので、app のユーザーだけが読み書きできるようにする。作るときから 0600 で作り、
+    // 前からあるファイル（復元したものなど）も 0600 に直す（SQLite の一時ファイルも同じ権限になる）
+    if (path !== ":memory:") {
+      closeSync(openSync(path, "a", 0o600));
+      chmodSync(path, 0o600);
+    }
+    // CLI の書き込み中に読んでも "database is locked" で落ちないよう、少し待つ
+    this.db = new DatabaseSync(path, { timeout: 2000 });
     this.now = now;
     this.db.exec(`create table if not exists meta (
       key text primary key,
@@ -149,6 +153,19 @@ export class MemoryStore {
       .prepare("select value from meta where key = 'revision'")
       .get() as { value: number };
     return Number(r.value);
+  }
+
+  /**
+   * 会話の状態が前提にしている記憶の版: 書き込みの revision と、期限を過ぎた記憶の数。
+   * 期限が切れた記憶から作った返事も、書き込みと同じく履歴から捨てる
+   */
+  version(): string {
+    const { n } = this.db
+      .prepare(
+        "select count(*) as n from memories where expires_at is not null and expires_at <= ?",
+      )
+      .get(this.now().toISOString()) as { n: number };
+    return `${this.revision()}:${Number(n)}`;
   }
 
   /** 書き込みと revision の更新を 1 つのトランザクションで行う（何も変わらなければ revision はそのまま） */
@@ -295,20 +312,32 @@ export function memoryContext(
   return `${MEMORY_CONTEXT_HEADER}\n${lines.join("\n")}`;
 }
 
+/** ローカルの LLM の接続先が、この Pod（ホスト）の中か */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    const host = new URL(url).hostname;
+    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * 記憶の外部送信の方針。今は local-only だけ: 記憶を参照するのはローカルの LLM の経路だけで、外部の
- * Provider（gemini）や未知の Provider には渡さない。外部へ送る選択肢は、利用者の承認・対象・範囲を決めるまで作らない
+ * 記憶の外部送信の方針。今は local-only だけ: 記憶を参照するのは、接続先が loopback のローカル LLM の
+ * 経路だけで、外部の Provider（gemini）、未知の Provider、外のホストを指す「local」には渡さない。
+ * 外部へ送る選択肢は、利用者の承認・対象・範囲を決めるまで作らない
  */
 export function memoryOptions(
   store: MemoryStore | null,
   provider: string,
+  localLlmUrl: string,
 ): {
   recall?: (utterance: string) => string;
-  memoryRevision?: () => number;
+  memoryVersion?: () => string;
 } {
-  if (!store || provider !== "local") return {};
+  if (!store || provider !== "local" || !isLoopbackUrl(localLlmUrl)) return {};
   return {
     recall: (u) => memoryContext(store.search(u)),
-    memoryRevision: () => store.revision(),
+    memoryVersion: () => store.version(),
   };
 }

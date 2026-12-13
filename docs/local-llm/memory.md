@@ -24,7 +24,7 @@
 
 - SQLite のファイルの空き領域（`VACUUM` で消える。必要なら削除のあとに実行する）
 - バックアップ（今は取っていない。取るなら同じ扱いを決める）
-- app のログ: 記憶の中身はログに出さない（トレースは件数と文字数だけ）
+- app のログ: 記憶の文そのものはログに出さない（トレースは件数と文字数だけ）。ただし記憶から作った返事はログに出る（§6 の削除の保証の範囲）
 
 ## 3. 確かめたこと（合成データ、`memory_test.ts`、`llm_test.ts`）
 
@@ -46,7 +46,9 @@
 ## 5. 管理（CLI）
 
 HTTP の管理 API は持たない（Host / Origin の検査は DNS rebinding と CSRF の対策で、本人確認ではないため）。
-管理は app のコンテナの中で CLI を実行する。実行できるのは kubeconfig を読める人（root と fourside、`/etc/rancher/k3s/config.yaml` で 0640）だけ。
+管理は app のコンテナの中で CLI を実行する。実行できるのは kubeconfig（`/etc/rancher/k3s/k3s.yaml`、0640 root:fourside。`/etc/rancher/k3s/config.yaml` の `write-kubeconfig-mode` で決まる）を読める人だけ。
+引数は厳密に読む（値のない `--expires`、知らないフラグ、余った引数、過去の期限は誤り）。`update` は期限を指定しなければ今のままにする（消すなら `--no-expires`）。
+CLI の引数（記憶の文）はシェルの履歴とプロセスの引数に残る。
 
 ```
 kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts list
@@ -71,10 +73,11 @@ kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts remove <id>
 |---|---|---|
 | 管理の認証（P0-1） | HTTP の `/api/memory` を消した。どの method でも 404（Host が正しく Origin のない直接のクライアントでも） | `server_test.ts` |
 | 管理権限の分離 | 声・モデル・Shadow は書き込めない。モデルに記憶のツールはない。Shadow は Node の権限モデルで記録のディレクトリにしか書けず、`MEMORY_DB` を渡していない | 既存（Shadow の構成） |
-| 外部送信（P0-2） | 方針は local-only だけ（外部へ送る選択肢は作っていない）。`memoryOptions` は provider が `local` のときだけ recall を付ける。gemini の送信の直前でも記憶の文を拒否する（設定の誤りへの備え） | `memory_policy_test.ts`（canary を使う） |
+| 外部送信（P0-2） | 方針は local-only だけ（外部へ送る選択肢は作っていない）。`memoryOptions` は provider が `local` で、接続先（`LOCAL_LLM_URL`）が loopback のときだけ recall を付ける（`local` の名前で外のホストを指しても渡さない）。gemini の送信の直前でも記憶の文を拒否する（設定の誤りへの備え） | `memory_policy_test.ts`（canary を使う） |
 | 切替・フォールバック | provider は起動時に決まり（`parseProvider`、不明な値では起動しない）、実行中に替わらない。会話の履歴はプロセスのメモリにだけあるので、切り替え（再起動）で消える。ローカルの失敗を外部で再試行する経路はない | `memory_policy_test.ts` |
-| 訂正・削除（P0-3） | 書き込みごとに revision を 1 増やす（別のプロセスの CLI からでも見える）。会話の前に revision が変わっていたら履歴を捨て、ターンの途中で変わったらそのターンを履歴に残さない | `memory_policy_test.ts`、`memory-cli_test.ts` |
-| ファイルの権限 | 作るときに 0600。SQLite の一時ファイル（journal）も同じ権限で作られる | `memory_policy_test.ts` |
+| 訂正・削除（P0-3） | 書き込みごとに revision を 1 増やす（別のプロセスの CLI からでも見える）。記憶の版は revision と期限切れの記憶の数。会話の前に版が変わっていたら履歴を捨て、ターンの途中で変わったらそのターンを履歴に残さない（期限が切れた記憶から作った返事も同じ） | `memory_policy_test.ts`、`memory-cli_test.ts` |
+| ファイルの権限 | 0600 で作り、前からあるファイルも開くときに 0600 に直す。SQLite の一時ファイル（journal）も同じ権限で作られる。置き場所のディレクトリは有効化のときに 0700 で用意する | `memory_policy_test.ts` |
+| 書き込みとの競合 | CLI の書き込み中に app が読んでも、2 秒まで待つ（"database is locked" で落ちない） | — |
 
 経路ごとの記憶の参照（§3.1 の統合契約）:
 
@@ -82,10 +85,16 @@ kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts remove <id>
 |---|---|
 | fast path（hassil） | 使わない（決まった操作と読み取りだけ） |
 | 時刻・室内の直接の読み取り（Router） | 使わない（決まった文で答える） |
-| ローカル LLM（full） | 使う（そのターンの入力だけ） |
+| ローカル LLM（full、loopback の接続先） | 使う（そのターンの入力だけ） |
 | ローカル LLM（read-only の lookup の枠） | 使わない（枠の経路は recall より前に返る。意図した制限） |
 | Gemini | 使わない（local-only） |
 | Shadow Mode | 使わない（`MEMORY_DB` を渡していない） |
+
+### 残っている危険: `/api/voice` から記憶が読める
+
+`/api/voice` は NodePort 30000 で LAN に開いていて、Host が正しければ Origin のない直接のクライアントも通る（NetworkPolicy は入りを 3000 番だけに絞るが、送り元は絞らない）。
+メモリを有効にしてローカルの経路にすると、LAN の誰でも「ゴミの日は？」と送って記憶から作った返事を受け取れる。返事は WebSocket の全クライアントにも送られる。
+「共有」の記憶の相手は、部屋にいる人ではなく 30000 番に届く人になる。**有効にする前に、`/api/voice` を Pod の中（voice コンテナ、loopback）からだけに絞る**（今の本番の動作を変えるので、この PR では行わない）。
 
 ### 削除の保証の範囲
 
@@ -104,6 +113,7 @@ kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts remove <id>
 まだしない（`MEMORY_DB` は空のまま）。P0 は上の対策で解消したが、有効にするには次が要る。
 
 - 利用者の承認
+- `/api/voice` を Pod の中からだけに絞る（上の「残っている危険」）
 - `MEMORY_DB` の置き場所（Pod の再起動で消えないボリューム。0700 のディレクトリ）
 - 上の「見つかったこと」の判断
 - Pi での prefill の遅延の測定（§4）

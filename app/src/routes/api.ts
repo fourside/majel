@@ -117,7 +117,7 @@ apiRoutes.post("/voice", async (c) => {
     // 実行部もモデルに見せる一覧と同じ能力の集合に限る（ASSISTANT_MODE）
     const opts = {
       ...configuredChatOptions(),
-      ...memoryOptions(memoryStore, config.llmProvider),
+      ...memoryOptions(memoryStore, config.llmProvider, config.localLlmUrl),
     };
     const response = await chat(
       text,

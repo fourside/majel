@@ -325,8 +325,8 @@ const startSession: StartSession =
   config.llmProvider === "local" ? startLocalSession : startGeminiSession;
 
 const conversationHistory: Turn[] = [];
-/** 会話の履歴が前提にしている記憶の revision */
-let historyMemoryRevision: number | undefined;
+/** 会話の履歴が前提にしている記憶の版 */
+let historyMemoryVersion: string | undefined;
 const MAX_HISTORY = 20;
 const MAX_TOOL_ROUNDS = 5;
 
@@ -409,10 +409,10 @@ export interface ChatOptions {
    */
   recall?: (utterance: string) => string;
   /**
-   * 記憶の revision（memory.ts）。前のターンから変わっていたら会話の履歴を捨て、このターンの途中で
+   * 記憶の版（memory.ts の version: 書き込みと期限切れ）。前のターンから変わっていたら会話の履歴を捨て、このターンの途中で
    * 変わったらこのターンを履歴に残さない（訂正・削除した記憶から作った返事が、履歴から戻らない）
    */
-  memoryRevision?: () => number;
+  memoryVersion?: () => string;
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -535,10 +535,10 @@ export async function chat(
   opts: ChatOptions = configuredChatOptions(),
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
-  const memoryRevision = opts.memoryRevision?.();
-  if (memoryRevision !== historyMemoryRevision) {
+  const memoryVersion = opts.memoryVersion?.();
+  if (memoryVersion !== historyMemoryVersion) {
     conversationHistory.length = 0;
-    historyMemoryRevision = memoryRevision;
+    historyMemoryVersion = memoryVersion;
   }
   const previous = previousContext(conversationHistory);
   // 直前の発話（言い直しの続きで、ラベルなどの根拠になる）
@@ -582,10 +582,10 @@ export async function chat(
   const exchanges: ToolExchange[] = [];
   const finish = (text: string, outcome: Outcome) => {
     emit({ type: "outcome", kind: outcome });
-    if (opts.memoryRevision && opts.memoryRevision() !== memoryRevision) {
+    if (opts.memoryVersion && opts.memoryVersion() !== memoryVersion) {
       // 記憶がこのターンの途中で変わった: 古い記憶から作ったかもしれない返事を履歴に残さない
       conversationHistory.length = 0;
-      historyMemoryRevision = undefined;
+      historyMemoryVersion = undefined;
       console.log(
         `Response (${Math.round(performance.now() - t0)}ms): ${text}`,
       );
@@ -1045,7 +1045,7 @@ export async function chat(
 /** 会話履歴をクリア */
 export function clearHistory(): void {
   conversationHistory.length = 0;
-  historyMemoryRevision = undefined;
+  historyMemoryVersion = undefined;
 }
 
 // テスト用にexport
