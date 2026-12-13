@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { lastTranscription, responseError, responseText } from "../signals.ts";
 import styles from "./Response.module.css";
@@ -16,10 +17,13 @@ export function ResponseView({
   user,
   text,
   error,
+  children,
 }: {
   user: string;
   text: string | null;
   error: string | null;
+  /** shown under the exchange (e.g. that MAJEL listens for a follow-up) */
+  children?: ComponentChildren;
 }) {
   return (
     <div class={styles.response}>
@@ -32,6 +36,7 @@ export function ResponseView({
       )}
       {text && <Typewriter text={text} />}
       {error && <div class={styles.error}>{error}</div>}
+      {children}
     </div>
   );
 }

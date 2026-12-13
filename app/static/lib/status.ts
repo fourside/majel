@@ -3,6 +3,7 @@ export const phaseLabels: Record<string, string> = {
   transcribing: "もじおこしちゅう...",
   thinking: "かんがえちゅう...",
   speaking: "おうとうちゅう...",
+  followup: "つづけてどうぞ",
   done: "たいきちゅう",
 };
 

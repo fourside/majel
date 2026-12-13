@@ -44,8 +44,10 @@ END_SILENCE = 1.2  # s of quiet that ends the request
 MAX_UTTERANCE = 10.0  # s
 MIN_SPEECH_RMS = 400.0  # speech threshold floor (mic noise floor is ~200-330 RMS)
 PLAYBACK_COOLDOWN = 0.3  # s of mic input discarded after a reply (room echo)
-# Follow-ups are detected by loudness only, so TV speech can start one; keep it low
-FOLLOWUP_MAX_TURNS = int(os.environ.get("WAKEWORD_FOLLOWUP_TURNS", "1"))
+# Follow-ups are detected by loudness only, so TV speech can start one. Each needs
+# speech within SPEECH_ONSET_TIMEOUT of the reply, the dashboard shows that MAJEL
+# listens, and an empty transcript or a closing word ("ありがとう") ends the talk
+FOLLOWUP_MAX_TURNS = int(os.environ.get("WAKEWORD_FOLLOWUP_TURNS", "2"))
 MIC_RETRY_SEC = 2.0  # wait after arecord fails (device busy, unplugged)
 APP_ERROR_REPLY = "ごめんなさい、いまはお答えできません。"
 
@@ -233,8 +235,10 @@ class Assistant:
             )
             mic.restart()  # audio buffered while busy includes our own reply
             mic.discard(PLAYBACK_COOLDOWN)
-            if skip:
+            if skip or turn == FOLLOWUP_MAX_TURNS:
                 return
+            # the reply has been read aloud: the dashboard shows that MAJEL listens on
+            post_phase("followup")
 
 
 def main() -> None:

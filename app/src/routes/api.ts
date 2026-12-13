@@ -112,12 +112,20 @@ apiRoutes.get("/sensors", (c) => {
 apiRoutes.post("/voice/phase", async (c) => {
   const body = await c.req.json().catch(() => null);
   const phase: unknown = body?.phase;
-  if (phase !== "listening" && phase !== "done") {
-    return c.json({ error: "phase must be listening or done" }, 400);
+  if (phase !== "listening" && phase !== "followup" && phase !== "done") {
+    return c.json({ error: "phase must be listening, followup or done" }, 400);
   }
   broadcast("status", { phase });
   return c.json({ displayOn: isDisplayOn() });
 });
+
+/** 会話を終える一言（それだけの発話）。返事はするが、続きは聞かない */
+const CONVERSATION_END =
+  /^(?:(?:あ|うん|はい|ええ|じゃあ|じゃ)[、,\s]*)?(?:ありがとう(?:ございます|ございました)?(?:ね|よ)?|ありがと[うー]?|有難う|サンキュー|どうも(?:ありがとう)?|もういい(?:よ|や|です)?|もう大丈夫(?:です)?|大丈夫(?:です)?|結構です|いらない|おしまい|以上(?:です)?|終わり|おわり|ストップ|バイバイ|じゃあね|またね|おやすみ(?:なさい)?)[。、！!．.ー〜\s]*$/;
+
+export function endsConversation(text: string): boolean {
+  return CONVERSATION_END.test(text.trim());
+}
 
 /** 音声アシスタントへの依頼文の上限（文字数） */
 const MAX_VOICE_TEXT = 500;
@@ -156,7 +164,9 @@ apiRoutes.post("/voice", async (c) => {
     );
     console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
     broadcast("status", { phase: "speaking", response });
-    const skipFollowup = audioPlayer.getPlaybackState() === "playing";
+    // 音楽が鳴っている（声と聞き分けられない）か、会話を終える一言なら続きを聞かない
+    const skipFollowup =
+      audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
     return c.json({ transcription: text, response, skipFollowup });
   } catch (e) {
     console.error("voice error:", e);

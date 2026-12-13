@@ -2,6 +2,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { Clock } from "./components/Clock.tsx";
 import { ResponseView } from "./components/Response.tsx";
+import { FollowUp } from "./components/VoicePanel.tsx";
 import { SensorsView } from "./components/Sensors.tsx";
 import { StatusView } from "./components/Status.tsx";
 import { TimerView } from "./components/Timer.tsx";
@@ -84,6 +85,18 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
     ),
   },
   {
+    name: "Response (listening for a follow-up)",
+    render: () => (
+      <ResponseView
+        user="きょうのてんきは？"
+        text="きょうのかわさきのてんきは、はれです。"
+        error={null}
+      >
+        <FollowUp />
+      </ResponseView>
+    ),
+  },
+  {
     name: "Response (error)",
     render: () => (
       <ResponseView
@@ -108,6 +121,7 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
         "transcribing",
         "thinking",
         "speaking",
+        "followup",
       ];
       return (
         <div

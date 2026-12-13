@@ -118,7 +118,12 @@ function watchPhases(): string[] {
       if (m.type === "status") phases.push(m.data.phase);
     },
   };
-  wsEvents().onOpen!(new Event("open"), ws as unknown as WSContext);
+  const events = wsEvents();
+  events.onOpen!(new Event("open"), ws as unknown as WSContext);
+  // the client leaves when the test ends, so clients do not pile up across tests
+  test.after?.(() =>
+    events.onClose!(new CloseEvent("close"), ws as unknown as WSContext),
+  );
   return phases;
 }
 
@@ -164,8 +169,8 @@ test("voice > returns the LLM reply for the transcript", async () => {
   mock.restoreAll();
 });
 
-test("voice phase > accepts listening and done, reports the display state", async () => {
-  for (const phase of ["listening", "done"]) {
+test("voice phase > accepts listening, followup and done, reports the display state", async () => {
+  for (const phase of ["listening", "followup", "done"]) {
     const res = await app.request(
       req("/api/voice/phase", {
         method: "POST",
@@ -203,4 +208,30 @@ test("server > images keep default caching", async () => {
   const res = await app.request(req("/images/ananuke.gif"));
   assert.deepStrictEqual(res.status, 200);
   assert.deepStrictEqual(res.headers.get("Cache-Control"), null);
+});
+
+test("voice > a closing word gets its reply but no follow-up", async () => {
+  mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      candidates: [
+        { content: { role: "model", parts: [{ text: "どういたしまして" }] } },
+      ],
+    }),
+  );
+  for (const [text, skip] of [
+    ["ありがとう", true],
+    ["もういいよ。", true],
+    ["ありがとうございました", true],
+    ["あ、ありがとう", true],
+    ["うん、大丈夫", true],
+    ["バイバイ", true],
+    ["大丈夫？", false],
+    ["ありがとう、タイマーも止めて", false],
+    ["ありがとう、明日の天気は？", false],
+    ["大丈夫かな、雨降る？", false],
+  ] as const) {
+    const body = await (await app.request(postVoice({ text }))).json();
+    assert.deepStrictEqual(body.skipFollowup, skip, text);
+  }
+  mock.restoreAll();
 });

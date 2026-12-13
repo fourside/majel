@@ -6,6 +6,23 @@
   gap: 14px;
 }
 
+/* Under the reply while MAJEL listens for a follow-up: the same blocks, smaller */
+.followup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.followup .block {
+  width: 8px;
+  height: 8px;
+}
+
+.followupLabel {
+  margin-left: 4px;
+  color: var(--color-assistant);
+}
+
 /* Pixel blocks lit in sequence. steps() keeps the change crisp, like a sprite frame. */
 .block {
   width: 14px;

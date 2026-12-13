@@ -5,7 +5,8 @@ import type { Phase } from "./signals.ts";
  * What the dashboard shows for the voice assistant.
  * - idle: normal dashboard (sensors on the right)
  * - waiting: woken and waiting for the reply (loader; the transcript stays hidden)
- * - answer: the reply is in (transcript + typed-out reply)
+ * - answer: the reply is in (transcript + typed-out reply); it stays while it is read
+ *   aloud and while MAJEL listens for a follow-up (phase "followup")
  */
 export type VoiceView = "idle" | "waiting" | "answer";
 
@@ -47,7 +48,11 @@ export function onVoicePhase(phase: Phase): void {
   // A reply that arrives after voice already gave up on it (and said "done") stays closed
   if (phase === "speaking" && !open) return;
   open = true;
-  voiceView.value = phase === "speaking" ? "answer" : "waiting";
+  // "followup": the reply has been read aloud and MAJEL listens on; keep the reply up
+  const answering =
+    phase === "speaking" ||
+    (phase === "followup" && voiceView.value === "answer");
+  voiceView.value = answering ? "answer" : "waiting";
   closeAfter(PHASE_MAX_MS);
 }
 
