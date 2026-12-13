@@ -226,8 +226,12 @@ export function ungroundedValues(
     const nums = [m[1], m[2], m[3], m[4], m[5], m[6]].filter(
       (x): x is string => x !== undefined,
     );
-    if (nums.some((n) => !known.has(n) && !known.has(String(Number(n)))))
-      bad.push(m[0]);
+    // 時刻の「時」は 12 時間表記も同じ値（「2時30分」＝ 14:30）
+    const ok = (n: string, i: number) =>
+      known.has(n) ||
+      known.has(String(Number(n))) ||
+      (m[2] !== undefined && i === 0 && known.has(String(Number(n) + 12)));
+    if (!nums.every(ok)) bad.push(m[0]);
   }
   // 曜日: 読み取りの結果にない曜日
   const results = exchanges.map((e) => e.result).join(" ");
@@ -265,6 +269,7 @@ export const UNAVAILABLE_REPLY =
 const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
 /** MAJEL にない機器への依頼を、ほかの依頼と一緒に頼まれたとき */
 export const OTHER_DECLINED_NOTE = "そのほかの操作には対応していません。";
+const SCREEN_WORD = /画面|ディスプレイ|モニター/;
 /** 画面について断っている文（「画面を消す操作には対応していません」） */
 const SCREEN_DECLINED =
   /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
@@ -529,8 +534,17 @@ export async function chat(
     conversationHistory.findLast((t) => t.role === "user")?.text ?? "";
   const analysis = analyze(userMessage, previous);
   // 断った依頼（画面）の一言を添える。モデルの文がすでに断っていれば重ねない
-  const noted = (text: string) =>
-    `${analysis.declined.size > 0 && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${analysis.declinedOther ? OTHER_DECLINED_NOTE : ""}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
+  const noted = (raw: string) => {
+    // 画面の依頼を断るターンでは、画面に触れる文は断りの文だけを残す（「画面を消しますね」と言わせない）
+    const text =
+      analysis.declined.size > 0
+        ? (raw.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
+            .filter((s) => !SCREEN_WORD.test(s) || SCREEN_DECLINED.test(s))
+            .join("")
+            .trim()
+        : raw;
+    return `${analysis.declined.size > 0 && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${analysis.declinedOther ? OTHER_DECLINED_NOTE : ""}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
+  };
   const tools = opts.tools ?? toolDefinitions;
   // 能力の集合にない領域（read-only でのタイマーや音）。モデルにも実行部にも回さず、決まった文で断る
   const unavailable = [...analysis.domains].filter(
