@@ -16,47 +16,65 @@ interface Phrase {
 
 const PHRASES: Phrase[] = [
   {
-    re: /^おはよう(?:ございます)?$/,
+    re: /^(?:おはよう(?:ございます)?|おはよー)$/,
     reply: "おはようございます！",
     ends: false,
   },
-  { re: /^こんにちは$/, reply: "こんにちは！", ends: false },
-  { re: /^こんばんは$/, reply: "こんばんは！", ends: false },
+  { re: /^(?:こんにち[はわ])$/, reply: "こんにちは！", ends: false },
+  { re: /^(?:こんばん[はわ]|今晩は)$/, reply: "こんばんは！", ends: false },
   {
-    re: /^(?:ありがとう(?:ございます|ございました)?(?:ね|よ)?|ありがと[うー]?|有難う(?:ございます)?|サンキュー|どうも(?:ありがとう(?:ございます)?)?)$/,
+    re: /^(?:ありがとう(?:ございます|ございました)?(?:ね|よ)?|ありがと[うね]?|(?:有難|有り難)う(?:ございます|ございました)?|サンキュー?|どうもありがとう(?:ございます|ございました)?)$/,
     reply: "どういたしまして。",
     ends: true,
   },
-  { re: /^おやすみ(?:なさい)?$/, reply: "おやすみなさい。", ends: true },
-  { re: /^(?:バイバイ|じゃあね|またね)$/, reply: "またね。", ends: true },
   {
-    re: /^(?:もういい(?:よ|や|です)?|もう大丈夫(?:です)?|大丈夫(?:です)?|結構です|いらない|おしまい|以上(?:です)?|終わり|おわり)$/,
-    reply: "わかりました。",
+    re: /^(?:おやすみ|お休み)(?:なさい)?$/,
+    reply: "おやすみなさい。",
+    ends: true,
+  },
+  { re: /^(?:バイバイ|じゃあね|またね)$/, reply: "またね。", ends: true },
+  // 断りにも、MAJEL の問いへの同意にも聞こえるので、どちらにも合う短い返事にする
+  {
+    re: /^(?:もういい(?:よ|や|です)?|もう大丈夫(?:です)?|大丈夫(?:です)?|結構(?:です)?|いらない(?:です)?|おしまい|以上(?:です)?|終わり|おわり)$/,
+    reply: "はい。",
     ends: true,
   },
   // 「ストップ」は音を止める依頼でもあるので、返事はいつもの経路に任せる
   { re: /^ストップ$/, reply: null, ends: true },
 ];
 
-/** 先頭のつなぎの言葉（「あ、ありがとう」「うん、大丈夫」） */
-const FILLER = /^(?:あ|うん|はい|ええ|じゃあ|じゃ)$/;
+/**
+ * 先頭のつなぎの言葉と呼びかけ（「あ、ありがとう」「うんありがとう」「じゃあおやすみ」「メイジェル、ありがとう」）。
+ * 文字起こしは「、」を付けないことがあるので、区切りはなくてもよい。長いものから試す
+ */
+const NAME = /^(?:メイジェル|メージェル|めいじぇる)[、,\s]*/;
+const FILLER =
+  /^(?:それじゃあ|それじゃ|じゃあ|じゃ|えっと|あー|うん|はい|ええ|いや|いえ|あ)[、,\s]*/;
 
-/** 発話を一言ずつに分け、全部が挨拶などの一言ならその並びを返す。依頼などが混ざれば null */
-function phrasesOf(text: string): Phrase[] | null {
+/** 一言ずつに分け、全部が挨拶などの一言ならその並びを返す。依頼などが混ざれば null */
+function match(text: string): Phrase[] | null {
   const words = text
-    .normalize("NFKC")
     .split(/[、,。.!！\s]+/)
-    .map((w) => w.replace(/[〜~]+$/, ""))
+    .map((w) => w.replace(/[ー〜~]+$/, ""))
     .filter(Boolean);
-  const body = FILLER.test(words[0] ?? "") ? words.slice(1) : words;
-  if (body.length === 0) return null;
+  if (words.length === 0) return null;
   const found: Phrase[] = [];
-  for (const w of body) {
+  for (const w of words) {
     const p = PHRASES.find((x) => x.re.test(w));
     if (!p) return null;
     found.push(p);
   }
   return found;
+}
+
+/**
+ * そのまま、呼びかけを外して、さらにつなぎの言葉を外して、の順に試す
+ * （そのままを先に試すので、「ありがとう」の「あ」や「じゃあね」の「じゃあ」は外さない）
+ */
+function phrasesOf(text: string): Phrase[] | null {
+  const t = text.normalize("NFKC").trim();
+  const named = t.replace(NAME, "");
+  return match(t) ?? match(named) ?? match(named.replace(FILLER, ""));
 }
 
 /** 挨拶・お礼・別れだけの発話への決まった返事（同じ返事は重ねない）。当てはまらなければ null */

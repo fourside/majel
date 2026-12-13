@@ -460,7 +460,7 @@ test("chat > router: small talk is answered with tools switched off", async () =
     { text: "どういたしまして。", calls: [] },
   ]);
 
-  await chat("ありがとね", noTools, start, { router: true });
+  await chat("今日は疲れたなあ", noTools, start, { router: true });
 
   assert.deepEqual(seen.toolChoices, ["none"]);
 });
@@ -963,6 +963,8 @@ test("chat > a greeting or thanks on its own gets a fixed reply without the mode
     );
   }
   assert.equal(seen.requests.length, 0);
+  // 決まった返事のターンも履歴に残る（次のターンの文脈になる）
+  assert.equal(_conversationHistory.at(-1)!.text, "どういたしまして。");
   // Router がオフ（Gemini の経路）ではモデルに任せる
   clearHistory();
   await chat("こんにちは", noTools, start, {});
