@@ -7,6 +7,7 @@ on:
       - "app/**"
       - "sensors/**"
       - "voice/**"
+      - "fastpath/**"
 
 env:
   REGISTRY: ghcr.io
@@ -41,6 +42,7 @@ jobs:
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./app
+          build-contexts: fastpath=./fastpath
           platforms: linux/arm64
           push: true
           tags: |

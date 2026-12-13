@@ -31,6 +31,18 @@ spec:
                 secretKeyRef:
                   name: majel-secrets
                   key: gemini-api-key
+            # Local LLM trial (docs/local-llm/trial.md). To roll back to Gemini, delete
+            # these five variables: LLM_PROVIDER falls back to gemini and the rest turn off.
+            - name: LLM_PROVIDER
+              value: local
+            - name: LOCAL_LLM_URL
+              value: http://127.0.0.1:8081
+            - name: LLM_ROUTER
+              value: "on"
+            - name: LLM_GATE
+              value: "on"
+            - name: FASTPATH_CMD
+              value: /opt/fastpath/venv/bin/python -I /opt/fastpath/parse.py --serve
           envFrom:
             - configMapRef:
                 name: majel-config
@@ -53,10 +65,72 @@ spec:
               memory: "128Mi"
               cpu: "100m"
             limits:
-              memory: "512Mi"
+              memory: "640Mi"  # + the fast path's Python process
               cpu: "500m"
           securityContext:
             privileged: true
+
+        # Local LLM: the same llama-server build, model and flags as the evaluation and
+        # Shadow Mode (llama.cpp 1579b02, build-nokleidi; LFM3-1.7B QAD-Q4_0), staged on the
+        # host under /opt/majel/llm by scripts/host/stage-llm.sh. Loopback only: the app
+        # reaches it on 127.0.0.1:8081 inside the pod; nothing else can.
+        - name: llm
+          image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          command: ["/opt/llm/bin/llama-server"]
+          args:
+            - -m
+            - /opt/llm/models/LFM3-1.7B-QAD-Q4_0.gguf
+            - --host
+            - 127.0.0.1
+            - --port
+            - "8081"
+            - -c
+            - "4096"
+            - -np
+            - "1"
+            - -t
+            - "4"
+            - -tb
+            - "4"
+            - --jinja
+            - --cache-prompt
+            - -cram
+            - "512"
+          env:
+            - name: LD_LIBRARY_PATH
+              value: /opt/llm/lib
+          volumeMounts:
+            - name: llm
+              mountPath: /opt/llm
+              readOnly: true
+          # The kubelet probes from the host's network namespace and llama-server listens on the
+          # pod's loopback only, so ask from inside the container (bash, no curl in the image)
+          startupProbe:
+            exec:
+              command:
+                - bash
+                - -c
+                - exec 3<>/dev/tcp/127.0.0.1/8081 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && head -1 <&3 | grep -q ' 200 '
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests:
+              memory: "1536Mi"
+              cpu: "200m"
+            limits:
+              # Shadow Mode's identical server peaked at ~2.1 GiB (1 GiB mmapped model + prompt cache)
+              memory: "3Gi"
+              cpu: "4000m"
+          securityContext:
+            runAsUser: 65534
+            runAsGroup: 65534
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
 
         - name: sensors
           image: ghcr.io/fourside/majel-sensors:latest
@@ -122,6 +196,11 @@ spec:
         - name: voice-models
           hostPath:
             path: /opt/majel/voice-models
+            type: Directory
+        # llama-server binary, its libraries and the model (scripts/host/stage-llm.sh)
+        - name: llm
+          hostPath:
+            path: /opt/majel/llm
             type: Directory
         # ドット絵 GIF（著作物のためリポジトリに含めず、ホストに置く）
         - name: sprites
