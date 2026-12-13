@@ -43,6 +43,7 @@ export interface WeatherData {
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 32;
+const DOMINANT_POPULATION_RATIO = 10;
 const weatherCache = new Map<
   string,
   { data: WeatherData; fetchedAt: number }
@@ -132,17 +133,17 @@ export function choosePlace(q: string, results: GeoResult[]): ResolvedPlace {
   const jp = pool.filter((r) => r.country_code === "JP");
   const byPop = (xs: GeoResult[]) =>
     [...xs].sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
-  const pick = (xs: GeoResult[]): GeoResult | undefined => {
+  const clearlyLargest = (xs: GeoResult[]): GeoResult | undefined => {
     if (xs.length === 1) return xs[0];
     const [a, b] = byPop(xs);
     return a &&
       b &&
-      (a.population ?? 0) >= 10 * (b.population ?? 0) &&
+      (a.population ?? 0) >= DOMINANT_POPULATION_RATIO * (b.population ?? 0) &&
       (a.population ?? 0) > 0
       ? a
       : undefined;
   };
-  const chosen = jp.length > 0 ? pick(jp) : pick(pool);
+  const chosen = jp.length > 0 ? clearlyLargest(jp) : clearlyLargest(pool);
   if (!chosen) {
     const regions = [
       ...new Set((jp.length > 0 ? jp : pool).map(regionOf).filter(Boolean)),

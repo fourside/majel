@@ -3,8 +3,9 @@ import { broadcast } from "../routes/ws.ts";
 
 const SENSORS_FILE =
   process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
-const HISTORY_SIZE = 120;
 const POLL_INTERVAL = Number(process.env.SENSOR_POLL_INTERVAL ?? 30_000);
+const LIGHT_HISTORY_SPAN_MS = 60 * 60 * 1000;
+const HISTORY_SIZE = Math.round(LIGHT_HISTORY_SPAN_MS / POLL_INTERVAL);
 
 interface SensorReading {
   temperature: number;
