@@ -31,6 +31,10 @@ test("check-comments > finds added line, block, doc and trailing comments in Typ
   );
 });
 
+test("check-comments > finds comments in Quint specs", () => {
+  assert.equal(commentLines(diff("spec/voice.qnt", `${SLASHES} why`)).length, 1);
+});
+
 test("check-comments > a URL or a string with slashes is not a comment", () => {
   assert.deepEqual(
     commentLines(

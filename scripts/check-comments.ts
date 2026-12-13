@@ -9,7 +9,7 @@ directives (noqa, type: ignore, @ts-expect-error, oxlint-disable) and shebangs a
 type Syntax = "slash" | "hash" | "css";
 
 const SYNTAX: [RegExp, Syntax][] = [
-  [/\.(ts|tsx|js|mjs)$/, "slash"],
+  [/\.(ts|tsx|js|mjs|qnt)$/, "slash"],
   [/\.css$/, "css"],
   [/(\.(py|sh|ya?ml|toml)|Dockerfile|\/pre-push)$/, "hash"],
 ];
