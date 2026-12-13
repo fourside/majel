@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { timerView } from "./timer.ts";
 import assert from "node:assert/strict";
 import { handleWsClose, handleWsMessage, handleWsOpen } from "./ws.ts";
 import {
@@ -89,4 +90,16 @@ test("handleWsMessage > transcription clears previous response", () => {
   });
   assert.deepStrictEqual(responseText.value, null);
   assert.deepStrictEqual(responseError.value, null);
+});
+
+test("handleWsMessage > a timer message shows the countdown; a malformed one leaves it as it was", () => {
+  handleWsMessage({
+    type: "timer",
+    data: { kind: "running", remainingMs: 60_000 },
+  });
+  assert.equal(timerView.value.kind, "running");
+  handleWsMessage({ type: "timer", data: { kind: "running" } });
+  assert.equal(timerView.value.kind, "running");
+  handleWsMessage({ type: "timer", data: { kind: "idle" } });
+  assert.deepEqual(timerView.value, { kind: "idle" });
 });

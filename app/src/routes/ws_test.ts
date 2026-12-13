@@ -29,7 +29,7 @@ test("ws > the snapshot goes only to the new client; broadcasts reach everyone",
   const beforeB = a.sent.filter((m) => m.type === "sensors").length;
   events.onOpen?.(new Event("open"), b.ws);
   assert.equal(a.sent.filter((m) => m.type === "sensors").length, beforeB);
-  broadcast("timer", { active: false });
+  broadcast("timer", { kind: "idle" });
   assert.ok(a.sent.some((m) => m.type === "timer"));
   assert.ok(b.sent.some((m) => m.type === "timer"));
   events.onClose?.(new CloseEvent("close"), a.ws);

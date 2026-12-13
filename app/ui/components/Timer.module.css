@@ -1,3 +1,7 @@
+.long {
+  font-size: calc(var(--clock-size, 60px) * 0.6);
+}
+
 .ringing {
   animation: blink 1s steps(1, end) infinite;
 }
@@ -11,5 +15,6 @@
 @media (prefers-reduced-motion: reduce) {
   .ringing {
     animation: none;
+    text-decoration: underline;
   }
 }

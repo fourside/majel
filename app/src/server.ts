@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import { getTimerStatus } from "./services/timer.ts";
 import { logger } from "hono/logger";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { apiRoutes } from "./routes/api.ts";
 import { wsEvents } from "./routes/ws.ts";
 import { getSensorData } from "./services/sensors.ts";
+import { getTimerStatus } from "./services/timer.ts";
 import { config } from "./config.ts";
 import { SPRITES_DIR } from "./services/sprites.ts";
 import {

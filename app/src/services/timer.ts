@@ -13,14 +13,16 @@ type TimerState =
   | {
       kind: "running";
       endsAt: number;
-      label: string;
       alarm: ReturnType<typeof setTimeout>;
     }
-  | { kind: "ringing"; label: string };
+  | { kind: "ringing"; giveUp: ReturnType<typeof setTimeout> };
+
+export const RING_MAX_MS = 90_000;
 
 export interface TimerDeps {
   notify: (status: TimerStatus) => void;
   ring: () => Promise<void>;
+  silence: () => Promise<void>;
   now?: () => number;
 }
 
@@ -33,6 +35,7 @@ export interface Timer {
 export function createTimer({
   notify,
   ring,
+  silence,
   now = Date.now,
 }: TimerDeps): Timer {
   let state: TimerState = { kind: "idle" };
@@ -43,13 +46,28 @@ export function createTimer({
       : { kind: state.kind };
 
   const enter = (next: TimerState) => {
+    if (state.kind === "running") clearTimeout(state.alarm);
+    if (state.kind === "ringing") clearTimeout(state.giveUp);
     state = next;
     notify(status());
   };
 
+  const quiet = () => {
+    void silence().catch((e) =>
+      console.error("[timer] Failed to stop alarm:", e),
+    );
+  };
+
   const fire = async (label: string) => {
     console.log(`[timer] Alarm! (${label})`);
-    const ringing: TimerState = { kind: "ringing", label };
+    const ringing: TimerState = {
+      kind: "ringing",
+      giveUp: setTimeout(() => {
+        if (state !== ringing) return;
+        quiet();
+        enter({ kind: "idle" });
+      }, RING_MAX_MS),
+    };
     enter(ringing);
     try {
       await ring();
@@ -62,23 +80,22 @@ export function createTimer({
   return {
     set(durationSec, label) {
       const replaced = state.kind === "running";
-      if (state.kind === "running") clearTimeout(state.alarm);
+      if (state.kind === "ringing") quiet();
       const alarm = setTimeout(() => void fire(label), durationSec * 1000);
       enter({
         kind: "running",
         endsAt: now() + durationSec * 1000,
-        label,
         alarm,
       });
       console.log(`[timer] Set: ${label} (${durationSec}s)`);
       return { replaced };
     },
     cancel() {
-      if (state.kind !== "running") {
+      if (state.kind === "idle") {
         return { ok: false, reason: "セットされているタイマーはありません。" };
       }
-      clearTimeout(state.alarm);
-      console.log(`[timer] Cancelled: ${state.label}`);
+      if (state.kind === "ringing") quiet();
+      console.log("[timer] Cancelled");
       enter({ kind: "idle" });
       return { ok: true };
     },
@@ -92,6 +109,7 @@ const timer = createTimer({
     const { finished } = await audioPlayer.play(ALARM_FILE, "タイマー");
     await finished;
   },
+  silence: () => audioPlayer.stop(),
 });
 
 export const setTimer = timer.set;

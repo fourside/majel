@@ -126,8 +126,9 @@ body::after {
 .top-line {
   align-self: start;
   display: flex;
-  align-items: center;
-  gap: 18px;
+  flex-direction: column;
+  align-items: flex-start;
+  row-gap: 6px;
 }
 
 .right {

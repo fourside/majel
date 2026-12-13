@@ -15,6 +15,7 @@
 .compact .digit,
 .compact .sep {
   color: var(--color-text-muted);
+  opacity: 1;
 }
 
 .digit {

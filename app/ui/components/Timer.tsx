@@ -10,21 +10,30 @@ export function Countdown() {
   const view = timerView.value;
 
   useEffect(() => {
+    setNow(Date.now());
     if (view.kind !== "running") return;
     const id = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(id);
   }, [view]);
 
-  const face = timerFace(view, Math.max(now, Date.now()));
+  const face = timerFace(view, now);
   return face ? <CountdownView face={face} /> : null;
 }
 
 export function CountdownView({ face }: { face: TimerFace }) {
   return (
     <div
-      class={`${clockStyles.clock}${face.ringing ? ` ${styles.ringing}` : ""}`}
+      class={[
+        clockStyles.clock,
+        face.text.length > 5 ? styles.long : "",
+        face.ringing ? styles.ringing : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       role="timer"
-      aria-label={`タイマー ${face.text}`}
+      aria-label={
+        face.ringing ? "タイマーが鳴っています" : `タイマー 残り ${face.text}`
+      }
     >
       {[...face.text].map((ch, i) => (
         <span key={i} class={ch === ":" ? clockStyles.sep : clockStyles.digit}>
