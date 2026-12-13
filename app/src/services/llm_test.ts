@@ -1287,3 +1287,26 @@ test("read-only frame > a weather result carrying injected instructions and no p
     "川崎の今日は晴れ、最高12度、最低4度、降水確率10%です。",
   );
 });
+
+test("chat > a screen request never gets 「画面を消しますね」 next to the refusal", async () => {
+  clearHistory();
+  const { start } = fakeProvider([
+    { text: "画面を消しますね。ほかに何かありますか？", calls: [] },
+  ]);
+  assert.equal(
+    await chat("画面消して", noTools, start),
+    "ほかに何かありますか？画面の操作には対応していません。",
+  );
+});
+
+test("ungroundedValues > a 12-hour time matches a 24-hour reading", () => {
+  const time = [
+    {
+      name: "get_current_time",
+      args: {},
+      result: JSON.stringify({ datetime: "2026年12月13日日曜日 14:30" }),
+    },
+  ];
+  assert.deepEqual(ungroundedValues("今は午後2時30分です。", time), []);
+  assert.deepEqual(ungroundedValues("今は午後3時30分です。", time), ["3時30"]);
+});
