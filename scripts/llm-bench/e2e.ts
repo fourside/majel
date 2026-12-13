@@ -1,7 +1,11 @@
-// End-to-end check of the app's real chat() + tool execution against a running llama-server.
-// Runs a scripted multi-turn conversation (history carries across turns) and prints each reply
-// with its latency. Usage (from app/, with a tunnel to the Pi's llama-server):
-//   LLM_PROVIDER=local LOCAL_LLM_URL=http://127.0.0.1:18081 node ../scripts/llm-bench/e2e.ts
+const USAGE = `usage (from app/, with a tunnel to the Pi's llama-server):
+  LLM_PROVIDER=local LOCAL_LLM_URL=http://127.0.0.1:18081 node ../scripts/llm-bench/e2e.ts
+Run a scripted multi-turn conversation through the app's real chat() and tool execution and
+print each reply with its latency.`;
+if (process.argv.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
 const { chat, clearHistory } = await import("../../app/src/services/llm.ts");
 const { executeTool } = await import("../../app/src/tools/executor.ts");
 
@@ -22,5 +26,5 @@ for (const text of turns) {
   const reply = await chat(text);
   console.log(`E2E ${Math.round(performance.now() - t0)}ms 「${text}」→「${reply}」`);
 }
-await executeTool("cancel_timer", {}); // leave no timer running
+await executeTool("cancel_timer", {});
 process.exit(0);

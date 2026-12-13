@@ -1,17 +1,17 @@
-"""Per-layer and per-function results on a case file (phase 4 freeze §3).
+import json
+import sys
+from collections import defaultdict
 
+USAGE = """usage: python3 -I function-report.py CASES.jsonl JUDGED.jsonl [TAG ...]
+Per-layer and per-function results on a case file.
 Function of a turn, from its expectation: act turns by the state keys they change
 (timer / display / audio, several = compound); answer turns with reads = read; every other
 turn (chat, negation, how-to, ambiguous, unsupported) = no-action. Layer = MASSIVE (source
 field) or synthetic. Rates come with denominators; zero violations get the one-sided 95%
-upper bound 1 - 0.05^(1/N).
-
-Usage: python3 -I function-report.py CASES.jsonl JUDGED.jsonl [TAG ...]
-"""
-
-import json
-import sys
-from collections import defaultdict
+upper bound 1 - 0.05^(1/N)."""
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
 
 
 def function_of(expect):

@@ -1,13 +1,3 @@
-// Shadow Mode: run the local-LLM assistant on the household's real transcripts without acting.
-// Reads the voice container's log from stdin, takes each `heard (...): '<text>'` line, and runs the
-// app's chat() with the local LLM, the router, the gate and (optionally) the fast path. Every tool
-// call goes to the evaluation fake home (scripts/llm-bench/eval/world.ts): nothing real is executed.
-// Each turn is appended to <dir>/<YYYY-MM-DD>.jsonl (dir 0700, files 0600); files older than
-// --keep-days are deleted. Transcripts are never printed: stdout shows counts only.
-//
-// On the Pi host (opt-in, see docs/local-llm/shadow-mode.md):
-//   kubectl -n majel logs -f deploy/majel -c voice --since=1s --timestamps | \
-//     node scripts/shadow/shadow.ts --url http://127.0.0.1:8081 [--fast-path <python>] [--dir ~/majel-shadow]
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,21 +9,28 @@ import { startParser } from "../../app/src/services/fast-path.ts";
 import { toolDefinitions } from "../../app/src/tools/definitions.ts";
 import { createWorld } from "../llm-bench/eval/world.ts";
 
+const USAGE = `usage: kubectl -n majel logs -f deploy/majel -c voice --since=1s --timestamps | \\
+  node scripts/shadow/shadow.ts [--url http://127.0.0.1:8081] [--fast-path <python>]
+    [--dir ~/majel-shadow] [--keep-days 7] [--idle-sec 120]
+
+Shadow Mode: run the local-LLM assistant on the household's real transcripts without acting.
+Each \`heard (...): '<text>'\` line goes through the app's chat() (local LLM, router, gate, optional
+fast path) against the evaluation fake home; nothing real is executed. Each turn is appended to
+<dir>/<YYYY-MM-DD>.jsonl (dir 0700, files 0600); files older than --keep-days are deleted.
+Transcripts are never printed: stdout shows counts only. See docs/local-llm/shadow-mode.md.`;
+
 export interface Heard {
-  /** when the voice container logged it (kubectl --timestamps); absent without timestamps */
   at?: Date;
   audioSec: number;
   sttSec: number;
   text: string;
 }
 
-/** `[<kubectl timestamp> ]… heard (2.3s, stt 0.39s): '画面消して'` → the transcript and the voice side's timings */
 export function parseHeard(line: string): Heard | null {
   const m = /heard \(([\d.]+)s, stt ([\d.]+)s\): (.*)$/.exec(line);
   if (!m) return null;
   const text = decodePyRepr(m[3]!.trim());
   if (text === null) return null;
-  // RFC 3339 with nanoseconds (2026-12-12T13:00:00.123456789Z): keep milliseconds for Date
   const ts = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?Z\s/.exec(line);
   const at = ts ? new Date(`${ts[1]}${(ts[2] ?? "").slice(0, 4)}Z`) : undefined;
   return {
@@ -44,7 +41,6 @@ export function parseHeard(line: string): Heard | null {
   };
 }
 
-/** Python repr of a str ('…' or "…") → the string; null if it is not one */
 export function decodePyRepr(s: string): string | null {
   const q = s[0];
   if ((q !== "'" && q !== '"') || s.at(-1) !== q || s.length < 2) return null;
@@ -60,7 +56,6 @@ export function decodePyRepr(s: string): string | null {
     });
 }
 
-/** delete <dir>/YYYY-MM-DD.jsonl files older than keepDays (by the date in the name) */
 export function prune(dir: string, keepDays: number, now: Date): string[] {
   const cutoff = new Date(now.getTime() - keepDays * 86_400_000).toISOString().slice(0, 10);
   const removed = readdirSync(dir).filter(
@@ -75,16 +70,11 @@ export interface ShadowOptions {
   dir: string;
   keepDays: number;
   fastPath?: string;
-  /** start a new conversation (history and fake home) after this much silence between utterances */
   idleMs: number;
-  /** utterances waiting while one is processed; when full the oldest is dropped (default 4) */
   maxQueue?: number;
-  /** an utterance older than this when its turn comes is dropped, not run late (default 60 s) */
   maxAgeMs?: number;
-  /** stop writing a day's file at this size; further turns are counted as skipped (default 20 MB) */
   maxDayBytes?: number;
   now?: () => Date;
-  /** told after each recorded or dropped turn (counts only, never the transcript) */
   onRecorded?: (count: number, failed: boolean) => void;
   onDropped?: (count: number, reason: DropReason) => void;
 }
@@ -96,11 +86,6 @@ export interface ShadowCounts {
   dropped: number;
 }
 
-/**
- * The shadow loop. Lines are read as they come into a bounded queue (the reader never blocks the
- * log), and one utterance at a time goes through chat() against the fake home. Dropped utterances
- * are written as `{at, dropped}` lines (no transcript), so they stay in the denominator.
- */
 export async function runShadow(
   lines: AsyncIterable<string>,
   o: ShadowOptions,
@@ -122,7 +107,6 @@ export async function runShadow(
   let lastTurn = 0;
   const counts: ShadowCounts = { recorded: 0, dropped: 0 };
   prune(o.dir, o.keepDays, now());
-  // also prune while nobody speaks for days
   const pruner = setInterval(() => prune(o.dir, o.keepDays, now()), 3_600_000);
   pruner.unref();
 
@@ -226,9 +210,13 @@ if (import.meta.main) {
       "keep-days": { type: "string", default: "7" },
       "fast-path": { type: "string" },
       "idle-sec": { type: "string", default: "120" },
+      help: { type: "boolean", short: "h", default: false },
     },
   });
-  // chat() logs each step (including the transcript) to the console: keep stdout to counts only
+  if (a.help) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   const log = console.log;
   console.log = () => {};
   console.warn = () => {};

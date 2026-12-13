@@ -1,14 +1,18 @@
-// Judge a semantic verifier on fixed (utterance, proposal) pairs from verifier-pairs.py.
-// Prints the confusion (expected accept/reject x decided accept/reject/abstain), the rate of wrong
-// proposals let through, the rate of right proposals blocked, and latency; writes one line per pair.
-// Usage (from app/): node ../scripts/llm-bench/eval/verifier-eval.ts --pairs P.jsonl --url URL --out O.jsonl
 import { appendFileSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { llamaVerifier, verifyWithTimeout } from "../../../app/src/services/verifier.ts";
 import { jevVerifier } from "./jev-verifier.ts";
 
+const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/verifier-eval.ts --pairs P.jsonl --url URL --out O.jsonl \\
+    [--backend llama|jev] [--timeout-ms 10000]
+Judge a semantic verifier on fixed (utterance, proposal) pairs from verifier-pairs.py.
+Prints the confusion (expected accept/reject x decided accept/reject/abstain), the rate of wrong
+proposals let through, the rate of right proposals blocked, and latency; writes one line per pair.
+jev is hosted: synthetic / public pairs only.`;
+
 const { values: a } = parseArgs({
   options: {
+    help: { type: "boolean", default: false },
     pairs: { type: "string" },
     url: { type: "string", default: "http://127.0.0.1:18081" },
     out: { type: "string" },
@@ -16,8 +20,11 @@ const { values: a } = parseArgs({
     "timeout-ms": { type: "string", default: "10000" },
   },
 });
+if (a.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
 if (a.backend !== "llama" && a.backend !== "jev") throw new Error(`unknown backend ${a.backend}`);
-// jev: hosted, synthetic/public pairs only; P(yes) is kept in raw for the threshold sweep
 const verifier = a.backend === "jev" ? jevVerifier() : llamaVerifier(a.url!, "llama");
 const pairs = readFileSync(a.pairs!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 

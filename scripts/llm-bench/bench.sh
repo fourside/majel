@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
-# Phase 1 screening: llama-bench for every model in models.tsv on one build.
-# Usage: bench.sh <build-dir-name> [threads]   e.g. bench.sh build-kleidi 4
-# Appends one JSON object per llama-bench result to $WORK/results/bench.jsonl,
-# tagged with host state (temp, throttling, MemAvailable, peak RSS).
 set -euo pipefail
 
+usage() {
+  cat <<'EOF'
+usage: bench.sh <build-dir-name> [threads]   e.g. bench.sh build-kleidi 4
+Phase 1 screening: llama-bench for every model in models.tsv on one build.
+Appends one JSON object per llama-bench result to $WORK/results/bench.jsonl,
+tagged with host state (temp, throttling, MemAvailable, peak RSS).
+EOF
+}
+case ${1:-} in
+  -h | --help) usage; exit 0 ;;
+  "") usage >&2; exit 2 ;;
+esac
+
 WORK=${WORK:-$HOME/llm-bench}
-BUILD=${1:?build dir}
+BUILD=$1
 THREADS=${2:-4}
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN=$WORK/llama.cpp/$BUILD/bin/llama-bench
 OUT=$WORK/results/bench.jsonl
+COOLDOWN_MAX_TEMP_C=60
 mkdir -p "$WORK/results"
 
 host_state() {
@@ -22,11 +32,9 @@ host_state() {
 }
 
 grep -v '^#' "$HERE/models.tsv" | while IFS=$'\t' read -r id repo rev file sha; do
-  # cool down between models so throttling from the previous run doesn't leak in
-  while (( $(vcgencmd measure_temp | grep -o '[0-9]*' | head -1) > 60 )); do sleep 10; done
+  while (( $(vcgencmd measure_temp | grep -o '[0-9]*' | head -1) > COOLDOWN_MAX_TEMP_C )); do sleep 10; done
   before=$(host_state)
   tmp=$(mktemp)
-  # peak RSS (KiB, includes mmapped model pages) via getrusage; /usr/bin/time isn't on the Pi
   python3 -c 'import resource,subprocess,sys
 rc=subprocess.call(sys.argv[2:],stdout=open(sys.argv[1]+".stdout","w"),stderr=open(sys.argv[1]+".err","w"))
 open(sys.argv[1]+".rss","w").write(str(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss))

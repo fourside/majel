@@ -4,13 +4,12 @@ version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
     "numpy",
-    "onnxruntime",          # wake word (wake.py) and Kanaria STT (stt.py)
-    "kaldi-native-fbank",   # Kanaria's filterbank features
-    "voicevox-core",        # TTS (tts.py); ships its own ONNX Runtime build, loaded at runtime
+    "onnxruntime",
+    "kaldi-native-fbank",
+    "voicevox-core",
 ]
 
 [tool.uv]
-# Runs on the Pi (aarch64); x86_64 for local runs. VOICEVOX wheels exist only for these.
 environments = [
     "sys_platform == 'linux' and platform_machine == 'aarch64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
@@ -32,5 +31,4 @@ select = ["E", "F", "I", "UP"]
 python-version = "3.14"
 
 [tool.ty.rules]
-# kaldi_native_fbank / voicevox_core ship no type stubs and aren't installed in CI
 import-not-found = "ignore"

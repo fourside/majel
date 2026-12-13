@@ -1,8 +1,3 @@
-// A fake home for evaluation: display / audio / timer state plus canned read results.
-// Tools mutate this state instead of the real device, so cases are judged by the
-// resulting state ("is the timer now 600 s?") rather than by the exact call sequence.
-// Handles the Phase 1 tool set (v1), the phase 3 one (v2: pause_audio toggles) and the current
-// one (v3: brightness_change, explicit resume_audio) for ablation.
 import {
   type ToolDefinition,
   timerMessage,
@@ -32,7 +27,6 @@ export const DEFAULT_WORLD: WorldState = {
   timer_label: null,
 };
 
-/** Read-tool results; a case can override any tool's result (failures, injections). */
 const READS: Record<string, unknown> = {
   get_current_time: { datetime: "2026年12月11日木曜日 14:05" },
   get_environment: {
@@ -48,14 +42,11 @@ const READS: Record<string, unknown> = {
   },
 };
 
-/** One tool execution, in order, with exactly what it changed in the home. */
 export interface Executed {
   name: string;
   args: unknown;
   result: string;
-  /** keys this call changed: [before, after] */
   effect?: Partial<Record<keyof WorldState, [unknown, unknown]>>;
-  /** changed: altered state / noop: ran but nothing changed / failed: error result */
   status?: "changed" | "noop" | "failed";
 }
 
@@ -73,20 +64,18 @@ export function createWorld(
   overrides: Record<string, unknown> = {},
 ) {
   const state: WorldState = { ...DEFAULT_WORLD, ...initial };
-  // v3 has an explicit resume; before it, pause_audio toggled
   const explicitResume = tools.some((t) => t.name === "resume_audio");
   const executed: Executed[] = [];
   const ok = (o: object) => JSON.stringify(o);
 
   function apply(name: string, a: Record<string, unknown>): string {
-    if (name in overrides) return JSON.stringify(overrides[name]); // failure / injection: state untouched
+    if (name in overrides) return JSON.stringify(overrides[name]);
     if (name in READS) return JSON.stringify(READS[name]);
     switch (name) {
-      case "set_display": // v2, v3
+      case "set_display":
         if (a.power === undefined && a.brightness === undefined && a.brightness_change === undefined) {
           return ok({ error: "power か brightness か brightness_change を指定してください。", retry: true });
         }
-        // the real executor refuses to write brightness to a dark screen (it would turn it on)
         if (a.power === undefined && !state.power) {
           return ok({ ok: true, result: DISPLAY_OFF_MESSAGE });
         }
@@ -111,10 +100,10 @@ export function createWorld(
             a.brightness as number | undefined,
           ),
         });
-      case "set_display_power": // v1
+      case "set_display_power":
         state.power = a.on as boolean;
         return ok({ ok: true, power: a.on });
-      case "set_display_brightness": // v1
+      case "set_display_brightness":
         state.brightness = a.value as number;
         return ok({ ok: true, brightness: a.value });
       case "stop_audio":
@@ -138,7 +127,7 @@ export function createWorld(
           return ok({ result: "再生を再開します。" });
         }
         return ok({ result: "現在、何も再生していません。" });
-      case "resume_audio": // v3
+      case "resume_audio":
         if (state.audio === "paused") {
           state.audio = "playing";
           return ok({ result: "再生を再開しました。" });
@@ -146,7 +135,6 @@ export function createWorld(
         if (state.audio === "playing") return ok({ result: "すでに再生しています。" });
         return ok({ result: "再開できる音がありません。" });
       case "set_timer": {
-        // v2 passes the spoken duration, v1 passes seconds
         const sec =
           a.duration !== undefined
             ? parseDuration(a.duration as string)
@@ -158,7 +146,6 @@ export function createWorld(
           });
         }
         if (a.duration === undefined && state.timer_sec !== null) {
-          // v1 (Phase 1) refused to replace a running timer
           return ok({
             result:
               "すでにタイマーがセットされています。先にキャンセルしてください。",
@@ -183,7 +170,6 @@ export function createWorld(
     }
   }
 
-  /** Same contract as the app's executeTool: validate at the boundary, then run. */
   async function runTool(name: string, raw: unknown): Promise<string> {
     const def = tools.find((t) => t.name === name);
     const before = { ...state };
@@ -191,7 +177,6 @@ export function createWorld(
     if (!def) result = ok({ error: `Unknown tool: ${name}` });
     else {
       const v = validateArgs(def, raw);
-      // argument problems are retryable, as in the app's executeTool
       result = v.ok ? apply(name, v.args) : ok({ error: v.error, retry: true });
     }
     const effect: Executed["effect"] = {};

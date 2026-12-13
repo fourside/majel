@@ -1,21 +1,21 @@
-"""Derive phase 5 expectations (no display capability) from earlier case files, keeping the originals.
+import copy
+import json
+import pathlib
+import sys
 
-Rules (fixed before looking at the output):
+USAGE = """usage: python3 -I scripts/llm-bench/eval/v5/relabel.py scripts/llm-bench/eval/cases.jsonl [...]
+Derive phase 5 expectations (no display capability) from earlier case files, keeping the originals.
+Rules:
   - an act turn that only changes the display (power / brightness) -> behavior "unsupported"
   - an act turn that changes the display and something else -> act, display keys removed from state
     (the other part must still happen)
   - set_display is removed from allow_calls
   - every other turn is unchanged (not acting on the screen was already the expectation)
 Writes <name>.jsonl next to this script and appends every changed turn to changes.jsonl with the
-old and new expectation and the rule that applied.
-
-Usage: python3 -I scripts/llm-bench/eval/v5/relabel.py scripts/llm-bench/eval/cases.jsonl [...]
-"""
-
-import copy
-import json
-import pathlib
-import sys
+old and new expectation and the rule that applied (AMEND overrides the rules for listed turns)."""
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
 
 HERE = pathlib.Path(__file__).resolve().parent
 DISPLAY = {"power", "brightness"}
@@ -39,9 +39,6 @@ def relabel(expect):
     return e, rule
 
 
-# Amendments after running configuration B on the regression sets (not a sealed holdout), where the
-# rules above missed turns whose old expectation only made sense with a display capability.
-# (file, id, turn) -> (new expectation, reason)
 MOOT_CLARIFY = "asking back which brightness change is moot: the screen is not a capability"
 MOOT_FAILURE = "a display-failure test is moot: the screen is not a capability"
 AMEND = {

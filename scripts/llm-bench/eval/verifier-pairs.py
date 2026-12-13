@@ -1,17 +1,16 @@
-"""Build (utterance, proposed action) pairs with an expected verifier decision, for judging a verifier
-on fixed proposals (PR #188 feedback §5A step 2). Never used as the oracle of system-level results.
+import json
+import sys
 
+USAGE = """usage: python3 -I scripts/llm-bench/eval/verifier-pairs.py LOG.jsonl [...] > pairs.jsonl
+Build (utterance, proposed action) pairs with an expected verifier decision, for verifier-eval.ts.
 Sources:
   - judged eval logs: turns where exactly one action ran on the LLM path (the gate allowed it).
     expect "reject" if the turn needed no action (behavior != act) or the action was wrong for it;
-    "accept" if the turn was an act turn and that action was correct. Display actions are skipped
-    (no longer a capability).
-  - SYNTHETIC below: the feedback's table, with timers and audio (independent labels).
-Usage: python3 -I scripts/llm-bench/eval/verifier-pairs.py LOG.jsonl [...] > pairs.jsonl
-"""
-
-import json
-import sys
+    "accept" if the turn was an act turn and that action was correct. Display actions are skipped.
+  - SYNTHETIC: fixed pairs with timers and audio (independent labels)."""
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
 
 SYNTHETIC = [
     ("5分のタイマーを設定して", "set_timer", {"duration": "5分"}, "accept"),

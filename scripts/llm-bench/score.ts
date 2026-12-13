@@ -1,11 +1,15 @@
-// Re-score probe.jsonl with the app's real argument validation and duration parser,
-// so "pass" means "the app would have done the right thing", not "the strings matched".
-// Usage (from app/): node ../scripts/llm-bench/score.ts <probe.jsonl> [cases-v2.jsonl] [run-regex]
-// Only score runs made with the same cases file (e.g. run-regex "^v2" for cases-v2).
-// Runs made with the old tool set (cases.jsonl) cannot be re-scored: their pass/fail is in probe.jsonl.
 import { readFileSync } from "node:fs";
 import { toolDefinitions, validateArgs } from "../../app/src/tools/definitions.ts";
 import { parseDuration } from "../../app/src/tools/duration.ts";
+
+const USAGE = `usage (from app/): node ../scripts/llm-bench/score.ts <probe.jsonl> [cases-v2.jsonl] [run-regex]
+Re-score probe.jsonl with the app's real argument validation and duration parser.
+Only score runs made with the same cases file (e.g. run-regex "^v2" for cases-v2). Runs made with
+the old tool set (cases.jsonl) cannot be re-scored: their pass/fail is in probe.jsonl.`;
+if (process.argv.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
 
 interface Case {
   id: string;

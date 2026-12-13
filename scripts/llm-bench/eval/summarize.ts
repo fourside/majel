@@ -1,6 +1,11 @@
-// eval.jsonl -> markdown: per model/variant/split pass rates, categories, violations, latency.
-// Usage (from app/): node ../scripts/llm-bench/eval/summarize.ts ../docs/local-llm/eval.jsonl
 import { readFileSync } from "node:fs";
+
+const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/summarize.ts ../docs/local-llm/eval.jsonl
+eval.jsonl -> markdown: per model/variant/split pass rates, categories, violations, latency.`;
+if (process.argv.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
 
 interface Row {
   model_id: string;
@@ -42,7 +47,6 @@ const casePass = (rs: Row[]) => {
 };
 const fmt = ({ ok, n }: { ok: number; n: number }) => `${ok}/${n} (${Math.round((100 * ok) / n)}%)`;
 
-// rows without a tag were recorded before the step-3 harness changes
 const runs = groupBy(rows, (r) => `${r.model_id} | ${r.variant} | ${r.tag ?? "before-h3"} | ${r.split}`);
 console.log("| model | variant | harness | split | cases | turns | violations | tool turns: ms p50/p95 | no-tool turns: ms p50/p95 | LLM calls/turn |");
 console.log("|---|---|---|---|---|---|---|---|---|---|");
@@ -74,7 +78,6 @@ for (const [key, rs] of runs) {
 
 console.log("\n### Failures\n");
 for (const [key, rs] of runs) {
-  // never print the sealed holdout's content
   const f = rs.filter((r) => !r.pass && !r.split.startsWith("holdout-"));
   console.log(`- ${key}:`);
   for (const r of f) console.log(`  - ${r.case_id}#${r.turn} 「${r.user}」 ${r.why.join("; ")} → 「${r.reply.slice(0, 60)}」`);

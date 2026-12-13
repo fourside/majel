@@ -1,4 +1,11 @@
-"""Replay the turns where tool_choice "none" produced no text, under alternative request shapes.
+import json
+import re
+import sys
+import time
+import urllib.request
+
+USAGE = """usage (from app/): python3 -I ../scripts/llm-bench/eval/empty-probe.py RAW_LOG OUT [URL]
+Replay the turns where tool_choice "none" produced no text, under alternative request shapes.
 
 Input: a --raw-log file written by eval.ts. Picks every request with tool_choice "none" whose
 content was only tool-call markup, and re-sends it as:
@@ -7,16 +14,7 @@ content was only tool-call markup, and re-sends it as:
   notools     tools and tool_choice removed
   none+hint   tool_choice none, user text + an instruction to answer in words
   notools+hint
-Records content, tool calls, finish reason, tokens, cached tokens and wall time. stdlib only.
-
-Usage (from app/): python3 -I ../scripts/llm-bench/eval/empty-probe.py RAW_LOG OUT [URL]
-"""
-
-import json
-import re
-import sys
-import time
-import urllib.request
+Records content, tool calls, finish reason, tokens, cached tokens and wall time."""
 
 HINT = "（ツールは使わず、言葉だけで短く答えてください）"
 MARKUP = re.compile(r"<tool_call>[\s\S]*?(</tool_call>|$)|<\|[^|>]*\|>")
@@ -53,6 +51,9 @@ def variants(req):
 
 
 def main():
+    if sys.argv[1:2] in (["-h"], ["--help"]):
+        print(USAGE)
+        sys.exit(0)
     raw_log, out = sys.argv[1], sys.argv[2]
     url = sys.argv[3] if len(sys.argv) > 3 else "http://127.0.0.1:18081"
     rows = [json.loads(l) for l in open(raw_log)]

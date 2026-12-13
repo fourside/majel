@@ -1,0 +1,46 @@
+# セキュリティの設定と理由
+
+マニフェストや CI の設定が「なぜそうなっているか」。
+
+## NetworkPolicy（`k8s/base/network-policy.yaml`）
+
+- 名前空間の既定は全拒否（`default-deny`）。以下で各 Pod に必要なものだけを開ける
+- **app Pod**（app・llm・sensors・voice）
+  - 受信: ダッシュボードと API の 3000（キオスクは NodePort 30000 から、LAN のブラウザ）
+  - 送信: DNS と、インターネットへの HTTPS（443）だけ（Gemini、Open-Meteo）。プライベートアドレスの範囲を除いているので、app が乗っ取られても LAN の他の機械には届かない
+- **OpenTelemetry collector**
+  - 受信: なし
+  - 送信: DNS、ノードの kubelet の統計（10250）、Grafana Cloud への HTTPS
+- llm コンテナは Pod の loopback だけで待ち受ける（[docs/ops/pi-host.md](ops/pi-host.md)）
+
+## CI のトークン（`.github/workflows/`）
+
+- `ci.yaml`・`ci-python.yaml` は読み取りだけのトークン（`contents: read`）。CI はコードを確かめるだけ
+- `pull-requests: read` は dorny/paths-filter が API で PR のファイル一覧を取るため
+- ジョブ名はブランチのルールセットの必須ステータスチェックなので変えない
+
+## ArgoCD
+
+- ArgoCD 自身を管理する Application（`k8s/apps/argocd.yaml`）は `prune: false`。ArgoCD が自分のリソースを誤って消さないため
+- ArgoCD の上流のマニフェストはバージョンを固定する（`k8s/argocd/base/kustomization.yaml`）
+
+## k3s の kubeconfig
+
+- 管理者の kubeconfig は cluster-admin なので、root と fourside ユーザーだけが読める `0640`（`scripts/host/k3s-config.yaml`）。`0644` だと、ローカルのすべてのアカウントと、ホストをマウントしたすべてのプロセスがクラスター管理者として振る舞えた
+
+## 高速パス（`fastpath/parse.py`）
+
+- 出力は Intent と slot だけで、実行の許可ではない。app 側（`app/src/services/fast-path.ts`）が型付きのコマンドに直し、共通の Gate（`app/src/services/gate.ts`）を通してから実行する
+- このプロセスは機器も認証情報も扱わない。`python -I` で起動する
+
+## Shadow Mode とサンドボックス
+
+- 詳しくは [docs/local-llm/shadow-mode.md](local-llm/shadow-mode.md) の「隔離」
+- llama-server と Node は `unshare -rn`（自分専用のネットワーク名前空間。loopback だけ。k8s の API にもインターネットにも届かない）の中で、`nice 19`
+- Node は権限モデルで、読めるのはコードと記録、書けるのは記録だけ。`env -i` でホストの環境変数を渡さない（PATH と HOME だけ）。`--allow-net` は loopback の llama-server のため
+- 本物の実行部や機器のモジュールは読み込まず、ツール呼び出しはすべて評価用の偽の家へ行く（`scripts/shadow/shadow_test.ts` が確かめる）
+
+## 外部の評価サービス（ホストされた Jev）
+
+- ホストされた Jev（TypeSafe AI）は評価専用で（[docs/local-llm/eval-notes.md](local-llm/eval-notes.md)）、合成データと公開データのケースにだけ使う。家庭の発話は外部のサービスに送らないので、app/ からは決して import しない
+- API キーは呼ぶときに `~/.config/majel/jev.env`（`JEV_API_KEY=...`）から読み、ログには出さない

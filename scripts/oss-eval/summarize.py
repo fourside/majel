@@ -1,15 +1,12 @@
-"""eval-fastpath.ts の結果（JSONL）を split ごとに集計する。
-
-  python3 -I scripts/oss-eval/summarize.py results.jsonl [--llm docs/local-llm/eval-holdout-p3-rerun-p4.jsonl]
-
-分母はターン。「対応範囲内」= 高速パスの文法が扱う単一の操作・読み取りを期待するターン
-（compound 以外で、期待する変化が 1 種類のキーだけ、または読み取りが時刻か室内環境だけ）。
-"""
-
 import json
 import statistics
 import sys
 from collections import defaultdict
+
+USAGE = """usage: python3 -I scripts/oss-eval/summarize.py results.jsonl [--llm docs/local-llm/eval-holdout-p3-rerun-p4.jsonl]
+eval-fastpath.ts の結果（JSONL）を split ごとに集計する。
+分母はターン。「対応範囲内」= 高速パスの文法が扱う単一の操作・読み取りを期待するターン
+（compound 以外で、期待する変化が 1 種類のキーだけ、または読み取りが時刻か室内環境だけ）。"""
 
 ACTIONS = {"set_display", "stop_audio", "pause_audio", "resume_audio", "set_timer", "cancel_timer"}
 READS_IN_SCOPE = (["get_current_time"], ["get_environment"])
@@ -35,6 +32,9 @@ def quantile(xs: list[float], q: float) -> float:
 
 
 def main() -> None:
+    if sys.argv[1:2] in (["-h"], ["--help"]):
+        print(USAGE)
+        sys.exit(0)
     path = sys.argv[1]
     llm_path = sys.argv[sys.argv.index("--llm") + 1] if "--llm" in sys.argv else None
     rows = [json.loads(l) for l in open(path, encoding="utf-8")]

@@ -1,4 +1,3 @@
-// Run from app/: node --test ../scripts/llm-bench/eval/jev-verifier_test.ts   (no network: fetch is faked)
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";

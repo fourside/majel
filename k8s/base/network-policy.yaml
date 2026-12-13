@@ -1,5 +1,3 @@
-# Deny everything in the namespace by default; the policies below open
-# only what each pod needs.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -9,11 +7,6 @@ spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
 ---
-# App pod (app + sensors containers)
-# - in:  dashboard/API on 3000 (kiosk via NodePort 30000, LAN browsers)
-# - out: DNS, and HTTPS to the internet only (Gemini, Open-Meteo).
-#        Private ranges are excluded so a compromised app cannot reach
-#        other machines on the LAN.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -54,9 +47,6 @@ spec:
         - protocol: TCP
           port: 443
 ---
-# OpenTelemetry collector
-# - in:  nothing
-# - out: DNS, kubelet stats on the node (10250), HTTPS to Grafana Cloud
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

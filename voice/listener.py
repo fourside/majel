@@ -1,9 +1,3 @@
-"""MAJEL voice assistant.
-
-"Hey Majel" -> record the request -> local STT -> app /api/voice (LLM) -> local TTS.
-Audio never leaves the Pi; only the transcript goes to the app.
-"""
-
 from __future__ import annotations
 
 import io
@@ -24,31 +18,31 @@ from stt import Recognizer
 from tts import Synthesizer
 from wake import CHUNK, Detector
 
-# ── Settings ──
 WAKE_MODEL_DIR = Path(os.environ.get("WAKEWORD_MODEL_DIR", "/app/models"))
 WAKEWORD_MODEL = WAKE_MODEL_DIR / os.environ.get("WAKEWORD_MODEL", "hey_majel_v4.onnx")
 THRESHOLD = float(os.environ.get("WAKEWORD_THRESHOLD", "0.5"))
-# Kanaria / VOICEVOX files are mounted from the Pi host (see README)
 VOICE_MODEL_DIR = Path(os.environ.get("VOICE_MODEL_DIR", "/models"))
 KANARIA_DIR = VOICE_MODEL_DIR / "kanaria" / "onnx" / "v1_0"
 VOICEVOX_DIR = VOICE_MODEL_DIR / "voicevox"
-VOICEVOX_STYLE = int(os.environ.get("VOICEVOX_STYLE", "6"))  # 四国めたん ツンツン
+VOICEVOX_STYLE = int(os.environ.get("VOICEVOX_STYLE", "6"))
 CAPTURE_DEVICE = os.environ.get("ALSA_CAPTURE_DEVICE", "plughw:CARD=Mic,DEV=0")
 PLAYBACK_DEVICE = os.environ.get("ALSA_PLAYBACK_DEVICE", "softvol")
 APP_URL = os.environ.get("APP_URL", "http://localhost:3000")
 SAMPLE_RATE = 16000
 CHUNK_SEC = CHUNK / SAMPLE_RATE
 
-SPEECH_ONSET_TIMEOUT = 5.0  # s to wait for the request after the wake word / a reply
-END_SILENCE = 1.2  # s of quiet that ends the request
-MAX_UTTERANCE = 10.0  # s
-MIN_SPEECH_RMS = 400.0  # speech threshold floor (mic noise floor is ~200-330 RMS)
-PLAYBACK_COOLDOWN = 0.3  # s of mic input discarded after a reply (room echo)
+SPEECH_ONSET_TIMEOUT_SEC = 5.0
+END_SILENCE_SEC = 1.2
+MAX_UTTERANCE_SEC = 10.0
+MIN_SPEECH_RMS = 400.0
+ECHO_COOLDOWN_SEC = 0.3
+PRE_ONSET_CHUNKS = 4
+NOISE_FLOOR_WINDOW_SEC = 10
 # Follow-ups are detected by loudness only, so TV speech can start one. Each needs
-# speech within SPEECH_ONSET_TIMEOUT of the reply, the dashboard shows that MAJEL
+# speech within SPEECH_ONSET_TIMEOUT_SEC of the reply, the dashboard shows that MAJEL
 # listens, and an empty transcript or a closing word ("ありがとう") ends the talk
 FOLLOWUP_MAX_TURNS = int(os.environ.get("WAKEWORD_FOLLOWUP_TURNS", "2"))
-MIC_RETRY_SEC = 2.0  # wait after arecord fails (device busy, unplugged)
+MIC_RETRY_SEC = 2.0
 APP_ERROR_REPLY = "ごめんなさい、いまはお答えできません。"
 
 
@@ -84,8 +78,6 @@ def beep() -> bytes:
 
 
 class Mic:
-    """16 kHz mono int16 stream from `arecord`, restarted if it dies."""
-
     def __init__(self, device: str) -> None:
         self.device = device
         self.proc: subprocess.Popen[bytes] | None = None
@@ -100,8 +92,6 @@ class Mic:
             buf = self.proc.stdout.read(CHUNK * 2)
             if len(buf) == CHUNK * 2:
                 return np.frombuffer(buf, np.int16)
-            # arecord died, e.g. the device is busy while the previous pod still
-            # holds it: wait before retrying instead of spinning
             code = self.proc.wait()
             self.proc = None
             log(f"arecord exited ({code}); retrying in {MIC_RETRY_SEC:.0f}s")
@@ -120,12 +110,8 @@ class Mic:
 
 
 def record_request(mic: Mic, speech_rms: float) -> tuple[np.ndarray, float] | None:
-    """Wait for speech, record until END_SILENCE of quiet. None if nobody spoke.
-
-    Also returns the trailing quiet (seconds): speech ended that long before recording.
-    """
-    pre: deque[np.ndarray] = deque(maxlen=4)  # ~0.3 s before onset (first syllable)
-    deadline = time.monotonic() + SPEECH_ONSET_TIMEOUT
+    pre: deque[np.ndarray] = deque(maxlen=PRE_ONSET_CHUNKS)
+    deadline = time.monotonic() + SPEECH_ONSET_TIMEOUT_SEC
     while True:
         chunk = mic.read()
         if rms(chunk) >= speech_rms:
@@ -135,7 +121,7 @@ def record_request(mic: Mic, speech_rms: float) -> tuple[np.ndarray, float] | No
             return None
     frames = [*pre, chunk]
     quiet = 0.0
-    while len(frames) * CHUNK_SEC < MAX_UTTERANCE and quiet < END_SILENCE:
+    while len(frames) * CHUNK_SEC < MAX_UTTERANCE_SEC and quiet < END_SILENCE_SEC:
         chunk = mic.read()
         frames.append(chunk)
         quiet = quiet + CHUNK_SEC if rms(chunk) < speech_rms else 0.0
@@ -163,7 +149,6 @@ def post_phase(phase: str) -> bool:
 
 
 def ask_app(text: str) -> tuple[str, bool]:
-    """POST the transcript to /api/voice. Returns (reply, skip_followup)."""
     req = urllib.request.Request(
         f"{APP_URL}/api/voice",
         data=json.dumps({"text": text}).encode(),
@@ -225,7 +210,6 @@ class Assistant:
             )
             t3 = time.monotonic()
             log(f"spoke (tts+play {t3 - t2:.1f}s)")
-            # one line per turn, all from the end of speech (E2E timing only)
             ms = lambda t: round((t - speech_end) * 1000)  # noqa: E731
             first = ms(first_audio[0]) if first_audio else "none"
             log(
@@ -234,7 +218,7 @@ class Assistant:
                 f"first audio {first}, done {ms(t3)}"
             )
             mic.restart()  # audio buffered while busy includes our own reply
-            mic.discard(PLAYBACK_COOLDOWN)
+            mic.discard(ECHO_COOLDOWN_SEC)
             if skip or turn == FOLLOWUP_MAX_TURNS:
                 return
             # the reply has been read aloud: the dashboard shows that MAJEL listens on
@@ -245,7 +229,7 @@ def main() -> None:
     detector = Detector(WAKE_MODEL_DIR, WAKEWORD_MODEL)
     assistant = Assistant()
     mic = Mic(CAPTURE_DEVICE)
-    recent_rms: deque[float] = deque(maxlen=int(10 / CHUNK_SEC))  # noise floor, ~10 s
+    recent_rms: deque[float] = deque(maxlen=int(NOISE_FLOOR_WINDOW_SEC / CHUNK_SEC))
     log(f"listening on {CAPTURE_DEVICE}: {WAKEWORD_MODEL.name} threshold={THRESHOLD}")
     while True:
         chunk = mic.read()
@@ -258,7 +242,7 @@ def main() -> None:
         log(f"detected score={score:.3f} floor={floor:.0f} speech_rms={speech_rms:.0f}")
         try:
             assistant.conversation(mic, speech_rms)
-        except Exception as e:  # keep listening whatever happens downstream
+        except Exception as e:
             log(f"conversation error: {e!r}")
         detector.reset()
         log("listening")

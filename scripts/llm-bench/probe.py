@@ -1,4 +1,10 @@
-"""Probe a running llama-server with MAJEL's real system prompt + 9 tools.
+import argparse
+import json
+import pathlib
+import time
+import urllib.request
+
+DESCRIPTION = """Probe a running llama-server with MAJEL's real system prompt + 9 tools.
 
 Single-turn per case (no tool execution yet). Measures, per request:
   first_delta_ms   first streamed delta of any kind (text, tool call, reasoning)
@@ -10,13 +16,6 @@ and checks the tool call against cases.jsonl. stdlib only; runs on the Pi.
 
 Usage: python3 -I probe.py --model-id ID --out results/probe.jsonl [--url http://127.0.0.1:8081] [--repeat 2]
 """
-
-import argparse
-import json
-import pathlib
-import time
-import urllib.request
-
 HERE = pathlib.Path(__file__).resolve().parent
 SENTENCE_END = set("。！？!?")
 
@@ -61,7 +60,7 @@ def stream(url: str, body: dict) -> dict:
                     c["name"] += fn.get("name") or ""
                     c["arguments"] += fn.get("arguments") or ""
     if first_sentence is None and text.strip():
-        first_sentence = ms()  # whole reply had no terminator: TTS starts at the end
+        first_sentence = ms()
     return {
         "first_delta_ms": first_delta,
         "first_text_ms": first_text,
@@ -86,9 +85,9 @@ def check(case: dict, r: dict) -> tuple[bool, str]:
     except json.JSONDecodeError:
         return False, "args not JSON"
     for k, want in case.get("args", {}).items():
-        if k == "duration_sec":  # needs the app's parser: scored by score.ts
+        if k == "duration_sec":
             continue
-        if k.endswith("~"):  # substring match; a list means any of them
+        if k.endswith("~"):
             got = str(args.get(k[:-1], "")).replace(" ", "")
             if not any(w in got for w in (want if isinstance(want, list) else [want])):
                 return False, f"{k[:-1]}={args.get(k[:-1])!r}"
@@ -101,7 +100,7 @@ def check(case: dict, r: dict) -> tuple[bool, str]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model-id", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--run", default="default", help="tag for server settings")
@@ -116,7 +115,6 @@ def main() -> None:
     cases = [json.loads(l) for l in (HERE / a.cases).read_text().splitlines() if l.strip()]
     out = open(a.out, "a")
     passed = n = 0
-    # run 0 sees a cold prompt cache for the first case only; the system+tools prefix is then reused
     for rep in range(a.repeat):
         for i, case in enumerate(cases):
             body = {
@@ -135,7 +133,7 @@ def main() -> None:
             try:
                 r = stream(a.url, body)
                 ok, why = check(case, r)
-            except Exception as e:  # noqa: BLE001 - record and keep going
+            except Exception as e:  # noqa: BLE001
                 r, ok, why = {"error": repr(e)}, False, "error"
             cache = "cold" if rep == 0 and i == 0 else "warm_prefix"
             rec = {"model_id": a.model_id, "run": a.run, "case_id": case["id"], "rep": rep, "cache": cache, "pass": ok, "why": why, **r}
