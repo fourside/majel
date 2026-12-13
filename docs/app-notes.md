@@ -14,6 +14,8 @@ Facts about `app/` that the code cannot say on its own.
 
 ## Security (`app/src/security.ts`)
 
+See also [docs/security.md](security.md) for the deployment side (NetworkPolicy, CI tokens, sandboxing).
+
 - Host check: a Host outside the allow list gets 403 (DNS rebinding).
 - Origin check: an unsafe method or a WebSocket upgrade with a foreign Origin gets 403 (CSRF, Cross-Site WebSocket Hijacking). `Origin: null` and other unparseable origins are refused.
 - Requests without Origin (curl, the sensors container's httpx) pass. This is not authentication.
@@ -23,7 +25,7 @@ Facts about `app/` that the code cannot say on its own.
 
 - HTML, JS and CSS are served with `Cache-Control: no-cache`. Leaving the lifetime to the browser once paired a new `index.html` with an old `main.js` after a deploy, and the kiosk went blank.
 - `/api/weather` takes coordinates for the dashboard; the assistant path resolves a place name with `resolvePlace()` instead.
-- `/api/voice/phase` returns whether the display is off, so the voice container can beep instead.
+- `/api/voice/phase` returns `displayOn`; when the display is off (or the app is unreachable) the voice container beeps instead.
 - `/api/voice` sets `skipFollowup` while music plays (it cannot be told apart from speech) or after a closing word.
 
 ## Timer durations (`app/src/tools/duration.ts`)
