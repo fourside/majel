@@ -3,83 +3,115 @@ import { broadcast } from "../routes/ws.ts";
 
 const ALARM_FILE = new URL("../../static/alarm.mp3", import.meta.url).pathname;
 
-let timerId: ReturnType<typeof setTimeout> | null = null;
-let tickId: ReturnType<typeof setInterval> | null = null;
-let timerLabel = "";
-let timerEndsAt: number | null = null;
+export type TimerStatus =
+  | { kind: "idle" }
+  | { kind: "running"; remainingMs: number }
+  | { kind: "ringing" };
 
-function broadcastTimer(): void {
-  const status = getTimerStatus();
-  broadcast("timer", status);
+type TimerState =
+  | { kind: "idle" }
+  | {
+      kind: "running";
+      endsAt: number;
+      alarm: ReturnType<typeof setTimeout>;
+    }
+  | { kind: "ringing"; giveUp: ReturnType<typeof setTimeout> };
+
+export const RING_MAX_MS = 90_000;
+
+export interface TimerDeps {
+  notify: (status: TimerStatus) => void;
+  ring: () => Promise<void>;
+  silence: () => Promise<void>;
+  now?: () => number;
 }
 
-function startTick(): void {
-  broadcastTimer();
-  tickId = setInterval(broadcastTimer, 1000);
+export interface Timer {
+  set(durationSec: number, label: string): { replaced: boolean };
+  cancel(): { ok: true } | { ok: false; reason: string };
+  status(): TimerStatus;
 }
 
-function stopTick(): void {
-  if (tickId !== null) {
-    clearInterval(tickId);
-    tickId = null;
-  }
-  broadcast("timer", { active: false, label: "", remainingSec: null });
-}
+export function createTimer({
+  notify,
+  ring,
+  silence,
+  now = Date.now,
+}: TimerDeps): Timer {
+  let state: TimerState = { kind: "idle" };
 
-export function setTimer(
-  durationSec: number,
-  label: string,
-): { replaced: boolean } {
-  const replaced = timerId !== null;
-  if (timerId !== null) clearTimeout(timerId);
-  if (tickId !== null) {
-    clearInterval(tickId);
-    tickId = null;
-  }
+  const status = (): TimerStatus =>
+    state.kind === "running"
+      ? { kind: "running", remainingMs: Math.max(0, state.endsAt - now()) }
+      : { kind: state.kind };
 
-  timerLabel = label;
-  timerEndsAt = Date.now() + durationSec * 1000;
+  const enter = (next: TimerState) => {
+    if (state.kind === "running") clearTimeout(state.alarm);
+    if (state.kind === "ringing") clearTimeout(state.giveUp);
+    state = next;
+    notify(status());
+  };
 
-  timerId = setTimeout(async () => {
-    console.log(`[timer] Alarm! (${timerLabel})`);
-    stopTick();
-    timerId = null;
-    timerLabel = "";
-    timerEndsAt = null;
+  const quiet = () => {
+    void silence().catch((e) =>
+      console.error("[timer] Failed to stop alarm:", e),
+    );
+  };
+
+  const fire = async (label: string) => {
+    console.log(`[timer] Alarm! (${label})`);
+    const ringing: TimerState = {
+      kind: "ringing",
+      giveUp: setTimeout(() => {
+        if (state !== ringing) return;
+        quiet();
+        enter({ kind: "idle" });
+      }, RING_MAX_MS),
+    };
+    enter(ringing);
     try {
-      await audioPlayer.play(ALARM_FILE, "タイマー");
+      await ring();
     } catch (e) {
       console.error("[timer] Failed to play alarm:", e);
     }
-  }, durationSec * 1000);
+    if (state === ringing) enter({ kind: "idle" });
+  };
 
-  startTick();
-  console.log(`[timer] Set: ${label} (${durationSec}s)`);
-  return { replaced };
+  return {
+    set(durationSec, label) {
+      const replaced = state.kind === "running";
+      if (state.kind === "ringing") quiet();
+      const alarm = setTimeout(() => void fire(label), durationSec * 1000);
+      enter({
+        kind: "running",
+        endsAt: now() + durationSec * 1000,
+        alarm,
+      });
+      console.log(`[timer] Set: ${label} (${durationSec}s)`);
+      return { replaced };
+    },
+    cancel() {
+      if (state.kind === "idle") {
+        return { ok: false, reason: "セットされているタイマーはありません。" };
+      }
+      if (state.kind === "ringing") quiet();
+      console.log("[timer] Cancelled");
+      enter({ kind: "idle" });
+      return { ok: true };
+    },
+    status,
+  };
 }
 
-export function cancelTimer(): { ok: true } | { ok: false; reason: string } {
-  if (timerId === null) {
-    return { ok: false, reason: "セットされているタイマーはありません。" };
-  }
+const timer = createTimer({
+  notify: (status) => broadcast("timer", status),
+  ring: async () => {
+    const { finished } = await audioPlayer.play(ALARM_FILE, "タイマー");
+    await finished;
+  },
+  silence: () => audioPlayer.stop(),
+});
 
-  clearTimeout(timerId);
-  stopTick();
-  console.log(`[timer] Cancelled: ${timerLabel}`);
-  timerId = null;
-  timerLabel = "";
-  timerEndsAt = null;
-  return { ok: true };
-}
-
-export function getTimerStatus(): {
-  active: boolean;
-  label: string;
-  remainingSec: number | null;
-} {
-  if (timerId === null || timerEndsAt === null) {
-    return { active: false, label: "", remainingSec: null };
-  }
-  const remaining = Math.max(0, Math.round((timerEndsAt - Date.now()) / 1000));
-  return { active: true, label: timerLabel, remainingSec: remaining };
-}
+export const setTimer = timer.set;
+export const cancelTimer = timer.cancel;
+export const getTimerStatus = timer.status;

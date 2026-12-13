@@ -8,6 +8,8 @@ import { Sprite } from "./components/Sprite.tsx";
 import { HourlyAnnounce } from "./components/HourlyAnnounce.tsx";
 import { VoicePanel } from "./components/VoicePanel.tsx";
 import { voiceView } from "./voice.ts";
+import { Countdown } from "./components/Timer.tsx";
+import { timerView } from "./timer.ts";
 
 const WS_RETRY_MAX = 60000;
 
@@ -58,11 +60,16 @@ export function App() {
     };
   }, []);
 
+  const timerActive = timerView.value.kind !== "idle";
+
   return (
     <div class={voiceView.value === "idle" ? "dashboard" : "dashboard voice"}>
       <div class="left">
-        <DateLabel />
-        <Clock />
+        <div class="top-line">
+          <DateLabel />
+          {timerActive && <Clock compact />}
+        </div>
+        {timerActive ? <Countdown /> : <Clock />}
         <Sprite />
       </div>
       <div class="right">

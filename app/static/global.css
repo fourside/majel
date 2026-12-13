@@ -123,6 +123,14 @@ body::after {
   min-height: 0;
 }
 
+.top-line {
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  row-gap: 6px;
+}
+
 .right {
   display: flex;
   flex-direction: column;

@@ -7,9 +7,8 @@ import {
   type SensorData,
   sensorData,
   statusPhase,
-  type TimerData,
-  timerData,
 } from "./signals.ts";
+import { timerView, timerViewFrom } from "./timer.ts";
 import { onVoicePhase } from "./voice.ts";
 
 interface SensorsMessage {
@@ -28,7 +27,7 @@ interface StatusMessage {
 
 interface TimerMessage {
   type: "timer";
-  data: TimerData;
+  data: unknown;
 }
 
 type WsMessage = SensorsMessage | StatusMessage | TimerMessage;
@@ -60,9 +59,7 @@ function isWsMessage(raw: unknown): raw is WsMessage {
     if (!isRecord(raw.data)) return false;
     return isPhase(raw.data.phase);
   }
-  if (raw.type === "timer") {
-    return isRecord(raw.data) && typeof raw.data.active === "boolean";
-  }
+  if (raw.type === "timer") return true;
   return false;
 }
 
@@ -72,7 +69,8 @@ export function handleWsMessage(raw: unknown): void {
   if (raw.type === "sensors") {
     sensorData.value = raw.data;
   } else if (raw.type === "timer") {
-    timerData.value = raw.data;
+    const view = timerViewFrom(raw.data, Date.now());
+    if (view) timerView.value = view;
   } else {
     const { phase, transcription, response } = raw.data;
     statusPhase.value = phase;

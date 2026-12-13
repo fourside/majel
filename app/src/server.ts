@@ -5,6 +5,7 @@ import { createNodeWebSocket } from "@hono/node-ws";
 import { apiRoutes } from "./routes/api.ts";
 import { wsEvents } from "./routes/ws.ts";
 import { getSensorData } from "./services/sensors.ts";
+import { getTimerStatus } from "./services/timer.ts";
 import { config } from "./config.ts";
 import { SPRITES_DIR } from "./services/sprites.ts";
 import {
@@ -29,7 +30,12 @@ app.get(
   upgradeWebSocket(() =>
     wsEvents(() => {
       const sensors = getSensorData();
-      return sensors.timestamp ? [["sensors", sensors]] : [];
+      return [
+        ...(sensors.timestamp
+          ? ([["sensors", sensors]] as [string, unknown][])
+          : []),
+        ["timer", getTimerStatus()],
+      ];
     }),
   ),
 );

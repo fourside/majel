@@ -43,7 +43,10 @@ export function getPlaybackLabel(): string {
   return currentLabel;
 }
 
-export async function play(filePath: string, label: string): Promise<void> {
+export async function play(
+  filePath: string,
+  label: string,
+): Promise<{ finished: Promise<void> }> {
   if (mpvProcess) {
     await stop();
   }
@@ -61,15 +64,16 @@ export async function play(filePath: string, label: string): Promise<void> {
     { stdio: "ignore" },
   );
   mpvProcess = proc;
-  mpvExited = new Promise((resolve) => {
+  const finished = new Promise<void>((resolve) => {
     proc.once("close", () => resolve());
   });
+  mpvExited = finished;
   proc.once("error", (e) => console.error("[audio-player] mpv failed:", e));
   currentState = "playing";
   currentLabel = label;
   console.log(`[audio-player] Playing: ${label} (${filePath})`);
 
-  mpvExited.then(() => {
+  void finished.then(() => {
     if (mpvProcess !== proc) return; // 次の再生が始まっている
     mpvProcess = null;
     mpvExited = null;
@@ -77,6 +81,7 @@ export async function play(filePath: string, label: string): Promise<void> {
     currentLabel = "";
     console.log("[audio-player] Playback ended");
   });
+  return { finished };
 }
 
 export async function pause(): Promise<void> {

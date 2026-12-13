@@ -8,6 +8,16 @@
   gap: 0;
 }
 
+.compact {
+  font-size: var(--date-size, 22px);
+}
+
+.compact .digit,
+.compact .sep {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 .digit {
   display: inline-block;
   min-width: 1em;
