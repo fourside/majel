@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { getTimerStatus } from "./services/timer.ts";
 import { logger } from "hono/logger";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
@@ -29,7 +30,12 @@ app.get(
   upgradeWebSocket(() =>
     wsEvents(() => {
       const sensors = getSensorData();
-      return sensors.timestamp ? [["sensors", sensors]] : [];
+      return [
+        ...(sensors.timestamp
+          ? ([["sensors", sensors]] as [string, unknown][])
+          : []),
+        ["timer", getTimerStatus()],
+      ];
     }),
   ),
 );

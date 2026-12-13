@@ -1,23 +1,36 @@
-import { type TimerData, timerData } from "../signals.ts";
+import { useEffect, useState } from "preact/hooks";
+import { type TimerFace, timerFace, timerView } from "../timer.ts";
+import clockStyles from "./Clock.module.css";
 import styles from "./Timer.module.css";
 
-export function Timer() {
-  return <TimerView timer={timerData.value} />;
+const TICK_MS = 250;
+
+export function Countdown() {
+  const [now, setNow] = useState(() => Date.now());
+  const view = timerView.value;
+
+  useEffect(() => {
+    if (view.kind !== "running") return;
+    const id = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(id);
+  }, [view]);
+
+  const face = timerFace(view, Math.max(now, Date.now()));
+  return face ? <CountdownView face={face} /> : null;
 }
 
-export function TimerView({ timer }: { timer: TimerData | null }) {
-  if (!timer?.active || timer.remainingSec === null) return null;
-
+export function CountdownView({ face }: { face: TimerFace }) {
   return (
-    <div class={styles.container}>
-      <span class={styles.countdown}>{formatTime(timer.remainingSec)}</span>
-      <span class={styles.label}>{timer.label}</span>
+    <div
+      class={`${clockStyles.clock}${face.ringing ? ` ${styles.ringing}` : ""}`}
+      role="timer"
+      aria-label={`タイマー ${face.text}`}
+    >
+      {[...face.text].map((ch, i) => (
+        <span key={i} class={ch === ":" ? clockStyles.sep : clockStyles.digit}>
+          {ch}
+        </span>
+      ))}
     </div>
   );
-}
-
-function formatTime(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }

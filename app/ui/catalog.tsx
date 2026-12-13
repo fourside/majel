@@ -5,7 +5,7 @@ import { ResponseView } from "./components/Response.tsx";
 import { FollowUp } from "./components/VoicePanel.tsx";
 import { SensorsView } from "./components/Sensors.tsx";
 import { StatusView } from "./components/Status.tsx";
-import { TimerView } from "./components/Timer.tsx";
+import { CountdownView } from "./components/Timer.tsx";
 import { WeatherView } from "./components/Weather.tsx";
 import { DateLabelView } from "./components/DateLabel.tsx";
 import { SpriteView } from "./components/Sprite.tsx";
@@ -109,7 +109,10 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
   {
     name: "Timer",
     render: () => (
-      <TimerView timer={{ active: true, label: "パスタ", remainingSec: 142 }} />
+      <div style={{ display: "grid", gap: "24px" }}>
+        <CountdownView face={{ text: "02:22", ringing: false }} />
+        <CountdownView face={{ text: "00:00", ringing: true }} />
+      </div>
     ),
   },
   {

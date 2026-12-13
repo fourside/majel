@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import styles from "./Clock.module.css";
 
-export function Clock() {
+export function Clock({ compact = false }: { compact?: boolean }) {
   const digitsRef = useRef<(HTMLSpanElement | null)[]>([]);
   const prevRef = useRef(["", "", "", ""]);
 
@@ -12,7 +12,7 @@ export function Clock() {
   }, []);
 
   return (
-    <div class={styles.clock}>
+    <div class={compact ? `${styles.clock} ${styles.compact}` : styles.clock}>
       <span
         class={styles.digit}
         ref={(el) => {
