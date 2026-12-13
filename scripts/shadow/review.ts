@@ -1,13 +1,14 @@
-// Review Shadow Mode records on the Pi, where they live (never copy them into the repository).
-// Prints counts by path and outcome, timings, and the turns worth a human look: anything the fake
-// home executed, gate denials, errors, declines and drops. Nothing is judged automatically: every
-// turn is "unjudged" until the user decides (production Gemini replies are not ground truth).
-//
-//   node scripts/shadow/review.ts [--dir ~/majel-shadow/records] [--days 7] [--all]
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+
+const USAGE = `usage: node scripts/shadow/review.ts [--dir ~/majel-shadow/records] [--days 7] [--all]
+
+Review Shadow Mode records on the Pi, where they live (never copy them into the repository).
+Prints counts by path and outcome, timings, and the turns worth a human look: anything the fake
+home executed, gate denials, errors, declines and drops (--all: every turn). Nothing is judged
+automatically: every turn is "unjudged" until the user decides.`;
 
 interface Event {
   type: string;
@@ -31,7 +32,6 @@ export interface ShadowRecord {
   queue_wait_ms?: number;
 }
 
-/** how one turn went, from its trace (route, fast path, gate, outcome) */
 export function summarize(r: ShadowRecord) {
   if (r.dropped) return { path: `dropped:${r.dropped}`, outcome: "dropped", flags: ["dropped"] };
   const ev = r.events ?? [];
@@ -64,8 +64,13 @@ if (import.meta.main) {
       dir: { type: "string", default: join(homedir(), "majel-shadow", "records") },
       days: { type: "string", default: "7" },
       all: { type: "boolean", default: false },
+      help: { type: "boolean", short: "h", default: false },
     },
   });
+  if (a.help) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   const since = new Date(Date.now() - Number(a.days) * 86_400_000).toISOString().slice(0, 10);
   const files = readdirSync(a.dir!)
     .filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f) && f.slice(0, 10) >= since)

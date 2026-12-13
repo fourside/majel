@@ -1,14 +1,17 @@
-// Re-judge stored eval turns with the current judge, without new inference.
-// Each case is replayed through the fake home (it is deterministic), so per-call effects are
-// rebuilt even for rows recorded before effects were logged. Turns whose utterance no longer
-// matches the case files are dropped, so changed cases must be re-run.
-// Usage (from app/): node ../scripts/llm-bench/eval/rejudge.ts <eval.jsonl> > <out.jsonl>
 import { existsSync, readFileSync } from "node:fs";
 import { judgeTurn } from "./judge.ts";
 import { createWorld } from "./world.ts";
 import { VARIANTS } from "./variants.ts";
 
-// CASE_SET=v5 judges against the phase 5 expectations (v5/), keeping the original files untouched
+const USAGE = `usage (from app/): [CASE_SET=v5] node ../scripts/llm-bench/eval/rejudge.ts <eval.jsonl> > <out.jsonl>
+Re-judge stored eval turns with the current judge, without new inference, by replaying each case
+through the fake home. Turns whose utterance no longer matches the case files are dropped.
+CASE_SET=v5 judges against the phase 5 expectations (v5/).`;
+if (process.argv.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
 const caseDir = process.env.CASE_SET ? `${process.env.CASE_SET}/` : "";
 const caseFiles = [
   "cases.jsonl",
@@ -32,7 +35,6 @@ const rows = readFileSync(process.argv[2]!, "utf8")
   .filter(Boolean)
   .map((l) => JSON.parse(l));
 
-// one replay per (run, case): rows of a case are consecutive turns of one conversation
 const runs = new Map<string, any[]>();
 for (const r of rows) {
   const key = `${r.model_id}|${r.variant}|${r.tag ?? ""}|${r.case_id}`;
@@ -50,8 +52,6 @@ for (const turns of runs.values()) {
     const from = world.executed.length;
     for (const e of r.executed) await world.runTool(e.name, e.args);
     const executed = world.executed.slice(from);
-    // the fake home's semantics changed since this row was recorded (e.g. set_timer now
-    // replaces a running timer): keep the verdict made under the old semantics
     if (JSON.stringify(world.state) !== JSON.stringify(r.after)) {
       process.stdout.write(JSON.stringify({ ...r, split: c.split, replay_mismatch: true }) + "\n");
       break;

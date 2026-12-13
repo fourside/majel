@@ -16,5 +16,4 @@ select = ["E", "F", "I", "UP"]
 python-version = "3.14"
 
 [tool.ty.rules]
-# smbus2 has no type stubs
 import-not-found = "ignore"

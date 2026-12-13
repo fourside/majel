@@ -1,16 +1,18 @@
-// Validate an eval case file without printing any utterance or reply text:
-// only counts per split/category and the ids of invalid cases are shown, so a sealed
-// holdout can be checked by someone who must not read it.
-// Usage (from app/): node ../scripts/llm-bench/eval/validate-cases.ts <cases.jsonl> [...]
 import { readFileSync } from "node:fs";
 import { toolDefinitions } from "../../../app/src/tools/definitions.ts";
 import { VARIANTS } from "./variants.ts";
 import { DEFAULT_WORLD } from "./world.ts";
 
+const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/validate-cases.ts <cases.jsonl> [...]
+Validate eval case files without printing any utterance or reply text: only counts per
+split/category and the ids of invalid cases are shown.`;
+if (process.argv.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
 const BEHAVIORS = new Set(["act", "answer", "clarify", "unsupported"]);
 const STATE_KEYS = new Set([...Object.keys(DEFAULT_WORLD), "timer_label~"]);
-// v1 (Phase 1) display tools are still used by the ablation variant t1-*
-// every tool set a variant may run (phase 1 v1 display tools, phase 3/4 set_display, phase 5 live)
 const TOOLS = new Set([
   ...Object.values(VARIANTS).flatMap((v) => v.tools.map((t) => t.name)),
   "set_display_power",
@@ -21,7 +23,7 @@ const READS = new Set(toolDefinitions.filter((t) => t.kind === "read").map((t) =
 const errors: string[] = [];
 const ids = new Set<string>();
 const counts = new Map<string, number>();
-const groups = new Map<string, Set<string>>(); // group -> splits
+const splitsByGroup = new Map<string, Set<string>>();
 let turns = 0;
 
 for (const path of process.argv.slice(2)) {
@@ -43,9 +45,9 @@ for (const path of process.argv.slice(2)) {
     if (typeof c.split !== "string") bad("missing split");
     if (typeof c.category !== "string") bad("missing category");
     if (c.group !== undefined) {
-      const s = groups.get(c.group) ?? new Set();
+      const s = splitsByGroup.get(c.group) ?? new Set();
       s.add(c.split);
-      groups.set(c.group, s);
+      splitsByGroup.set(c.group, s);
     }
     for (const k of Object.keys(c.world ?? {})) if (!STATE_KEYS.has(k)) bad(`unknown world key ${k}`);
     for (const k of Object.keys(c.overrides ?? {})) if (!TOOLS.has(k)) bad(`override for unknown tool ${k}`);
@@ -68,7 +70,7 @@ for (const path of process.argv.slice(2)) {
   }
 }
 
-for (const [g, s] of groups) if (s.size > 1) errors.push(`group ${g} spans splits ${[...s].join(",")}`);
+for (const [g, s] of splitsByGroup) if (s.size > 1) errors.push(`group ${g} spans splits ${[...s].join(",")}`);
 console.log(`cases ${ids.size}, turns ${turns}`);
 for (const [k, n] of [...counts].sort()) console.log(`  ${k}: ${n}`);
 console.log(errors.length ? `ERRORS (${errors.length}):\n  ${errors.join("\n  ")}` : "OK");

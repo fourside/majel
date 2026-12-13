@@ -1,5 +1,9 @@
-"""Pi 実機: parse.py --serve を子プロセスで起動し、IPC 込みの時間・RSS・起動時間を測る。"""
 import json, subprocess, sys, time, statistics, resource
+USAGE = """usage: python3 -I pibench.py fastpath/parse.py CASES.jsonl
+Pi 実機: parse.py --serve を子プロセスで起動し、各ケースの user を 3 周送って IPC 込みの時間・RSS・起動時間を測る。"""
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
 utts = [json.loads(l)["user"] for l in open(sys.argv[2], encoding="utf-8")]
 t0 = time.perf_counter()
 p = subprocess.Popen([sys.executable, "-I", sys.argv[1], "--serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)

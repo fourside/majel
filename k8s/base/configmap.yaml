@@ -6,5 +6,4 @@ metadata:
 data:
   PORT: "3000"
   TZ: "Asia/Tokyo"
-  # LAN から画面を見るときのホスト名（localhost は常に許可）
   ALLOWED_HOSTS: "192.168.10.131,majel,majel.local"

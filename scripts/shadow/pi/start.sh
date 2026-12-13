@@ -1,18 +1,18 @@
 #!/bin/bash
-# Start Shadow Mode on the Pi host (see docs/local-llm/shadow-mode.md). Run from anywhere; needs
-# ~/majel-shadow/{node,repo,venv} and ~/llm-bench/models. Stop with stop.sh.
-#
-#   host:     kubectl logs (voice, --timestamps) ──> FIFO
-#   sandbox:  unshare -rn (own network namespace: loopback only, no k8s API, no internet), nice 19
-#               llama-server 127.0.0.1:8091  <──  node --permission shadow.ts  <──  FIFO
 set -euo pipefail
+usage() {
+  echo "usage: start.sh   (on the Pi host; needs ~/majel-shadow/{node,repo,venv} and ~/llm-bench/models)"
+  echo "Start Shadow Mode (docs/local-llm/shadow-mode.md). Stop with stop.sh."
+}
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 D=/home/fourside/majel-shadow
 umask 077
 mkdir -p "$D/records"
 [ -p "$D/in.fifo" ] || mkfifo -m 600 "$D/in.fifo"
 touch "$D/RUN"
 
-# sandbox: its stdout (counts and errors only) goes to out-YYYY-MM-DD.log, pruned after 7 days
 setsid -f bash -c '
   echo $$ > '"$D"'/sandbox.pgid
   nice -n 19 unshare -rn '"$D"'/repo/scripts/shadow/pi/sandbox.sh 2>&1 |
@@ -21,7 +21,6 @@ setsid -f bash -c '
       find '"$D"' -maxdepth 1 -name "out-*.log" -mtime +6 -delete
     done' < /dev/null > /dev/null 2>&1
 
-# host side: transcripts into the FIFO, reconnecting when the pod changes
 setsid -f bash -c '
   echo $$ > '"$D"'/feed.pgid
   while [ -f '"$D"'/RUN ]; do

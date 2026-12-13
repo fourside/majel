@@ -1,5 +1,3 @@
-// Run from app/: node --test ../scripts/llm-bench/eval/display-legacy_test.ts
-// The display helpers now only serve the fake home's phase 3/4 variants; their invariants stay tested.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { displayMessage, steppedBrightness, targetBrightness } from "./display-legacy.ts";

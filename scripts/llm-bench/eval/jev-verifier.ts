@@ -1,8 +1,3 @@
-// Hosted Jev (TypeSafe AI) as a semantic verifier — EVALUATION ONLY, synthetic and public data only.
-// Never imported by app/: household utterances must not be sent to an external service.
-// The key is read from ~/.config/majel/jev.env (JEV_API_KEY=...) at call time and never logged.
-// API shape from TypeSafeAI/jev-harness (examples/host/jev-choice.ts, src/contract/review.ts):
-// POST /v1/systemone {model, state, questions{id:{type:"noul", instructions}}} -> answers.id.noul = P(yes).
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +22,6 @@ function loadKey(): string {
   return key;
 }
 
-/** the exact request body (tested; no key, no labels) */
 export function jevBody(input: Parameters<SemanticVerifier["verify"]>[0]): string {
   return JSON.stringify({
     model: JEV_MODEL,
@@ -41,10 +35,6 @@ export function jevBody(input: Parameters<SemanticVerifier["verify"]>[0]): strin
   });
 }
 
-/**
- * accept if P(yes) >= acceptAt, reject if P(yes) <= rejectAt, otherwise abstain.
- * The thresholds are uncalibrated until tuned on the dev pairs; raw keeps P(yes) for that.
- */
 export function jevVerifier(o: { acceptAt?: number; rejectAt?: number; maxRequests?: number } = {}): SemanticVerifier {
   const acceptAt = o.acceptAt ?? 0.8;
   const rejectAt = o.rejectAt ?? 0.2;
@@ -61,7 +51,6 @@ export function jevVerifier(o: { acceptAt?: number; rejectAt?: number; maxReques
         body: jevBody(input),
         signal,
       });
-      // never keep the provider's error text (it may echo the request)
       if (!res.ok) throw new Error(`Jev HTTP ${res.status}`);
       const body = (await res.json()) as { model?: unknown; answers?: { requested?: { type?: unknown; noul?: unknown } } };
       const p = body.answers?.requested?.noul;

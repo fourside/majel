@@ -6,8 +6,6 @@ metadata:
 spec:
   replicas: 1
   revisionHistoryLimit: 3
-  # One Pi, exclusive devices (mic, speaker, I2C): stop the old pod before the new
-  # one starts, or both fight over the mic during a rolling update.
   strategy:
     type: Recreate
   selector:
@@ -19,7 +17,7 @@ spec:
         app: majel
     spec:
       securityContext:
-        supplementalGroups: [29]  # audio group — needed for aplay in app container
+        supplementalGroups: [29]
       containers:
         - name: app
           image: ghcr.io/fourside/majel-app:latest
@@ -31,8 +29,6 @@ spec:
                 secretKeyRef:
                   name: majel-secrets
                   key: gemini-api-key
-            # Local LLM trial (docs/local-llm/trial.md). To roll back to Gemini, delete
-            # these five variables: LLM_PROVIDER falls back to gemini and the rest turn off.
             - name: LLM_PROVIDER
               value: local
             - name: LOCAL_LLM_URL
@@ -65,15 +61,11 @@ spec:
               memory: "128Mi"
               cpu: "100m"
             limits:
-              memory: "640Mi"  # + the fast path's Python process
+              memory: "640Mi"
               cpu: "500m"
           securityContext:
             privileged: true
 
-        # Local LLM: the same llama-server build, model and flags as the evaluation and
-        # Shadow Mode (llama.cpp 1579b02, build-nokleidi; LFM3-1.7B QAD-Q4_0), staged on the
-        # host under /opt/majel/llm by scripts/host/stage-llm.sh. Loopback only: the app
-        # reaches it on 127.0.0.1:8081 inside the pod; nothing else can.
         - name: llm
           image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
           command: ["/opt/llm/bin/llama-server"]
@@ -103,8 +95,6 @@ spec:
             - name: llm
               mountPath: /opt/llm
               readOnly: true
-          # The kubelet probes from the host's network namespace and llama-server listens on the
-          # pod's loopback only, so ask from inside the container (bash, no curl in the image)
           startupProbe:
             exec:
               command:
@@ -118,7 +108,6 @@ spec:
               memory: "1536Mi"
               cpu: "200m"
             limits:
-              # Shadow Mode's identical server peaked at ~2.1 GiB (1 GiB mmapped model + prompt cache)
               memory: "3Gi"
               cpu: "4000m"
           securityContext:
@@ -149,8 +138,6 @@ spec:
           securityContext:
             privileged: true
 
-        # Voice assistant: wake word, Kanaria STT and VOICEVOX TTS run here; only the
-        # transcript goes to the app (localhost:3000). See voice/README.md.
         - name: voice
           image: ghcr.io/fourside/majel-voice:latest
           volumeMounts:
@@ -171,7 +158,7 @@ spec:
               memory: "1536Mi"
               cpu: "4000m"
           securityContext:
-            privileged: true  # /dev/snd
+            privileged: true
 
       volumes:
         - name: shared
@@ -191,18 +178,14 @@ spec:
         - name: alsa-conf
           configMap:
             name: majel-alsa-conf
-        # Kanaria / VOICEVOX files staged on the host (VOICEVOX terms are accepted
-        # interactively by its downloader, so they are not baked into the image)
         - name: voice-models
           hostPath:
             path: /opt/majel/voice-models
             type: Directory
-        # llama-server binary, its libraries and the model (scripts/host/stage-llm.sh)
         - name: llm
           hostPath:
             path: /opt/majel/llm
             type: Directory
-        # ドット絵 GIF（著作物のためリポジトリに含めず、ホストに置く）
         - name: sprites
           hostPath:
             path: /home/fourside/majel/data/sprites

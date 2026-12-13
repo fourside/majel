@@ -1,4 +1,3 @@
-// Run from app/: node --test ../scripts/shadow/shadow_test.ts
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -30,7 +29,6 @@ test("shadow > keeps the last N days of logs and nothing else is touched", () =>
 });
 
 test("shadow > a proposed action only changes the fake home; the turn is recorded privately", async () => {
-  // a stand-in llama-server: first proposes stop_audio, then answers in words
   let n = 0;
   const server = createServer((req, res) => {
     req.resume();
@@ -83,7 +81,6 @@ test("shadow > a proposed action only changes the fake home; the turn is recorde
   assert.equal(rec.reply, "再生を停止しました。");
 });
 
-/** every module shadow.ts loads, following relative static and dynamic imports */
 function moduleGraph(entry: URL): Set<string> {
   const seen = new Set<string>();
   const visit = (u: URL) => {
@@ -117,7 +114,6 @@ test("shadow > the runner cannot even load a real executor or a device module", 
       forbidden,
     );
   }
-  // every tool call goes to the fake home's runTool
   const src = readFileSync(new URL("./shadow.ts", import.meta.url), "utf8");
   assert.match(src, /chat\(heard\.text, world\.runTool,/);
 });

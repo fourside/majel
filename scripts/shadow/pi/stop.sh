@@ -1,6 +1,12 @@
 #!/bin/bash
-# Stop Shadow Mode: only the two process groups start.sh created. Records stay until pruned (7 days);
-# removing everything: stop, then delete ~/majel-shadow.
+usage() {
+  echo "usage: stop.sh"
+  echo "Stop Shadow Mode: only the two process groups start.sh created. Records stay until pruned"
+  echo "(7 days); to remove everything, stop, then delete ~/majel-shadow."
+}
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 D=/home/fourside/majel-shadow
 rm -f /home/fourside/majel-shadow/RUN
 for g in feed sandbox; do

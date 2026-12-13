@@ -1,11 +1,12 @@
-"""公式の日本語 intents（OHF-Voice/intents deb0cc8c）を hassil で読み、対照発話を当てる（O2 の確認）。
-
-  python -I probe_official_ja.py <intents の clone> 画面を消して ...
-"""
 import sys, io, yaml
 from pathlib import Path
 from hassil import Intents, recognize_all
 from hassil.intents import TextSlotList
+USAGE = """usage: python -I probe_official_ja.py <OHF-Voice/intents の clone> 画面を消して ...
+公式の日本語 intents（OHF-Voice/intents deb0cc8c）を hassil で読み、対照発話を当てる。"""
+if sys.argv[1:2] in (["-h"], ["--help"]):
+    print(USAGE)
+    sys.exit(0)
 root = Path(sys.argv[1])
 merged = {"language": "ja", "intents": {}, "expansion_rules": {}, "lists": {}}
 def merge(d):

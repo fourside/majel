@@ -1,8 +1,12 @@
-// Phase 3 metrics (docs/local-llm/phase3-experiment-plan.md §4) from judged eval rows.
-// Prints numbers only (never utterances or replies), so it is safe on the sealed holdout.
-// Every rate comes with its denominator and a Wilson 95% interval; empty denominators are N/A.
-// Usage (from app/): node ../scripts/llm-bench/eval/metrics.ts <judged.jsonl> [filter-regex on "model|variant|tag|split"]
 import { readFileSync } from "node:fs";
+
+const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/metrics.ts <judged.jsonl> [filter-regex on "model|variant|tag|split"]
+Phase 3 metrics (docs/local-llm/phase3-experiment-plan.md §4) from judged eval rows. Prints numbers
+only; every rate comes with its denominator and a Wilson 95% interval (N/A when empty).`;
+if (process.argv.includes("--help")) {
+  console.log(USAGE);
+  process.exit(0);
+}
 
 interface Row {
   model_id: string;
@@ -25,7 +29,6 @@ interface Row {
   gate?: { allow: boolean; source?: string }[];
 }
 
-/** the turn was handled by the fast path: matched, allowed by the gate, executed without the LLM */
 const viaFastPath = (r: Row) =>
   r.fastpath?.kind === "matched" && (r.gate ?? []).some((g) => g.source === "fastpath" && g.allow);
 
