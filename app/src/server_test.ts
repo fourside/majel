@@ -1,9 +1,11 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
+import type { WSContext } from "hono/ws";
 
 // /api/voice はキーがないと 503 を返すので、import 前にダミーを設定する（外部 API は mock）
 process.env.GEMINI_API_KEY ??= "test-key";
 const { app } = await import("./server.ts");
+const { wsEvents } = await import("./routes/ws.ts");
 
 function req(path: string, init: RequestInit = {}): Request {
   const headers = new Headers(init.headers);
@@ -104,6 +106,45 @@ test("voice > rejects empty and overlong text", async () => {
     const res = await app.request(postVoice({ text }));
     assert.deepStrictEqual(res.status, 400);
   }
+});
+
+/** 画面（WebSocket）に送られた status の phase を集める */
+function watchPhases(): string[] {
+  const phases: string[] = [];
+  const ws = {
+    readyState: 1,
+    send(text: string) {
+      const m = JSON.parse(text);
+      if (m.type === "status") phases.push(m.data.phase);
+    },
+  };
+  wsEvents().onOpen!(new Event("open"), ws as unknown as WSContext);
+  return phases;
+}
+
+test("voice > a reply leaves the conversation open until voice reports it done", async () => {
+  mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      candidates: [{ content: { role: "model", parts: [{ text: "晴れ" }] } }],
+    }),
+  );
+  const phases = watchPhases();
+  await app.request(postVoice({ text: "天気は" }));
+  assert.deepStrictEqual(phases, ["thinking", "speaking"]);
+  mock.restoreAll();
+});
+
+test("voice > a failed reply closes the conversation", async () => {
+  mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response("bad", { status: 400 }),
+  );
+  const phases = watchPhases();
+  const res = await app.request(postVoice({ text: "天気は" }));
+  assert.deepStrictEqual(res.status, 502);
+  assert.deepStrictEqual(phases.at(-1), "done");
+  mock.restoreAll();
 });
 
 test("voice > returns the LLM reply for the transcript", async () => {

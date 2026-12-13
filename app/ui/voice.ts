@@ -11,40 +11,50 @@ export type VoiceView = "idle" | "waiting" | "answer";
 
 export const voiceView = signal<VoiceView>("idle");
 
-/** Time to read the reply after it has finished typing (ms) */
-export const READ_HOLD_MS = 5000;
-/** Per-character typing time of the reply (matches Response's typewriter) */
-export const TYPE_MS_PER_CHAR = 30;
+/** After voice reports the conversation done (the reply was read aloud and nobody spoke
+ *  in the follow-up window): a short beat, then back to the dashboard */
+export const DONE_HOLD_MS = 3000;
 /** Woken but nothing was asked: close quickly */
 export const EMPTY_HOLD_MS = 800;
+/**
+ * Each phase restarts this; close anyway if the next never comes (voice restarted mid-read,
+ * a lost "done", or a reply requested without voice). Longer than one read-aloud plus the
+ * follow-up window
+ */
+export const PHASE_MAX_MS = 45_000;
 
 let closeTimer: ReturnType<typeof setTimeout> | null = null;
+/** Between the wake word (or a request) and voice's "done" */
+let open = false;
 
-function cancelClose(): void {
+function closeAfter(ms: number): void {
   if (closeTimer !== null) clearTimeout(closeTimer);
-  closeTimer = null;
+  closeTimer = setTimeout(() => {
+    closeTimer = null;
+    open = false;
+    voiceView.value = "idle";
+  }, ms);
 }
 
 /** Apply a voice phase from the server (WebSocket "status" message). */
-export function onVoicePhase(phase: Phase, response?: string): void {
+export function onVoicePhase(phase: Phase): void {
   if (phase === "done") {
-    const hold =
-      voiceView.value === "answer"
-        ? READ_HOLD_MS + (response?.length ?? 0) * TYPE_MS_PER_CHAR
-        : EMPTY_HOLD_MS;
-    cancelClose();
-    closeTimer = setTimeout(() => {
-      closeTimer = null;
-      voiceView.value = "idle";
-    }, hold);
+    open = false;
+    if (voiceView.value !== "idle")
+      closeAfter(voiceView.value === "answer" ? DONE_HOLD_MS : EMPTY_HOLD_MS);
     return;
   }
-  cancelClose();
+  // A reply that arrives after voice already gave up on it (and said "done") stays closed
+  if (phase === "speaking" && !open) return;
+  open = true;
   voiceView.value = phase === "speaking" ? "answer" : "waiting";
+  closeAfter(PHASE_MAX_MS);
 }
 
 /** For tests */
 export function _resetVoice(): void {
-  cancelClose();
+  if (closeTimer !== null) clearTimeout(closeTimer);
+  closeTimer = null;
+  open = false;
   voiceView.value = "idle";
 }
