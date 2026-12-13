@@ -1,4 +1,5 @@
 import type { ToolDefinition } from "../tools/definitions.ts";
+import type { WeatherReading } from "../tools/receipt.ts";
 import type { EnvironmentField } from "./command.ts";
 import { FIELD_WORDS } from "./intent.ts";
 
@@ -108,11 +109,10 @@ export function normalizeFrame(
 }
 
 export function weatherSentence(
-  result: string,
+  r: WeatherReading,
   day: "今日" | "明日",
   fallbackLocation: string,
-): string | null {
-  const r = JSON.parse(result) as Record<string, unknown>;
+): string {
   const location =
     typeof r.location === "string" ? r.location : fallbackLocation;
   const summary = day === "明日" ? r.tomorrow : r.today;

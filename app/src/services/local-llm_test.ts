@@ -2,6 +2,9 @@ import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { NO_TOOL_HINT, startLocalSession } from "./local-llm.ts";
 import { toolDefinitions } from "../tools/definitions.ts";
+import type { Receipt } from "../tools/receipt.ts";
+
+const okReceipt: Receipt = { kind: "done", changed: true, spoken: "ok" };
 
 function fakeServer(messages: object[], status = 200) {
   const bodies: Record<string, any>[] = [];
@@ -62,7 +65,7 @@ test("local LLM > returns tool calls and sends tool results back in OpenAI form"
     { id: "call_1", name: "set_timer", args: { duration: "3分" } },
   ]);
   session.addToolResults([
-    { call: first.calls[0]!, result: '{"result":"ok"}' },
+    { kind: "ran", call: first.calls[0]!, receipt: okReceipt },
   ]);
   const second = await session.next();
 
@@ -117,9 +120,9 @@ test("local LLM > replays tools from earlier turns as tool_calls + tool messages
           text: "セットしました。",
           tools: [
             {
-              name: "set_timer",
-              args: { duration: "3分" },
-              result: '{"result":"ok"}',
+              kind: "ran",
+              call: { name: "set_timer", args: { duration: "3分" } },
+              receipt: okReceipt,
             },
           ],
         },
@@ -168,7 +171,15 @@ test("local LLM > a no-tool request asks for words on the last utterance only, n
   const s = startLocalSession(request, "http://llm.test");
   await s.next();
   s.addToolResults([
-    { call: { id: "c1", name: "get_current_time", args: {} }, result: "{}" },
+    {
+      kind: "ran",
+      call: { id: "c1", name: "get_current_time", args: {} },
+      receipt: {
+        kind: "read",
+        tool: "get_current_time",
+        data: { datetime: "" },
+      },
+    },
   ]);
   const reply = await s.next({ toolChoice: "none" });
 

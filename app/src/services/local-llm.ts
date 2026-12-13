@@ -1,5 +1,6 @@
 import { config } from "../config.ts";
 import type { LlmSession, SessionRequest, Turn } from "./llm.ts";
+import { pastToolResultContent, toolResultContent } from "./disposition.ts";
 
 const TIMEOUT_MS = 30_000;
 const MAX_TOKENS = 100;
@@ -56,7 +57,7 @@ function parseArgs(json: string): unknown {
 
 function toMessages(turn: Turn, index: number): Message[] {
   if (turn.role === "user") return [{ role: "user", content: turn.text }];
-  const tools = (turn.tools ?? []).flatMap((t, j): Message[] => {
+  const tools = (turn.tools ?? []).flatMap((ran, j): Message[] => {
     const id = `h${index}_${j}`;
     return [
       {
@@ -66,11 +67,14 @@ function toMessages(turn: Turn, index: number): Message[] {
           {
             id,
             type: "function",
-            function: { name: t.name, arguments: JSON.stringify(t.args) },
+            function: {
+              name: ran.call.name,
+              arguments: JSON.stringify(ran.call.args),
+            },
           },
         ],
       },
-      { role: "tool", tool_call_id: id, content: t.result },
+      { role: "tool", tool_call_id: id, content: pastToolResultContent(ran) },
     ];
   });
   return [...tools, { role: "assistant", content: turn.text }];
@@ -136,12 +140,12 @@ export function startLocalSession(
         })),
       };
     },
-    addToolResults(results) {
-      for (const { call, result } of results) {
+    addToolResults(dispositions) {
+      for (const d of dispositions) {
         messages.push({
           role: "tool",
-          tool_call_id: call.id ?? call.name,
-          content: result,
+          tool_call_id: d.call.id ?? d.call.name,
+          content: toolResultContent(d),
         });
       }
     },

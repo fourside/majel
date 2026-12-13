@@ -86,7 +86,7 @@ function moduleGraph(entry: URL): Set<string> {
   const visit = (u: URL) => {
     if (seen.has(u.pathname)) return;
     seen.add(u.pathname);
-    const src = readFileSync(u, "utf8");
+    const src = readFileSync(u, "utf8").replace(/^import type [^;]+;/gm, "");
     for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g))
       visit(new URL(m[1]!, u));
   };

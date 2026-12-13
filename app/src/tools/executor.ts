@@ -20,42 +20,43 @@ import {
   validateArgs,
   type Args,
 } from "./definitions.ts";
+import type { EnvironmentReading, Receipt } from "./receipt.ts";
 
-/**
- * ツール呼び出しを検証・実行する。アシスタントのすべての経路（ローカル LLM、Gemini、高速パス）の実行の入口。
- * 実行できるのは toolDefinitions にある能力だけ（それ以外は既定で拒否。capability-policy.md）
- */
 export async function executeTool(
   name: string,
   rawArgs: unknown,
-): Promise<string> {
+): Promise<Receipt> {
   const def = toolDefinitions.find((t) => t.name === name);
-  if (!def) return JSON.stringify({ error: `Unknown tool: ${name}` });
+  if (!def) return { kind: "unknown", tool: name };
   const v = validateArgs(def, rawArgs);
-  // 引数の不備はモデルが直せる（retry）。それ以外の error は実行そのものの失敗
-  if (!v.ok) return JSON.stringify({ error: v.error, retry: true });
+  if (!v.ok) return { kind: "invalid", hint: v.error };
   return runTool(name, v.args);
 }
 
-async function runTool(name: string, args: Args): Promise<string> {
+const done = (changed: boolean, spoken: string): Receipt => ({
+  kind: "done",
+  changed,
+  spoken,
+});
+
+async function runTool(name: string, args: Args): Promise<Receipt> {
   switch (name) {
     case "get_weather": {
-      // 座標はモデルから受け取らない。場所の名前から決め、決まらなければ聞き返す
       const resolved = await resolvePlace(
         args.location_name as string | undefined,
       );
-      if (!resolved.ok)
-        return JSON.stringify({
-          error: "place not resolved",
-          ask: resolved.ask,
-        });
+      if (!resolved.ok) return { kind: "ask", question: resolved.ask };
       const now = await getWeather(resolved.place);
       const days = await getForecast(resolved.place).catch(() => []);
-      return JSON.stringify({
-        ...now,
-        ...(days[0] && { today: forecastSummary(days[0]) }),
-        ...(days[1] && { tomorrow: forecastSummary(days[1]) }),
-      });
+      return {
+        kind: "read",
+        tool: "get_weather",
+        data: {
+          ...now,
+          ...(days[0] && { today: forecastSummary(days[0]) }),
+          ...(days[1] && { tomorrow: forecastSummary(days[1]) }),
+        },
+      };
     }
     case "get_current_time": {
       const now = new Date();
@@ -68,90 +69,87 @@ async function runTool(name: string, args: Args): Promise<string> {
         hour: "2-digit",
         minute: "2-digit",
       });
-      return JSON.stringify({ datetime: formatted });
+      return {
+        kind: "read",
+        tool: "get_current_time",
+        data: { datetime: formatted },
+      };
     }
     case "get_environment": {
       const env = getSensorData();
       if (env.temperature === null) {
-        return JSON.stringify({
-          error: "環境センサーのデータが取得できませんでした。",
-        });
+        return {
+          kind: "failed",
+          reason: "環境センサーのデータが取得できませんでした。",
+        };
       }
-      const result: Record<string, unknown> = {
+      const data: EnvironmentReading = {
         temperature: env.temperature,
         humidity: env.humidity,
         pressure: env.pressure,
         light: env.light,
         timestamp: env.timestamp,
+        ...(env.co2 !== null && { co2_ppm: env.co2 }),
       };
-      if (env.co2 !== null) result.co2_ppm = env.co2;
-      return JSON.stringify(result);
+      return { kind: "read", tool: "get_environment", data };
     }
     case "stop_audio": {
       if (audioPlayer.getPlaybackState() === "idle") {
-        return JSON.stringify({ result: "現在、何も再生していません。" });
+        return done(false, "現在、何も再生していません。");
       }
       await audioPlayer.stop();
-      return JSON.stringify({ result: "再生を停止しました。" });
+      return done(true, "再生を停止しました。");
     }
     case "pause_audio": {
       const state = audioPlayer.getPlaybackState();
       if (state === "playing") {
         await audioPlayer.pause();
-        return JSON.stringify({ result: "一時停止しました。" });
+        return done(true, "一時停止しました。");
       }
       if (state === "paused") {
-        return JSON.stringify({ result: "すでに一時停止しています。" });
+        return done(false, "すでに一時停止しています。");
       }
-      return JSON.stringify({ result: "現在、何も再生していません。" });
+      return done(false, "現在、何も再生していません。");
     }
     case "resume_audio": {
       const state = audioPlayer.getPlaybackState();
       if (state === "paused") {
         await audioPlayer.resume();
-        return JSON.stringify({ result: "再生を再開しました。" });
+        return done(true, "再生を再開しました。");
       }
       if (state === "playing") {
-        return JSON.stringify({ result: "すでに再生しています。" });
+        return done(false, "すでに再生しています。");
       }
-      return JSON.stringify({ result: "再開できる音がありません。" });
+      return done(false, "再開できる音がありません。");
     }
     case "set_timer": {
       const durationSec = parseDuration(args.duration as string);
       if (durationSec === null) {
-        return JSON.stringify({
-          error: `「${args.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
-          retry: true,
-        });
+        return {
+          kind: "invalid",
+          hint: `「${args.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
+        };
       }
       const label = args.label as string | undefined;
       const { replaced } = setTimer(durationSec, label ?? "タイマー");
-      return JSON.stringify({
-        result: timerMessage(durationSec, label, replaced),
-      });
+      return done(true, timerMessage(durationSec, label, replaced));
     }
     case "cancel_timer": {
       const result = cancelTimer();
-      if (!result.ok) {
-        return JSON.stringify({ result: result.reason });
-      }
-      return JSON.stringify({ result: "タイマーをキャンセルしました。" });
+      if (!result.ok) return done(false, result.reason);
+      return done(true, "タイマーをキャンセルしました。");
     }
     default:
-      return JSON.stringify({ error: `Unknown tool: ${name}` });
+      return { kind: "unknown", tool: name };
   }
 }
 
-/**
- * 能力の集合に限った実行部。集合にないツールは、名前が正しくても実行しない（モデルにも見せていない
- * はずのツールを、プロンプトの外から呼ばれても届かない）
- */
 export function executorFor(
   tools: ToolDefinition[],
-): (name: string, rawArgs: unknown) => Promise<string> {
+): (name: string, rawArgs: unknown) => Promise<Receipt> {
   const allowed = new Set(tools.map((t) => t.name));
   return async (name, rawArgs) =>
     allowed.has(name)
       ? executeTool(name, rawArgs)
-      : JSON.stringify({ error: `Unknown tool: ${name}` });
+      : { kind: "unknown", tool: name };
 }

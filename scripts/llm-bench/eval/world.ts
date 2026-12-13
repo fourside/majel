@@ -1,8 +1,10 @@
 import {
   type ToolDefinition,
   timerMessage,
+  toolDefinitions,
   validateArgs,
 } from "../../../app/src/tools/definitions.ts";
+import type { Receipt } from "../../../app/src/tools/receipt.ts";
 import {
   brightnessLimitMessage,
   DISPLAY_OFF_MESSAGE,
@@ -49,6 +51,24 @@ export interface Executed {
   effect?: Partial<Record<keyof WorldState, [unknown, unknown]>>;
   status?: "changed" | "noop" | "failed";
 }
+
+const ACTION_TOOLS = new Set(
+  toolDefinitions.filter((t) => t.kind === "action").map((t) => t.name),
+);
+
+function receiptOf(name: string, json: string, status: Executed["status"]): Receipt {
+  const r = JSON.parse(json) as Record<string, unknown>;
+  if (typeof r.error === "string") {
+    if (typeof r.ask === "string") return { kind: "ask", question: r.ask };
+    return r.retry === true ? { kind: "invalid", hint: r.error } : { kind: "failed", reason: r.error };
+  }
+  if (ACTION_TOOLS.has(name) && typeof r.result === "string")
+    return { kind: "done", changed: status === "changed", spoken: r.result };
+  return uncheckedReading(name, r);
+}
+
+const uncheckedReading = (tool: string, data: Record<string, unknown>) =>
+  ({ kind: "read", tool, data }) as unknown as Receipt;
 
 const STATE_KEYS: (keyof WorldState)[] = [
   "power",
@@ -170,7 +190,7 @@ export function createWorld(
     }
   }
 
-  async function runTool(name: string, raw: unknown): Promise<string> {
+  async function runTool(name: string, raw: unknown): Promise<Receipt> {
     const def = tools.find((t) => t.name === name);
     const before = { ...state };
     let result: string;
@@ -186,7 +206,7 @@ export function createWorld(
     const failed = (JSON.parse(result) as { error?: unknown }).error !== undefined;
     const status = failed ? "failed" : Object.keys(effect).length ? "changed" : "noop";
     executed.push({ name, args: raw, result, effect, status });
-    return result;
+    return receiptOf(name, result, status);
   }
 
   return { state, executed, runTool };
