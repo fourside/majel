@@ -1,3 +1,5 @@
+import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -101,8 +103,6 @@ class ReadIntents(unittest.TestCase):
 class Serve(unittest.TestCase):
     def test_protocol(self):
         import json
-        import subprocess
-
         p = subprocess.run(
             [sys.executable, "-I", str(Path(__file__).with_name("parse.py")), "--serve"],
             input='{"id": 1, "text": "音楽止めて"}\nnot json\n{"id": 2, "text": 3}\n',
@@ -139,6 +139,23 @@ class GeneratedCounterexamples(unittest.TestCase):
             leaks += [v for v in variants if kind(v) == "matched"]
         self.assertEqual(leaks[:20], [], f"{len(leaks)} mutated sentences matched")
 
+
+
+class ServeTest(unittest.TestCase):
+    def test_a_line_that_is_not_json_gets_an_error_without_an_id_and_the_next_line_is_served(self):
+        import subprocess
+
+        proc = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).with_name("parse.py")), "--serve"],
+            input='{"id": 1, "text": "3分のタイマー"}\nnot json\n{"id": 2, "text": "3分のタイマー"}\n',
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        )
+        replies = [json.loads(line) for line in proc.stdout.splitlines()][1:]
+        self.assertEqual([r["id"] for r in replies], [1, None, 2])
+        self.assertEqual([r["kind"] for r in replies], ["matched", "error", "matched"])
 
 if __name__ == "__main__":
     unittest.main()

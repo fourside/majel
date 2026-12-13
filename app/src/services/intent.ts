@@ -106,8 +106,6 @@ const CLAUSE = /[、。,？?！!]|あと|ついでに|それから/;
 const CORRECTION = /じゃなくて|ではなくて|じゃなく、/;
 
 const ACTION_DOMAINS: Domain[] = ["audio", "timer"];
-const DURATION =
-  /([0-9]+|[一二三四五六七八九十百]+)\s*(時間|分|秒|ふん|ぷん|びょう)|分後|秒後|半/;
 /** 時間の表現（言い直しでは最後のものを使う） */
 const N = "([0-9]+|[一二三四五六七八九十百千]+)";
 /** 「1時間15分」「1分30秒」は 1 つの時間として取る */
@@ -157,8 +155,6 @@ const OPERATION_DOMAINS: [Domain, RegExp][] = [
 
 export interface Analysis {
   domains: Set<Domain>;
-  /** 時間の表現がある（「3分」「1時間半」） */
-  hasDuration: boolean;
   /** 発話の中で最後に言った時間（「5分、いや3分」→ 3分） */
   lastDuration: string | null;
   /** タイマーを止める・取り消す言い方 */
@@ -377,7 +373,6 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
 
   return {
     domains,
-    hasDuration: DURATION.test(t),
     lastDuration: durations.at(-1) ?? null,
     stopsTimer: TIMER_STOP.test(affirmative),
     negated,
@@ -448,7 +443,7 @@ export function route(
     actions.length === 1 &&
     actions[0] === "timer" &&
     reads.length === 0 &&
-    !a.hasDuration &&
+    a.lastDuration === null &&
     !a.stopsTimer
   ) {
     return { kind: "clarify", allowed: new Set(), ask: TIMER_ASK };

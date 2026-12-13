@@ -102,6 +102,7 @@ def parse(text: str, intents: Intents) -> dict:
 def serve(intents: Intents) -> None:
     print(json.dumps({"v": PROTOCOL, "ready": True}), flush=True)
     for line in sys.stdin:
+        req = None
         try:
             req = json.loads(line)
             rid, text = req["id"], req["text"]

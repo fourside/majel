@@ -5,7 +5,7 @@ import { startSensorService } from "./services/sensors.ts";
 import { startScheduler } from "./services/display.ts";
 import { startAutoBrightness } from "./services/auto-brightness.ts";
 
-if (!config.geminiApiKey) {
+if (config.llmProvider === "gemini" && !config.geminiApiKey) {
   console.warn("GEMINI_API_KEY is not set: voice requests will return 503");
 }
 startSensorService();

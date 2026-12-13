@@ -90,3 +90,33 @@ test("memory cli > update keeps the expiry unless told otherwise", () => {
   run(store, "update", id, "note", "出張（大阪）", "--no-expires");
   assert.equal(store.list()[0]!.expiresAt, undefined);
 });
+
+test("memory cli > a memory whose expiry has passed can still be corrected, keeping that expiry", () => {
+  const store = new MemoryStore(":memory:");
+  const id = String(
+    JSON.parse(
+      run(store, "add", "note", "出張", "--expires", "2026-12-20T00:00:00Z")
+        .lines[0]!,
+    ).id,
+  );
+  const later = () => new Date("2026-12-25T00:00:00Z");
+  const lines: string[] = [];
+  const code = runMemoryCli(
+    ["update", id, "note", "出張（大阪）"],
+    store,
+    (l) => lines.push(l),
+    later,
+  );
+  assert.equal(code, 0, lines.join("\n"));
+  assert.equal(store.list()[0]!.content, "出張（大阪）");
+  assert.equal(store.list()[0]!.expiresAt, "2026-12-20T00:00:00.000Z");
+  assert.equal(
+    runMemoryCli(
+      ["update", id, "note", "出張", "--expires", "2026-12-21T00:00:00Z"],
+      store,
+      () => {},
+      later,
+    ),
+    2,
+  );
+});

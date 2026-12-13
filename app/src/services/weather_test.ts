@@ -260,3 +260,44 @@ test("resolvePlace > a bare Japanese name is retried with 市/都/府/県 (geoco
     _placeCache.clear();
   }
 });
+
+test("getWeather > two names for the same coordinates each get their own name, from one fetch", async () => {
+  const originalFetch = globalThis.fetch;
+  let fetches = 0;
+  globalThis.fetch = () => {
+    fetches++;
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          current: {
+            temperature_2m: 5,
+            apparent_temperature: 3,
+            relative_humidity_2m: 60,
+            weather_code: 1,
+            wind_speed_10m: 2,
+            precipitation: 0,
+          },
+        }),
+      ),
+    );
+  };
+  try {
+    _weatherCache.clear();
+    const a = await getWeather({
+      name: "川崎",
+      latitude: 35.53,
+      longitude: 139.7,
+    });
+    const b = await getWeather({
+      name: "自宅",
+      latitude: 35.53,
+      longitude: 139.7,
+    });
+    assert.equal(a.location, "川崎");
+    assert.equal(b.location, "自宅");
+    assert.equal(fetches, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    _weatherCache.clear();
+  }
+});
