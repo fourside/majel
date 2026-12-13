@@ -1,15 +1,3 @@
-/**
- * 永続メモリの管理（登録・一覧・訂正・削除）。HTTP の管理 API は持たず、これだけが書き込める。
- * 本番では app のコンテナの中で実行する（実行できるのは kubeconfig を読める管理者だけ）:
- *
- *   kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts list
- *   kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts add note "ゴミの日は火曜日"
- *   kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts update 3 note "ゴミの日は木曜日"
- *   kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts remove 3
- *
- * 種類は profile / preference / note。期限は --expires <ISO 8601>。DB は MEMORY_DB。
- * 書き込みは revision を増やし、動いている app は次の発話で会話の状態を捨てる（訂正・削除した記憶が戻らない）
- */
 import { MemoryStore, parseMemoryInput } from "./services/memory.ts";
 
 const USAGE = `usage:
@@ -17,13 +5,23 @@ const USAGE = `usage:
   memory-cli.ts add <profile|preference|note> <content> [--expires <ISO 8601>]
   memory-cli.ts update <id> <profile|preference|note> <content> [--expires <ISO 8601> | --no-expires]
   memory-cli.ts remove <id>
-(quote <content> if it has spaces; update keeps the current expiry unless told otherwise)`;
+database: MEMORY_DB
+(quote <content> if it has spaces; update keeps the current expiry unless told otherwise)
+
+This is the only writer: there is no HTTP admin API. Each write bumps the
+revision, and the running app drops its conversation state on the next
+utterance, so a corrected or removed memory does not come back.
+
+In production run it inside the app container (needs kubeconfig access):
+  kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts list
+  kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts add note "ゴミの日は火曜日"
+  kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts update 3 note "ゴミの日は木曜日"
+  kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts remove 3`;
 
 type Parsed =
   | { ok: true; positional: string[]; expires?: string; noExpires: boolean }
   | { ok: false; error: string };
 
-/** 引数を厳密に読む: 知らないフラグ、値のない --expires、余った引数は誤りにする（黙って違う記憶を作らない） */
 function parseArgs(args: string[], positionals: number): Parsed {
   const positional: string[] = [];
   let expires: string | undefined;
@@ -57,7 +55,6 @@ function parseArgs(args: string[], positionals: number): Parsed {
 
 const parseId = (s: string) => (/^[1-9][0-9]*$/.test(s) ? Number(s) : null);
 
-/** 引数を解釈して実行する。出力は out に、終了コードを返す */
 export function runMemoryCli(
   args: string[],
   store: MemoryStore,
@@ -106,7 +103,6 @@ export function runMemoryCli(
       if (id === null) return fail("bad id");
       const current = store.list().find((m) => m.id === id);
       if (!current) return fail("not found");
-      // 期限は指定がなければ今のまま
       const expiresAt = p.noExpires
         ? undefined
         : (p.expires ?? current.expiresAt);

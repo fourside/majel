@@ -44,7 +44,7 @@ test("withoutActionClaims > keeps answers, drops claimed actions, keeps punctuat
   assert.equal(withoutActionClaims("アラームを設定しました。"), "");
 });
 
-test("claimsAction > after a task request that ran nothing, any report of having done it is a claim", () => {
+test("claimsAction > after a task request that ran nothing, any report of having done it is a claim; a story's 〜ました outside a task request is not", () => {
   assert.equal(claimsAction("ツイートに苦情を書き加えました。", true), true);
   assert.equal(claimsAction("ミーティングの通知を設定しました。", true), true);
   assert.equal(
@@ -55,7 +55,6 @@ test("claimsAction > after a task request that ran nothing, any report of having
     claimsAction("すみません、通知は設定できませんでした。", true),
     false,
   );
-  // 話すことの依頼などでは物語の「〜ました」は主張ではない
   assert.equal(claimsAction("ツイートに苦情を書き加えました。", false), false);
 });
 

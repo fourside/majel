@@ -23,85 +23,60 @@ import {
 } from "./llm.ts";
 import { GATE_DENIED_REPLY, UNSUPPORTED_REPLY } from "./intent.ts";
 
-// ── trimHistory ──
-
 test("trimHistory > does nothing when under max", () => {
-  // Arrange
   const arr = [1, 2, 3];
 
-  // Act
   _trimHistory(arr, 5);
 
-  // Assert
   assert.deepStrictEqual(arr.length, 3);
   assert.deepStrictEqual(arr, [1, 2, 3]);
 });
 
 test("trimHistory > does nothing at exactly max", () => {
-  // Arrange
   const arr = Array.from({ length: 20 }, (_, i) => i);
 
-  // Act
   _trimHistory(arr, 20);
 
-  // Assert
   assert.deepStrictEqual(arr.length, 20);
   assert.deepStrictEqual(arr[0], 0);
 });
 
 test("trimHistory > trims oldest when over max", () => {
-  // Arrange
   const arr = Array.from({ length: 25 }, (_, i) => i);
 
-  // Act
   _trimHistory(arr, 20);
 
-  // Assert
   assert.deepStrictEqual(arr.length, 20);
   assert.deepStrictEqual(arr[0], 5);
   assert.deepStrictEqual(arr[19], 24);
 });
 
 test("trimHistory > trims to max when just one over", () => {
-  // Arrange
   const arr = Array.from({ length: 21 }, (_, i) => i);
 
-  // Act
   _trimHistory(arr, 20);
 
-  // Assert
   assert.deepStrictEqual(arr.length, 20);
   assert.deepStrictEqual(arr[0], 1);
 });
 
-// ── clearHistory ──
-
 test("clearHistory > empties conversation history", () => {
-  // Arrange
   _conversationHistory.push({ role: "user", text: "test1" });
   _conversationHistory.push({ role: "assistant", text: "test2" });
 
-  // Act
   clearHistory();
 
-  // Assert
   assert.deepStrictEqual(_conversationHistory.length, 0);
 });
 
 test("clearHistory > is idempotent on empty history", () => {
-  // Arrange — ensure empty
   clearHistory();
 
-  // Act
   clearHistory();
 
-  // Assert
   assert.deepStrictEqual(_conversationHistory.length, 0);
 });
 
-// ── chat ──
-
-/** 決まった応答を順に返す偽の接続先。受け取ったものを記録する */
 function fakeProvider(replies: ModelReply[]) {
   const seen = {
     requests: [] as SessionRequest[],
@@ -144,7 +119,7 @@ test("chat > returns the model's text and keeps it in history", async () => {
   ]);
 });
 
-test("chat > speaks a successful action's result without a second model call", async () => {
+test("chat > speaks a successful action's result without a second model call and keeps the tool call in history", async () => {
   clearHistory();
   const call = { id: "c1", name: "set_timer", args: { duration: "3分" } };
   const { start, seen } = fakeProvider([
@@ -164,8 +139,7 @@ test("chat > speaks a successful action's result without a second model call", a
 
   assert.equal(reply, "タイマーを3分にセットしました。");
   assert.deepEqual(ran, [["set_timer", { duration: "3分" }]]);
-  assert.deepEqual(seen.toolResults, []); // the model was not asked again
-  // 実行したツールは assistant のターンに残す（次の依頼でモデルがツール実行を真似できるように）
+  assert.deepEqual(seen.toolResults, []);
   assert.deepEqual(_conversationHistory, [
     { role: "user", text: "3分のタイマー" },
     {
@@ -335,8 +309,6 @@ test("chat > sends earlier turns as history", async () => {
   clearHistory();
 });
 
-// ── multi-part requests, ordering, router and gate ──
-
 const ok = (text: string) => JSON.stringify({ result: text });
 
 test("chat > a two-part request is not cut short by the first successful action", async () => {
@@ -499,7 +471,6 @@ test("chat > the same action proposed twice in one turn runs once", async () => 
   assert.equal(reply, "再生を停止しました。");
 });
 
-// ── 高速パス（hassil）と共通 Gate ──
 import type { Parser, ParseResult } from "./fast-path.ts";
 
 const fakeParser = (r: ParseResult): Parser => ({
@@ -534,14 +505,13 @@ test("chat > fast path: a clear command runs through the gate without the model 
     [["fastpath", true]],
   );
   assert.equal(events.find((e) => e.type === "outcome")?.kind, "executed");
-  // 次のターンの LLM には、高速パスで実行した操作も見える
   const last = _conversationHistory.at(-1);
   assert.ok(
     last?.role === "assistant" && last.tools?.[0]?.name === "stop_audio",
   );
 });
 
-test("chat > fast path: a match the gate refuses is not executed; the normal path takes over", async () => {
+test("chat > fast path: a match the gate refuses (a grammar that missed the negation) is not executed; the normal path takes over", async () => {
   clearHistory();
   const { start } = fakeProvider([
     { text: "わかりました、そのままにします。", calls: [] },
@@ -549,7 +519,6 @@ test("chat > fast path: a match the gate refuses is not executed; the normal pat
   const reply = await chat("音楽は止めないで", noTools, start, {
     router: true,
     gate: true,
-    // 文法の誤り（否定を取りこぼした）を想定
     fastPath: fakeParser({
       kind: "matched",
       intent: "StopAudio",
@@ -743,7 +712,6 @@ test("chat > a wrong read is denied once and the model can pick the right one", 
   assert.equal(reply, "傘はいりません。");
 });
 
-// ── Semantic Verifier（任意。拒否・保留・失敗は実行しない）──
 const judge = (decision: "accept" | "reject" | "abstain") => ({
   verify: async () => ({ decision, backend: "fake", latencyMs: 0 }),
 });
@@ -948,7 +916,7 @@ test("systemPromptFor > the full set keeps the prompt unchanged (eval baseline, 
   assert.match(ro, /今できるのは天気、時刻、部屋の温度や湿度だけ/);
 });
 
-test("chat > a greeting or thanks on its own gets a fixed reply without the model", async () => {
+test("chat > a greeting or thanks on its own gets a fixed reply without the model and stays in history; with the router off the model answers", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([
     { text: "今日の天気は雨です。", calls: [] },
@@ -963,9 +931,7 @@ test("chat > a greeting or thanks on its own gets a fixed reply without the mode
     );
   }
   assert.equal(seen.requests.length, 0);
-  // 決まった返事のターンも履歴に残る（次のターンの文脈になる）
   assert.equal(_conversationHistory.at(-1)!.text, "どういたしまして。");
-  // Router がオフ（Gemini の経路）ではモデルに任せる
   clearHistory();
   await chat("こんにちは", noTools, start, {});
   assert.equal(seen.requests.length, 1);
@@ -1014,7 +980,7 @@ test("chat > a memory is never evidence for an action: only the user's words aut
   assert.doesNotMatch(reply, /セットしました/);
 });
 
-test("chat > time and room questions are read directly, so a value cannot be made up", async () => {
+test("chat > time and room questions are read directly, so a value cannot be made up; how-to questions go to the model", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([
     { text: "今は2025年5月21日 10時30分です。", calls: [] },
@@ -1041,7 +1007,6 @@ test("chat > time and room questions are read directly, so a value cannot be mad
     { router: true, gate: true },
   );
   assert.equal(room, "湿度は45パーセントです。");
-  // 方法の質問はモデルに答えさせる
   clearHistory();
   const how = fakeProvider([{ text: "設定画面から合わせます。", calls: [] }]);
   assert.equal(
@@ -1053,7 +1018,7 @@ test("chat > time and room questions are read directly, so a value cannot be mad
   );
 });
 
-test("ungroundedValues > readings, times, dates and weekdays must come from this turn's reads", () => {
+test("ungroundedValues > readings, times, dates and weekdays must come from this turn's reads, not the utterance; weather stated without a read is flagged", () => {
   const env = [
     {
       name: "get_environment",
@@ -1081,9 +1046,7 @@ test("ungroundedValues > readings, times, dates and weekdays must come from this
   ]);
   assert.deepEqual(ungroundedValues("今日は12月13日の日曜です。", time), []);
   assert.deepEqual(ungroundedValues("今日は火曜日です。", time), ["火曜"]);
-  // 発話の数字は裏付けにならない（「今24度だよね？」→「はい24度です」）
   assert.deepEqual(ungroundedValues("はい、24度です。", []), ["24度"]);
-  // 天気を尋ねられたのに読まずに言い切る
   assert.deepEqual(ungroundedValues("今日は晴れです。", [], true), ["weather"]);
   assert.deepEqual(
     ungroundedValues("晴れの日は洗濯日和ですね。", [], false),
@@ -1152,8 +1115,6 @@ test("chat > every read domain asked about is read before the model answers (「
   assert.equal(reply, "部屋は22.5度、外は晴れで最高12度です。");
 });
 
-// ── read-only mode: the model only picks what to read (read-frame.ts) ──
-
 const lookup = (args: Record<string, unknown>) => ({
   text: "",
   calls: [{ id: "l", name: "lookup", args }],
@@ -1206,7 +1167,6 @@ test("read-only frame > an indirect time question gets the time, and an operatio
 });
 
 test("read-only frame > small talk is spoken only without values, weather or time judgements; otherwise an honest can't-tell", async () => {
-  // セッションごとに別の返事（1 つ目: 枠、2 つ目: 雑談の返事）
   const sessions = (...replies: ModelReply[]) => {
     let n = 0;
     return () => ({

@@ -6,7 +6,6 @@
   gap: 14px;
 }
 
-/* Under the reply while MAJEL listens for a follow-up: the same blocks, smaller */
 .followup {
   display: flex;
   align-items: center;
@@ -23,7 +22,6 @@
   color: var(--color-assistant);
 }
 
-/* Pixel blocks lit in sequence. steps() keeps the change crisp, like a sprite frame. */
 .block {
   width: 14px;
   height: 14px;

@@ -22,7 +22,6 @@ export function ResponseView({
   user: string;
   text: string | null;
   error: string | null;
-  /** shown under the exchange (e.g. that MAJEL listens for a follow-up) */
   children?: ComponentChildren;
 }) {
   return (

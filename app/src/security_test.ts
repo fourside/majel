@@ -31,8 +31,6 @@ function req(
   });
 }
 
-// ── parseAllowedHosts / hostnameOf / isAllowedOrigin ──
-
 test("parseAllowedHosts > includes defaults and trimmed lowercase extras", () => {
   assert.deepStrictEqual(
     [...ALLOWED].sort(),
@@ -63,8 +61,6 @@ test("isAllowedOrigin > accepts allowed http origins only", () => {
   assert.deepStrictEqual(isAllowedOrigin("null", ALLOWED), false);
   assert.deepStrictEqual(isAllowedOrigin("file://localhost", ALLOWED), false);
 });
-
-// ── hostOriginGuard ──
 
 test("hostOriginGuard > allows same-origin GET and POST", async () => {
   const app = buildApp();
@@ -139,7 +135,7 @@ test("hostOriginGuard > rejects 'null' origin POST", async () => {
   assert.deepStrictEqual(res.status, 403);
 });
 
-test("hostOriginGuard > rejects cross-site WebSocket upgrade", async () => {
+test("hostOriginGuard > rejects cross-site WebSocket upgrade (Cross-Site WebSocket Hijacking)", async () => {
   const app = buildApp();
   const res = await app.request(
     req("/ws", {
@@ -170,7 +166,7 @@ test("hostOriginGuard > allows cross-site GET (response unreadable by SOP)", asy
   assert.deepStrictEqual(res.headers.get("Access-Control-Allow-Origin"), null);
 });
 
-test("hostOriginGuard > allows non-browser POST without Origin", async () => {
+test("hostOriginGuard > allows non-browser POST without Origin (curl, the sensors container)", async () => {
   const app = buildApp();
   const res = await app.request(
     req("/api/write", {
@@ -181,8 +177,6 @@ test("hostOriginGuard > allows non-browser POST without Origin", async () => {
   );
   assert.deepStrictEqual(res.status, 200);
 });
-
-// ── requireJsonBody ──
 
 test("requireJsonBody > rejects text/plain body (simple-request CSRF)", async () => {
   const app = buildApp();

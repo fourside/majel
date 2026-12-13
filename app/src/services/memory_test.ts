@@ -30,7 +30,7 @@ test("memory > survives a restart (the file is the source of truth)", () => {
   b.close();
 });
 
-test("memory > two-character words are found (trigram FTS would miss 紅茶, 予定, 火曜)", () => {
+test("memory > two-character words are found (trigram FTS would miss 紅茶, 予定, 火曜); a hiragana-only utterance finds nothing", () => {
   const s = new MemoryStore(":memory:");
   s.add(note("朝は紅茶を飲む"));
   s.add(note("ゴミの日は火曜と金曜"));
@@ -47,7 +47,6 @@ test("memory > two-character words are found (trigram FTS would miss 紅茶, 予
     s.search("今日の予定は").map((m) => m.content),
     ["予定は冷蔵庫のカレンダーに書く"],
   );
-  // ひらがなだけの発話では何も引かない（「して」「です」で全部当たらないように）
   assert.deepEqual(s.search("おはよう、げんき？"), []);
   assert.deepEqual(searchPairs("おはよう"), []);
 });

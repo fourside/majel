@@ -60,12 +60,12 @@ test("voice > a follow-up after done cancels the close", () => {
   assert.equal(voiceView.value, "waiting");
 });
 
-test("voice > a reply that arrives after done does not reopen the pane", () => {
+test("voice > a late reply, after voice gave up waiting and said done, does not reopen the pane", () => {
   onVoicePhase("listening");
   onVoicePhase("thinking");
-  onVoicePhase("done"); // voice gave up waiting for the reply
+  onVoicePhase("done");
   mock.timers.tick(EMPTY_HOLD_MS);
-  onVoicePhase("speaking"); // the late reply
+  onVoicePhase("speaking");
   assert.equal(voiceView.value, "idle");
 });
 

@@ -20,8 +20,6 @@ function req(path: string, init: RequestInit = {}): Request {
   return new Request(`http://localhost:30000${path}`, { ...init, headers });
 }
 
-// ── 実アプリへのミドルウェア適用 ──
-
 test("server > health is reachable from localhost", async () => {
   const res = await app.request(req("/api/health"));
   assert.deepStrictEqual(res.status, 200);
@@ -78,8 +76,6 @@ test("server > rejects cross-site WebSocket", async () => {
   assert.deepStrictEqual(res.status, 403);
 });
 
-// ── /api/weather の入力検証（外部 API 呼び出し前に弾く） ──
-
 for (const [label, query] of [
   ["lat out of range", "lat=91&lon=139"],
   ["lon out of range", "lat=35&lon=-181"],
@@ -92,8 +88,6 @@ for (const [label, query] of [
     assert.deepStrictEqual(res.status, 400);
   });
 }
-
-// ── /api/voice ──
 
 function postVoice(body: unknown): Request {
   return req("/api/voice", {
@@ -115,7 +109,6 @@ test("voice > rejects empty and overlong text", async () => {
   }
 });
 
-/** 画面（WebSocket）に送られた status の phase を集める */
 function watchPhases(): string[] {
   const phases: string[] = [];
   const ws = {
@@ -201,8 +194,6 @@ test("voice phase > rejects other phases", async () => {
   assert.deepStrictEqual(res.status, 400);
 });
 
-// ── キャッシュ ──
-
 test("server > HTML and CSS are always revalidated (no stale bundle after deploy)", async () => {
   for (const path of ["/", "/global.css"]) {
     const res = await app.request(req(path));
@@ -243,8 +234,6 @@ test("voice > a closing word gets its reply but no follow-up", async () => {
   mock.restoreAll();
 });
 
-// ── 永続メモリ: HTTP の管理 API はない（管理は memory-cli.ts だけ） ──
-
 test("memory > no HTTP route can list, add, change or delete memories", async () => {
   for (const [method, path] of [
     ["GET", "/api/memory"],
@@ -252,7 +241,6 @@ test("memory > no HTTP route can list, add, change or delete memories", async ()
     ["PUT", "/api/memory/1"],
     ["DELETE", "/api/memory/1"],
   ] as const) {
-    // Host は正しく、Origin のない直接の HTTP クライアント
     const res = await app.request(
       req(path, {
         method,

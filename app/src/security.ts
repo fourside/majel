@@ -1,11 +1,9 @@
 import type { MiddlewareHandler } from "hono";
 
-/** 常に許可するホスト名（Pi 上のキオスクと Pod 内通信） */
 const DEFAULT_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-/** "a,b , c" 形式の環境変数を、デフォルトと合わせたホスト名の集合にする */
 export function parseAllowedHosts(value: string | undefined): Set<string> {
   const extra = (value ?? "")
     .split(",")
@@ -14,7 +12,6 @@ export function parseAllowedHosts(value: string | undefined): Set<string> {
   return new Set([...DEFAULT_HOSTS, ...extra]);
 }
 
-/** Host ヘッダー ("host:port", "[::1]:3000") からホスト名を取り出す。不正なら null */
 export function hostnameOf(hostHeader: string): string | null {
   try {
     return new URL(`http://${hostHeader}`).hostname.toLowerCase();
@@ -23,27 +20,16 @@ export function hostnameOf(hostHeader: string): string | null {
   }
 }
 
-/** Origin ヘッダーが http(s) で、許可されたホスト名を指しているか */
 export function isAllowedOrigin(origin: string, allowed: Set<string>): boolean {
   try {
     const url = new URL(origin);
     if (url.protocol !== "http:" && url.protocol !== "https:") return false;
     return allowed.has(url.hostname.toLowerCase());
   } catch {
-    // "null" などパースできない Origin は拒否
     return false;
   }
 }
 
-/**
- * Host / Origin 検証ミドルウェア。
- * - Host が許可リストにない → 403（DNS rebinding 対策）
- * - 状態を変えるリクエスト・WebSocket で、Origin が付いていて許可外 → 403
- *   （CSRF / Cross-Site WebSocket Hijacking 対策）
- *
- * Origin なしのリクエスト（curl, sensors コンテナの httpx 等）は通す。
- * これは認証の代替ではない。
- */
 export function hostOriginGuard(allowed: Set<string>): MiddlewareHandler {
   return async (c, next) => {
     const host = c.req.header("Host");
@@ -67,10 +53,6 @@ export function hostOriginGuard(allowed: Set<string>): MiddlewareHandler {
   };
 }
 
-/**
- * ボディ付きの状態変更リクエストに Content-Type: application/json を要求する。
- * フォームや text/plain による CSRF（プリフライトなしで送れる形式）を防ぐ。
- */
 export const requireJsonBody: MiddlewareHandler = async (c, next) => {
   if (!SAFE_METHODS.has(c.req.method)) {
     const hasBody =

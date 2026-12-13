@@ -1,19 +1,12 @@
 import { writeFile } from "node:fs/promises";
-/**
- * モック環境センサーデータ生成スクリプト
- * 30秒ごとにランダムなセンサー値を /tmp/majel_sensors.json に書き出す。
- *
- * Usage: npm run mock:sensors
- */
-
 const SENSORS_FILE =
   process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
 const INTERVAL = 30_000;
 
-let baseTemp = 22 + Math.random() * 6; // 22〜28°C
-let baseHumidity = 40 + Math.random() * 30; // 40〜70%
-let basePressure = 1005 + Math.random() * 20; // 1005〜1025 hPa
-let baseLight = 100 + Math.random() * 400; // 100〜500 lx
+let baseTemp = 22 + Math.random() * 6;
+let baseHumidity = 40 + Math.random() * 30;
+let basePressure = 1005 + Math.random() * 20;
+let baseLight = 100 + Math.random() * 400;
 
 function drift(base: number, range: number, min: number, max: number): number {
   const val = base + (Math.random() - 0.5) * range;
