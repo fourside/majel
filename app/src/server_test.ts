@@ -241,6 +241,7 @@ test("voice > a closing word gets its reply but no follow-up", async () => {
     assert.deepStrictEqual(body.skipFollowup, skip, text);
   }
   mock.restoreAll();
+});
 
 // ── 永続メモリ: HTTP の管理 API はない（管理は memory-cli.ts だけ） ──
 
