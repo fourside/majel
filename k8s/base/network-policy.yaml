@@ -11,7 +11,7 @@ spec:
 ---
 # App pod (app + sensors containers)
 # - in:  dashboard/API on 3000 (kiosk via NodePort 30000, LAN browsers)
-# - out: DNS, and HTTPS to the internet only (OpenAI, Open-Meteo).
+# - out: DNS, and HTTPS to the internet only (Gemini, Open-Meteo).
 #        Private ranges are excluded so a compromised app cannot reach
 #        other machines on the LAN.
 apiVersion: networking.k8s.io/v1

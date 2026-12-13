@@ -15,7 +15,15 @@ Phase 6 までの評価は、合成データでの採否の判定で終わった
 - app のイメージに fast path の Python（hassil 3.13.1、ハッシュ固定）を入れた
 - 発話はどこにも送らない（`LLM_PROVIDER=local` のとき外部の LLM は呼ばない）。天気の Open-Meteo への問い合わせは今と同じ
 - 永続メモリは今と同じくオフ
-- Shadow Mode は試用中は止める（同じことを本番がしているため。CPU とメモリも空ける）
+- Shadow Mode は試用中は止める（同じことを本番がしているため。CPU とメモリも空ける。`scripts/shadow/pi/stop.sh`）
+- メモリの上限は 3 GiB（同じサーバーの Shadow での最大は約 2.1 GiB: モデルの 1 GB の mmap とプロンプトのキャッシュ）
+- 起動の確認はコンテナの中から行う（kubelet の httpGet はホストの名前空間から来るので、Pod の loopback に届かない）
+
+## 反映の順番
+
+1. Shadow を止める
+2. この PR をマージする（ArgoCD が環境変数を反映。イメージは古いままなので、fast path は起動に失敗して LLM に回る。止まりはしない）
+3. すぐにイメージのタグの PR をマージする（fast path 入りのイメージになる）
 
 ## 見るもの
 
