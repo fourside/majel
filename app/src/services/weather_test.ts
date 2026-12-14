@@ -70,17 +70,17 @@ for (const [code, description] of [
   });
 }
 
-test("getWeather > after 32 places the oldest is forgotten and fetched again, the newest is not", async () => {
+test("getWeather > it remembers 32 places: the 33rd forgets only the oldest", async () => {
   const { fetch, urls } = answering(() => current(0));
   const weather = createWeather({ fetch });
   const at = (i: number) =>
     weather.getWeather({ name: "test", latitude: i, longitude: i });
-  for (let i = 0; i < 40; i++) await at(i);
-  assert.equal(urls.length, 40);
-  await at(39);
-  assert.equal(urls.length, 40);
+  for (let i = 0; i <= 32; i++) await at(i);
+  assert.equal(urls.length, 33);
+  await at(1);
+  assert.equal(urls.length, 33);
   await at(0);
-  assert.equal(urls.length, 41);
+  assert.equal(urls.length, 34);
 });
 
 test("getWeather > a cached observation is reused for 10 minutes, then fetched again", async () => {
