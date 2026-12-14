@@ -1,4 +1,5 @@
 import type { ToolDefinition } from "../tools/definitions.ts";
+import type { WeatherReading } from "../tools/receipt.ts";
 import type { EnvironmentField } from "./command.ts";
 import { FIELD_WORDS } from "./intent.ts";
 
@@ -108,23 +109,18 @@ export function normalizeFrame(
 }
 
 export function weatherSentence(
-  result: string,
+  r: WeatherReading,
   day: "今日" | "明日",
-  fallbackLocation: string,
-): string | null {
-  const r = JSON.parse(result) as Record<string, unknown>;
-  const location =
-    typeof r.location === "string" ? r.location : fallbackLocation;
+): string {
   const summary = day === "明日" ? r.tomorrow : r.today;
-  if (typeof summary === "string")
-    return `${location}の${day}は${summary}です。`;
+  if (summary !== undefined) return `${r.location}の${day}は${summary}です。`;
   if (
     day === "今日" &&
-    typeof r.weatherDescription === "string" &&
-    typeof r.temperature === "number"
+    r.weatherDescription !== undefined &&
+    r.temperature !== undefined
   )
-    return `${location}は今${r.weatherDescription}、気温は${r.temperature}度です。`;
-  return `${location}の${day}の予報は取れませんでした。`;
+    return `${r.location}は今${r.weatherDescription}、気温は${r.temperature}度です。`;
+  return `${r.location}の${day}の予報は取れませんでした。`;
 }
 
 export function plainChat(text: string): boolean {

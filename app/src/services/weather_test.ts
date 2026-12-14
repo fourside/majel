@@ -160,15 +160,13 @@ test("resolvePlace > sends only the place name to geocoding", async () => {
 });
 
 test("executeTool > get_weather refuses model coordinates (they are not in the schema)", async () => {
-  const r = JSON.parse(
-    await executeTool("get_weather", {
-      location_name: "東京",
-      latitude: 51.5,
-      longitude: -0.12,
-    }),
-  );
-  assert.equal(r.retry, true);
-  assert.match(r.error, /latitude/);
+  const r = await executeTool("get_weather", {
+    location_name: "東京",
+    latitude: 51.5,
+    longitude: -0.12,
+  });
+  assert.ok(r.kind === "invalid");
+  assert.match(r.hint, /latitude/);
 });
 
 test("executeTool > an unresolvable place becomes a question, with no weather call", async () => {
@@ -189,10 +187,9 @@ test("executeTool > an unresolvable place becomes a question, with no weather ca
   };
   try {
     _placeCache.clear();
-    const r = JSON.parse(
-      await executeTool("get_weather", { location_name: "府中" }),
-    );
-    assert.match(r.ask, /どこの府中/);
+    const r = await executeTool("get_weather", { location_name: "府中" });
+    assert.ok(r.kind === "ask");
+    assert.match(r.question, /どこの府中/);
     assert.equal(urls.length, 1);
     assert.match(urls[0]!, /geocoding/);
   } finally {

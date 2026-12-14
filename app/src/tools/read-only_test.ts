@@ -35,8 +35,8 @@ test("read-only > no tool name or arguments changes the timer or the audio", asy
       ),
       async (name, args) => {
         const before = [getTimerStatus(), getPlaybackState()];
-        const out = JSON.parse(await run(name, args)) as { error?: string };
-        assert.equal(typeof out.error, "string");
+        const receipt = await run(name, args);
+        assert.ok(receipt.kind !== "done" && receipt.kind !== "read");
         assert.deepEqual([getTimerStatus(), getPlaybackState()], before);
       },
     ),
@@ -46,8 +46,7 @@ test("read-only > no tool name or arguments changes the timer or the audio", asy
 
 test("read-only > the reads still run through the same executor", async () => {
   const run = executorFor(toolsFor("read-only"));
-  const r = JSON.parse(await run("get_current_time", {})) as {
-    datetime?: string;
-  };
-  assert.equal(typeof r.datetime, "string");
+  const r = await run("get_current_time", {});
+  assert.ok(r.kind === "read" && r.of === "time");
+  assert.equal(typeof r.data.datetime, "string");
 });

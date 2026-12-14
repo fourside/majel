@@ -40,12 +40,10 @@ test("executeTool > display tools of earlier phases are unknown, not retryable",
     "set_display_power",
     "set_display_brightness",
   ]) {
-    assert.deepStrictEqual(
-      JSON.parse(await executeTool(name, { power: false })),
-      {
-        error: `Unknown tool: ${name}`,
-      },
-    );
+    assert.deepStrictEqual(await executeTool(name, { power: false }), {
+      kind: "unknown",
+      tool: name,
+    });
   }
 });
 
@@ -87,18 +85,26 @@ test("executeTool > no tool call of any name or arguments turns the screen off",
   await executeTool("cancel_timer", {});
 });
 
-test("executeTool > unknown tool returns error", async () => {
-  const result = await executeTool("nonexistent_tool", {});
-
-  const parsed = JSON.parse(result);
-  assert.deepStrictEqual(parsed.error, "Unknown tool: nonexistent_tool");
+test("executeTool > an unknown tool is refused without running anything", async () => {
+  assert.deepStrictEqual(await executeTool("nonexistent_tool", {}), {
+    kind: "unknown",
+    tool: "nonexistent_tool",
+  });
 });
 
-test("executeTool > get_current_time returns datetime string", async () => {
-  const result = await executeTool("get_current_time", {});
+test("executeTool > stopping with nothing playing is done but changes nothing", async () => {
+  assert.deepStrictEqual(await executeTool("stop_audio", {}), {
+    kind: "done",
+    changed: false,
+    spoken: "現在、何も再生していません。",
+  });
+});
 
-  const parsed = JSON.parse(result);
-  assert.deepStrictEqual(typeof parsed.datetime, "string");
+test("executeTool > get_current_time reads a datetime string", async () => {
+  const receipt = await executeTool("get_current_time", {});
+
+  assert.ok(receipt.kind === "read" && receipt.of === "time");
+  assert.deepStrictEqual(typeof receipt.data.datetime, "string");
 });
 
 test("executeTool > set_timer converts the spoken duration in app code", async () => {
@@ -108,8 +114,10 @@ test("executeTool > set_timer converts the spoken duration in app code", async (
       label: "パスタ",
     });
 
-    assert.deepStrictEqual(JSON.parse(result), {
-      result: "パスタのタイマーを1時間30分にセットしました。",
+    assert.deepStrictEqual(result, {
+      kind: "done",
+      changed: true,
+      spoken: "パスタのタイマーを1時間30分にセットしました。",
     });
   } finally {
     await executeTool("cancel_timer", {});
@@ -122,8 +130,10 @@ test("executeTool > set_timer replaces a running timer", async () => {
 
     const result = await executeTool("set_timer", { duration: "10分" });
 
-    assert.deepStrictEqual(JSON.parse(result), {
-      result: "タイマーを10分に変更しました。",
+    assert.deepStrictEqual(result, {
+      kind: "done",
+      changed: true,
+      spoken: "タイマーを10分に変更しました。",
     });
   } finally {
     await executeTool("cancel_timer", {});
@@ -133,27 +143,22 @@ test("executeTool > set_timer replaces a running timer", async () => {
 test("executeTool > set_timer asks back when the duration is not understood", async () => {
   const result = await executeTool("set_timer", { duration: "いちじかん" });
 
-  assert.match(JSON.parse(result).error, /聞き返して/);
+  assert.ok(result.kind === "invalid");
+  assert.match(result.hint, /聞き返して/);
 });
 
 test("executeTool > get_environment returns error when no sensor data has been polled", async () => {
-  const result = await executeTool("get_environment", {});
-
-  const parsed = JSON.parse(result);
-  assert.deepStrictEqual(
-    parsed.error,
-    "環境センサーのデータが取得できませんでした。",
-  );
+  assert.deepStrictEqual(await executeTool("get_environment", {}), {
+    kind: "failed",
+    reason: "環境センサーのデータが取得できませんでした。",
+  });
 });
 
 test("executeTool > invalid arguments are rejected before running the tool", async () => {
-  assert.deepStrictEqual(
-    JSON.parse(await executeTool("set_timer", { duration: 5 })),
-    {
-      error: "duration は string で指定してください。",
-      retry: true,
-    },
-  );
+  assert.deepStrictEqual(await executeTool("set_timer", { duration: 5 }), {
+    kind: "invalid",
+    hint: "duration は string で指定してください。",
+  });
 });
 
 const timer = toolDefinitions.find((t) => t.name === "set_timer")!;

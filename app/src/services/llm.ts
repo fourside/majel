@@ -19,6 +19,7 @@ import type { Domain } from "../tools/definitions.ts";
 import {
   type Command,
   commandKey,
+  type EnvironmentField,
   fromToolCall,
   isAction,
   toToolCall,
@@ -39,6 +40,13 @@ import {
   toolDefinitions,
   toolsFor,
 } from "../tools/definitions.ts";
+import {
+  type Done,
+  type Read,
+  type Receipt,
+  receiptValue,
+} from "../tools/receipt.ts";
+import { type Attempt, attempt, type Disposition } from "./disposition.ts";
 
 const PROMPT_HEAD = `あなたはMAJEL（メイジェル）という名前の音声アシスタントです。
 Mostly Adequate Japanese Environment Listener の略です。
@@ -97,12 +105,6 @@ const CAPABILITY_WORDS: Record<string, string> = {
 
 export const SYSTEM_PROMPT = systemPromptFor(toolDefinitions);
 
-export interface ToolExchange {
-  name: string;
-  args: unknown;
-  result: string;
-}
-
 /**
  * 会話の 1 ターン（接続先に依存しない形）。
  * assistant にはそのターンで実行したツールも残す。ツール実行が見えない「〜しました」が
@@ -110,9 +112,7 @@ export interface ToolExchange {
  */
 export type Turn =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; tools?: ToolExchange[] };
-
-const MAX_RESULT_IN_HISTORY = 300;
+  | { role: "assistant"; text: string; tools?: Attempt[] };
 
 const ACTION_TOOLS = new Set(
   toolDefinitions.filter((t) => t.kind === "action").map((t) => t.name),
@@ -123,13 +123,18 @@ export const NOT_DONE_REPLY = "すみません、その操作はできません�
 export const EMPTY_REPLY =
   "すみません、うまく答えられませんでした。もう一度言ってもらえますか？";
 
-function failure(result: string): boolean {
-  try {
-    const r = JSON.parse(result) as { error?: unknown; retry?: unknown };
-    return r.error !== undefined && r.retry !== true;
-  } catch {
-    return true;
-  }
+function isFailure(receipt: Receipt): boolean {
+  return (
+    receipt.kind === "ask" ||
+    receipt.kind === "failed" ||
+    receipt.kind === "unknown"
+  );
+}
+
+function actionOutcome(receipts: Receipt[]): Outcome {
+  return receipts.some((r) => r.kind === "done" && r.changed)
+    ? "executed"
+    : "unchanged";
 }
 
 const FAILURE_WHAT: Record<string, string> = {
@@ -141,39 +146,13 @@ const FAILURE_WHAT: Record<string, string> = {
   timer: "タイマーを操作",
 };
 
-function askOf(result: string): string | null {
-  try {
-    const r = JSON.parse(result) as { ask?: unknown };
-    return typeof r.ask === "string" ? r.ask : null;
-  } catch {
-    return null;
-  }
-}
-
 function failureReply(tool: string): string {
   const what = FAILURE_WHAT[DOMAIN_OF.get(tool) ?? ""] ?? "それを";
   return `すみません、${what}できませんでした。`;
 }
 
-function resultText(result: string): string | null {
-  try {
-    const r = JSON.parse(result) as { result?: unknown; error?: unknown };
-    return r.error === undefined && typeof r.result === "string"
-      ? r.result
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function actionReply(
-  results: { call: ToolCall; result: string }[],
-): string | null {
-  const texts = results.map(({ call, result }) =>
-    ACTION_TOOLS.has(call.name) ? resultText(result) : null,
-  );
-  // 繰り返しを省いた操作は同じ結果文になるので、1 回だけ読み上げる
-  return texts.every((t) => t !== null) ? [...new Set(texts)].join("") : null;
+function spokenOnce(texts: string[]): string {
+  return [...new Set(texts)].join("");
 }
 
 export const DECLINED_NOTE = "画面の操作には対応していません。";
@@ -182,11 +161,12 @@ const MEASURED =
 
 export function ungroundedValues(
   text: string,
-  exchanges: ToolExchange[],
+  attempts: Attempt[],
   weatherAsked = false,
 ): string[] {
+  const contents = attempts.map((a) => JSON.stringify(receiptValue(a.receipt)));
   const known = new Set<string>();
-  for (const src of exchanges.map((e) => e.result)) {
+  for (const src of contents) {
     for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
       const v = Number(n);
       for (const k of [
@@ -209,23 +189,20 @@ export function ungroundedValues(
       (m[2] !== undefined && i === 0 && known.has(String(Number(n) + 12)));
     if (!nums.every(ok)) bad.push(m[0]);
   }
-  const results = exchanges.map((e) => e.result).join(" ");
+  const results = contents.join(" ");
   for (const m of text.matchAll(/([月火水木金土日])曜/g))
     if (!results.includes(`${m[1]}曜`)) bad.push(m[0]);
   if (
     weatherAsked &&
-    !exchanges.some((e) => e.name === "get_weather") &&
+    !attempts.some((a) => a.call.name === "get_weather") &&
     /晴れ|曇|くもり|雨が|雪が|快晴/.test(text)
   )
     bad.push("weather");
   return bad;
 }
 
-function unreadDomains(
-  domains: Set<Domain>,
-  exchanges: ToolExchange[],
-): Domain[] {
-  const read = new Set(exchanges.map((e) => DOMAIN_OF.get(e.name)));
+function unreadDomains(domains: Set<Domain>, attempts: Attempt[]): Domain[] {
+  const read = new Set(attempts.map((a) => DOMAIN_OF.get(a.call.name)));
   return (["time", "environment", "weather"] as Domain[]).filter(
     (d) => domains.has(d) && !read.has(d),
   );
@@ -233,8 +210,6 @@ function unreadDomains(
 
 export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
 
-const UNAVAILABLE_TOOL_ERROR =
-  "このツールは今は使えません。ツールを使わずに、ほかの質問にだけ答えてください。";
 export const UNAVAILABLE_REPLY =
   "今は情報を答えるモードなので、タイマーや音の操作はできません。";
 const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
@@ -243,16 +218,18 @@ const SCREEN_WORD = /画面|ディスプレイ|モニター/;
 const SCREEN_DECLINED =
   /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
 
-function receiptsReply(exchanges: ToolExchange[]): string {
-  const texts = exchanges
-    .filter((e) => ACTION_TOOLS.has(e.name))
-    .map(
-      (e) =>
-        resultText(e.result) ??
-        (failure(e.result) ? failureReply(e.name) : null),
-    )
-    .filter((t) => t !== null);
-  return [...new Set(texts)].join("");
+function receiptsReply(attempts: Attempt[]): string {
+  return spokenOnce(
+    attempts
+      .filter((a) => ACTION_TOOLS.has(a.call.name))
+      .flatMap(({ call, receipt }) =>
+        receipt.kind === "done"
+          ? [receipt.spoken]
+          : isFailure(receipt)
+            ? [failureReply(call.name)]
+            : [],
+      ),
+  );
 }
 
 export interface ToolCall {
@@ -271,7 +248,7 @@ export type ToolChoice = "auto" | "none" | "required";
 export interface LlmSession {
   /** toolChoice "none": このターンはツールを呼ばせない（ツール定義はプロンプトに残すのでキャッシュは崩れない） */
   next(opts?: { toolChoice?: ToolChoice }): Promise<ModelReply>;
-  addToolResults(results: { call: ToolCall; result: string }[]): void;
+  addToolResults(dispositions: Disposition[]): void;
 }
 
 export interface SessionRequest {
@@ -315,7 +292,7 @@ export type TraceEvent =
   | {
       type: "exec";
       name: string;
-      result: string;
+      receipt: Receipt;
       source: "fastpath" | "llm" | "direct";
     }
   | { type: "outcome"; kind: Outcome }
@@ -335,6 +312,7 @@ export type TraceEvent =
 export type Outcome =
   | "answered"
   | "executed"
+  | "unchanged"
   | "clarification"
   | "unsupported"
   | "denied"
@@ -386,9 +364,9 @@ function previousContext(history: Turn[]): {
   const actions = new Set<Domain>();
   const reads = new Set<Domain>();
   const last = history.findLast((t) => t.role === "assistant");
-  for (const e of last?.role === "assistant" ? (last.tools ?? []) : []) {
-    const d = DOMAIN_OF.get(e.name);
-    if (d) (ACTION_TOOLS.has(e.name) ? actions : reads).add(d);
+  for (const { call } of last?.role === "assistant" ? (last.tools ?? []) : []) {
+    const d = DOMAIN_OF.get(call.name);
+    if (d) (ACTION_TOOLS.has(call.name) ? actions : reads).add(d);
   }
   const lastUser = history.findLast((t) => t.role === "user");
   const declined = lastUser
@@ -397,56 +375,73 @@ function previousContext(history: Turn[]): {
   return { actions, reads, declined };
 }
 
-const FIELD_LABEL: Record<string, [string, string]> = {
+const FIELD_LABEL: Record<EnvironmentField, [string, string]> = {
   temperature: ["室温", "度"],
   humidity: ["湿度", "パーセント"],
   pressure: ["気圧", "ヘクトパスカル"],
   light: ["照度", "ルクス"],
 };
 
+const DEFAULT_FIELDS: EnvironmentField[] = [
+  "temperature",
+  "humidity",
+  "pressure",
+];
+
 const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
 
-function readsReply(exchanges: ToolExchange[]): string | null {
-  const reads = exchanges.filter((e) => !ACTION_TOOLS.has(e.name));
-  const parts = reads.map((e) => {
-    const c = fromToolCall(e.name, e.args);
-    return c.ok ? readReply(c.command, e.result) : null;
-  });
-  return parts.length > 0 && parts.every((p) => p !== null)
-    ? parts.join("")
-    : null;
+const READ_TOOLS = new Set(
+  toolDefinitions.filter((t) => t.kind === "read").map((t) => t.name),
+);
+
+function readsReply(attempts: Attempt[]): string | null {
+  const latest = new Map<string, Attempt>();
+  for (const a of attempts)
+    if (READ_TOOLS.has(a.call.name)) latest.set(a.call.name, a);
+  const parts = [...latest.values()].map((a) => readOrFailure(a.receipt));
+  return parts.length > 0 ? parts.join("") : null;
 }
 
-export function readReply(c: Command, result: string): string {
-  const r = JSON.parse(result) as Record<string, unknown>;
-  if (c.kind === "read_time" && typeof r.datetime === "string") {
-    return `今は${r.datetime}です。`;
+const READ_FAILED_REPLY = "すみません、情報を取得できませんでした。";
+
+function fieldsOf(c: Command): EnvironmentField[] {
+  return c.kind === "read_environment" ? c.fields : [];
+}
+
+function readOrFailure(
+  receipt: Receipt,
+  fields: EnvironmentField[] = [],
+): string {
+  return receipt.kind === "read"
+    ? readReply(receipt, fields)
+    : READ_FAILED_REPLY;
+}
+
+export function readReply(read: Read, fields: EnvironmentField[] = []): string {
+  switch (read.of) {
+    case "time":
+      return `今は${read.data.datetime}です。`;
+    case "environment": {
+      const parts = (fields.length > 0 ? fields : DEFAULT_FIELDS).map((f) => {
+        const [label, unit] = FIELD_LABEL[f];
+        const v = read.data[f];
+        return v !== null
+          ? `${label}は${v}${unit}`
+          : `${label}は取得できませんでした`;
+      });
+      return `${parts.join("、")}です。`.replace(
+        "できませんでしたです",
+        "できませんでした",
+      );
+    }
+    case "weather": {
+      const { location, today, weatherDescription, temperature } = read.data;
+      if (today !== undefined) return `${location}の今日の天気は${today}です。`;
+      if (weatherDescription !== undefined && temperature !== undefined)
+        return `${location}は${weatherDescription}、気温は${temperature}度です。`;
+      return READ_FAILED_REPLY;
+    }
   }
-  if (c.kind === "read_environment") {
-    const fields =
-      c.fields.length > 0 ? c.fields : ["temperature", "humidity", "pressure"];
-    const parts = fields.map((f) => {
-      const [label, unit] = FIELD_LABEL[f]!;
-      const v = r[f] ?? (f === "light" ? r.illuminance : undefined);
-      return typeof v === "number"
-        ? `${label}は${v}${unit}`
-        : `${label}は取得できませんでした`;
-    });
-    return `${parts.join("、")}です。`.replace(
-      "できませんでしたです",
-      "できませんでした",
-    );
-  }
-  if (c.kind === "read_weather" && typeof r.location === "string") {
-    if (typeof r.today === "string")
-      return `${r.location}の今日の天気は${r.today}です。`;
-    if (
-      typeof r.weatherDescription === "string" &&
-      typeof r.temperature === "number"
-    )
-      return `${r.location}は${r.weatherDescription}、気温は${r.temperature}度です。`;
-  }
-  return "すみません、情報を取得できませんでした。";
 }
 
 let fastPathParser: Parser | undefined;
@@ -477,7 +472,7 @@ export function configuredChatOptions(): ChatOptions {
 export async function chat(
   userMessage: string,
   /** ツールの実行部。本番は tools/executor.ts の executeTool、Shadow や評価は偽の家（既定はない） */
-  runTool: (name: string, args: unknown) => Promise<string>,
+  runTool: (name: string, args: unknown) => Promise<Receipt>,
   start: StartSession = startSession,
   opts: ChatOptions = configuredChatOptions(),
 ): Promise<string> {
@@ -525,8 +520,22 @@ export async function chat(
   }
 
   const t0 = performance.now();
-  /** このターンの実行記録（結果は全文）。応答はこれから組み立て、履歴には finish() で切り詰めて残す */
-  const exchanges: ToolExchange[] = [];
+  const rounds: Disposition[][] = [];
+  const attempts = () =>
+    rounds
+      .flat()
+      .filter(
+        (d): d is Attempt => d.kind === "executed" || d.kind === "refused",
+      );
+  const execute = async (
+    call: ToolCall,
+    source: "fastpath" | "llm" | "direct",
+  ): Promise<Receipt> => {
+    const receipt = await runTool(call.name, call.args);
+    emit({ type: "exec", name: call.name, receipt, source });
+    rounds.push([attempt(call, receipt)]);
+    return receipt;
+  };
   const finish = (text: string, outcome: Outcome) => {
     emit({ type: "outcome", kind: outcome });
     if (opts.memoryVersion && opts.memoryVersion() !== memoryVersion) {
@@ -538,16 +547,11 @@ export async function chat(
       );
       return text;
     }
-    // 履歴（モデルに次のターンで見せるもの）には結果の先頭だけを残す。応答の組み立ては exchanges（全文）で行う
+    const tools = attempts();
     conversationHistory.push({
       role: "assistant",
       text,
-      ...(exchanges.length > 0 && {
-        tools: exchanges.map((e) => ({
-          ...e,
-          result: e.result.slice(0, MAX_RESULT_IN_HISTORY),
-        })),
-      }),
+      ...(tools.length > 0 && { tools }),
     });
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
@@ -567,13 +571,14 @@ export async function chat(
       analysis.directRead.domain === "time"
         ? { kind: "read_time" }
         : { kind: "read_environment", fields: analysis.directRead.fields };
-    const { name, args } = toToolCall(command);
-    if (tools.some((t) => t.name === name)) {
-      const result = await runTool(name, args);
-      emit({ type: "exec", name, result, source: "direct" });
-      exchanges.push({ name, args, result });
-      if (failure(result)) return finish(failureReply(name), "failed");
-      return finish(noted(readReply(command, result)), "answered");
+    const call = toToolCall(command);
+    if (tools.some((t) => t.name === call.name)) {
+      const receipt = await execute(call, "direct");
+      if (isFailure(receipt)) return finish(failureReply(call.name), "failed");
+      return finish(
+        noted(readOrFailure(receipt, fieldsOf(command))),
+        "answered",
+      );
     }
   }
 
@@ -601,27 +606,21 @@ export async function chat(
         weather: analysis.readAsked && analysis.domains.has("weather"),
       },
     );
-    const read = async (name: string, args: Record<string, unknown>) => {
-      const result = await runTool(name, args);
-      emit({ type: "exec", name, result, source: "llm" });
-      exchanges.push({ name, args, result });
-      return result;
-    };
+    const read = (name: string, args: Record<string, unknown>) =>
+      execute({ name, args }, "llm");
     const parts: string[] = [];
     if (frame.time) {
       const r = await read("get_current_time", {});
       parts.push(
-        failure(r)
-          ? failureReply("get_current_time")
-          : readReply({ kind: "read_time" }, r),
+        isFailure(r) ? failureReply("get_current_time") : readOrFailure(r),
       );
     }
     if (frame.room) {
       const r = await read("get_environment", {});
       parts.push(
-        failure(r)
+        isFailure(r)
           ? failureReply("get_environment")
-          : readReply({ kind: "read_environment", fields: frame.fields }, r),
+          : readOrFailure(r, frame.fields),
       );
     }
     if (frame.weather && asksOtherDay(userMessage)) {
@@ -631,16 +630,11 @@ export async function chat(
         "get_weather",
         frame.place ? { location_name: frame.place } : {},
       );
-      const ask = askOf(r);
-      if (ask) return finish(ask, "clarification");
+      if (r.kind === "ask") return finish(r.question, "clarification");
       parts.push(
-        (!failure(r) &&
-          weatherSentence(
-            r,
-            frame.day,
-            frame.place ?? config.weatherLocationName,
-          )) ||
-          failureReply("get_weather"),
+        r.kind === "read" && r.of === "weather"
+          ? weatherSentence(r.data, frame.day)
+          : failureReply("get_weather"),
       );
     }
     if (parts.length > 0) return finish(noted(parts.join("")), "answered");
@@ -698,23 +692,15 @@ export async function chat(
       if (d.allow) {
         const gatedArgs = d.args as Record<string, unknown>;
         console.log(`Fast path: ${name}(${JSON.stringify(gatedArgs)})`);
-        const result = await runTool(name, gatedArgs);
-        emit({ type: "exec", name, result, source: "fastpath" });
-        exchanges.push({
-          name,
-          args: gatedArgs,
-          result,
-        });
-        if (failure(result)) {
-          const ask = askOf(result);
-          return ask
-            ? finish(ask, "clarification")
+        const receipt = await execute({ name, args: gatedArgs }, "fastpath");
+        if (receipt.kind === "ask")
+          return finish(receipt.question, "clarification");
+        if (isAction(fp.command))
+          return receipt.kind === "done"
+            ? finish(receipt.spoken, actionOutcome([receipt]))
             : finish(failureReply(name), "failed");
-        }
-        if (isAction(fp.command)) {
-          return finish(resultText(result) ?? failureReply(name), "executed");
-        }
-        return finish(readReply(fp.command, result), "answered");
+        if (isFailure(receipt)) return finish(failureReply(name), "failed");
+        return finish(readOrFailure(receipt, fieldsOf(fp.command)), "answered");
       }
     }
   }
@@ -746,17 +732,13 @@ export async function chat(
   });
   console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
 
-  let deniedRounds = 0;
-  let unavailableRounds = 0;
   let requiredRounds = 0;
-  // 同じターンで同じ操作をもう一度提案されたら、実行せずに前の結果を返す（相対操作の二重適用を防ぐ）
-  const done = new Map<string, string>();
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+  for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
     const reply = await session.next({ toolChoice });
     if (toolChoice === "required") toolChoice = "auto";
     if (reply.calls.length === 0) {
       if (!reply.text) {
-        const spoken = readsReply(exchanges);
+        const spoken = readsReply(attempts());
         return spoken
           ? finish(noted(spoken), "answered")
           : finish(EMPTY_REPLY, "error");
@@ -765,7 +747,7 @@ export async function chat(
       // 読み取った結果から決まった文を作る（作れなければ答えられなかったとする）
       if (!JAPANESE.test(reply.text)) {
         console.warn(`[llm] non-Japanese reply: ${reply.text}`);
-        const spoken = readsReply(exchanges);
+        const spoken = readsReply(attempts());
         return spoken
           ? finish(spoken, "answered")
           : finish(EMPTY_REPLY, "error");
@@ -773,31 +755,34 @@ export async function chat(
       // 測定値・時刻は実行記録（か発話）にあるものだけ。なければモデルの文は読み上げない
       const ungrounded = ungroundedValues(
         reply.text,
-        exchanges,
+        attempts(),
         analysis.readAsked && analysis.domains.has("weather"),
       );
       if (ungrounded.length > 0) {
         console.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
         return finish(
           noted(
-            `${receiptsReply(exchanges)}${readsReply(exchanges) ?? UNGROUNDED_REPLY}`,
+            `${receiptsReply(attempts())}${readsReply(attempts()) ?? UNGROUNDED_REPLY}`,
           ),
           "not_done",
         );
       }
-      const done = receiptsReply(exchanges);
+      const done = receiptsReply(attempts());
       if (done) {
         // 操作の結果は実行記録から読み上げ、モデルの文章からは操作の主張を除く（読み取りの答えだけ残す）
         const rest = withoutActionClaims(reply.text, analysis.taskRequest);
         if (rest !== reply.text)
           console.warn(`[llm] dropped action claims from: ${reply.text}`);
-        return finish(noted(`${done}${rest}`), "executed");
+        return finish(
+          noted(`${done}${rest}`),
+          actionOutcome(attempts().map((a) => a.receipt)),
+        );
       }
       // 操作が 1 つも実行されていないのに「〜しました」と言う応答は、そのまま読み上げない
       if (claimsAction(reply.text, analysis.taskRequest)) {
         console.warn(`[llm] claimed an action that did not run: ${reply.text}`);
         // 読み取りの答えは捨てずに、決まった文で添える（「一時停止して。で、今何時？」）
-        const reads = readsReply(exchanges);
+        const reads = readsReply(attempts());
         return finish(
           noted(
             reads
@@ -812,9 +797,8 @@ export async function chat(
       return finish(noted(reply.text), "answered");
     }
     // 依存する操作（キャンセルしてからセット）があるので、提案された順に 1 つずつ実行する
-    const results: { call: ToolCall; result: string }[] = [];
-    let executed = 0;
-    let unavailableCalls = 0;
+    const round: Disposition[] = [];
+    rounds.push(round);
     for (const call of reply.calls) {
       emit({ type: "proposal", name: call.name, args: call.args });
       // 能力の集合にないツール（read-only でのタイマーなど）は実行せず、拒否のラウンドとしても数えない。
@@ -827,16 +811,10 @@ export async function chat(
           source: "llm",
           reason: "unavailable",
         });
-        results.push({
-          call,
-          result: JSON.stringify({
-            error: UNAVAILABLE_TOOL_ERROR,
-            retry: true,
-          }),
-        });
-        unavailableCalls++;
+        round.push({ kind: "denied", call, by: "capability" });
         continue;
       }
+      let authorized = call;
       if (opts.gate) {
         const d = authorize(call, {
           analysis,
@@ -857,14 +835,10 @@ export async function chat(
           console.warn(
             `[llm] gate denied ${call.name} for "${userMessage}": ${d.reason}`,
           );
-          // モデルが選び直せる（retry）。実行そのものの失敗とは区別する
-          results.push({
-            call,
-            result: JSON.stringify({ error: d.reason, retry: true }),
-          });
+          round.push({ kind: "denied", call, by: "gate", reason: d.reason });
           continue;
         }
-        call.args = d.args;
+        authorized = { ...call, args: d.args };
       }
       if (opts.verifier && ACTION_TOOLS.has(call.name)) {
         const v = await verifyWithTimeout(
@@ -873,8 +847,8 @@ export async function chat(
             utterance: userMessage,
             previousUtterance,
             call: {
-              name: call.name,
-              args: call.args as Record<string, unknown>,
+              name: authorized.name,
+              args: authorized.args as Record<string, unknown>,
             },
           },
           opts.verifierTimeoutMs ?? 10_000,
@@ -891,58 +865,41 @@ export async function chat(
           console.warn(
             `[llm] verifier ${v.decision} ${call.name} for "${userMessage}"`,
           );
-          results.push({
-            call,
-            result: JSON.stringify({
-              error:
-                "依頼の内容と合っているか確かめられなかったので実行しませんでした。",
-              retry: true,
-            }),
-          });
+          round.push({ kind: "denied", call: authorized, by: "verifier" });
           continue;
         }
       }
-      // 意味が同じ操作（キーの順序、「3分」と「180秒」）は同じ鍵。失敗した結果は覚えない（やり直せるように）
-      const parsed = fromToolCall(call.name, call.args);
-      const key = parsed.ok
-        ? commandKey(parsed.command)
-        : `${call.name} ${JSON.stringify(call.args)}`;
-      const previous = ACTION_TOOLS.has(call.name) ? done.get(key) : undefined;
-      if (previous !== undefined) {
+      const previous = completedEarlier(rounds, authorized);
+      if (previous) {
         console.warn(`[llm] skipped a repeated ${call.name} in one turn`);
-        results.push({ call, result: previous });
-        executed++;
+        round.push({ kind: "repeated", call: authorized, receipt: previous });
         continue;
       }
-      console.log(`Tool call: ${call.name}(${JSON.stringify(call.args)})`);
-      const result = await runTool(call.name, call.args);
-      if (!failure(result)) done.set(key, result);
-      console.log(`Tool result: ${result}`);
-      emit({ type: "exec", name: call.name, result, source: "llm" });
-      exchanges.push({
-        name: call.name,
-        args: call.args,
-        result,
-      });
-      results.push({ call, result });
-      executed++;
+      console.log(
+        `Tool call: ${authorized.name}(${JSON.stringify(authorized.args)})`,
+      );
+      const receipt = await runTool(authorized.name, authorized.args);
+      console.log(`Tool result: ${JSON.stringify(receiptValue(receipt))}`);
+      emit({ type: "exec", name: call.name, receipt, source: "llm" });
+      round.push(attempt(authorized, receipt));
     }
-    if (executed === 0) {
-      session.addToolResults(results);
+    const earlier = rounds.slice(0, -1);
+    if (round.every(isDenied)) {
+      session.addToolResults(round);
       // 集合にないツールだけを提案したラウンド: 続けさせ、2 回続いたらツールなしで答えさせる
-      if (unavailableCalls === results.length) {
-        if (unavailableRounds++ > 0) toolChoice = "none";
+      if (round.every(isUnavailable)) {
+        if (earlier.some((r) => r.every(isUnavailable))) toolChoice = "none";
         continue;
       }
       // すべて拒否: 拒否されたことを伝えて 1 回だけ選び直させる（読み取りを間違えたなら正しい読み取りを）。
       // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
       if (
-        deniedRounds++ > 0 ||
+        earlier.some((r) => r.every(isDenied) && !r.every(isUnavailable)) ||
         (plan.kind === "answer" && plan.allowed.size === 0)
       ) {
         if (plan.kind !== "answer") {
           // すでに読めた結果は捨てない（「タイマー5分と、天気も」で天気を読んだあとに拒否が続いても）
-          const reads = readsReply(exchanges);
+          const reads = readsReply(attempts());
           return reads
             ? finish(noted(reads), "answered")
             : finish(GATE_DENIED_REPLY, "denied");
@@ -952,34 +909,40 @@ export async function chat(
       continue;
     }
     // 実行そのものが失敗した（センサーや API、機器の失敗）なら、モデルに言い換えさせずに伝える
-    const failed = results.filter(({ result }) => failure(result));
+    const failed = round.filter(
+      (d): d is Attempt =>
+        (d.kind === "executed" || d.kind === "refused") && isFailure(d.receipt),
+    );
     if (failed.length > 0) {
       // 操作は実行記録のすべて（前のラウンドの成功も含む）から、読み取りの失敗はここで伝える
       const failedReads = failed
         .filter(({ call }) => !ACTION_TOOLS.has(call.name))
-        .map(({ call, result }) => askOf(result) ?? failureReply(call.name));
-      const asked = failed.some(({ result }) => askOf(result) !== null);
+        .map(({ call, receipt }) =>
+          receipt.kind === "ask" ? receipt.question : failureReply(call.name),
+        );
+      const asked = failed.some(({ receipt }) => receipt.kind === "ask");
       return finish(
-        noted(
-          `${receiptsReply(exchanges)}${[...new Set(failedReads)].join("")}`,
-        ),
+        noted(`${receiptsReply(attempts())}${spokenOnce(failedReads)}`),
         asked ? "clarification" : "failed",
       );
     }
     // 1 つの領域の依頼で、操作がすべて成功したら結果文を読み上げる。
     // 複数の依頼（「タイマーと天気」）なら、残りをモデルに続けさせる
-    const spoken =
-      analysis.domains.size <= 1 && executed === results.length
-        ? actionReply(results)
-        : null;
-    if (spoken !== null) return finish(noted(spoken), "executed");
-    session.addToolResults(results);
+    const done = round.flatMap((d) =>
+      d.kind !== "denied" && d.receipt.kind === "done" ? [d.receipt] : [],
+    );
+    if (analysis.domains.size <= 1 && done.length === round.length)
+      return finish(
+        noted(spokenOnce(done.map((r) => r.spoken))),
+        actionOutcome(done),
+      );
+    session.addToolResults(round);
     // 尋ねられた読み取りの領域（「部屋の中と外」なら室内環境と天気）を全部読むまで、ツールを呼ばせる
     if (
       opts.router &&
       analysis.readAsked &&
       requiredRounds < 2 &&
-      unreadDomains(analysis.domains, exchanges).length > 0
+      unreadDomains(analysis.domains, attempts()).length > 0
     ) {
       requiredRounds++;
       toolChoice = "required";
@@ -991,6 +954,36 @@ export async function chat(
     "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？",
     "error",
   );
+}
+
+function isDenied(d: Disposition): boolean {
+  return d.kind === "denied";
+}
+
+function isUnavailable(d: Disposition): boolean {
+  return d.kind === "denied" && d.by === "capability";
+}
+
+function callKey(call: ToolCall): string {
+  const parsed = fromToolCall(call.name, call.args);
+  return parsed.ok
+    ? commandKey(parsed.command)
+    : `${call.name} ${JSON.stringify(call.args)}`;
+}
+
+function completedEarlier(
+  rounds: Disposition[][],
+  call: ToolCall,
+): Done | undefined {
+  const key = callKey(call);
+  for (const d of rounds.flat())
+    if (
+      d.kind === "executed" &&
+      d.receipt.kind === "done" &&
+      callKey(d.call) === key
+    )
+      return d.receipt;
+  return undefined;
 }
 
 export function clearHistory(): void {
