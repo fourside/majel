@@ -240,7 +240,7 @@ function answerOf(result: Ran, declines: Declines): Answer {
         declines.unavailable ? reads : `${NOT_DONE_REPLY}${reads}`,
       );
     case "ungrounded":
-      return reads ? answered(reads) : { text: UNGROUNDED_REPLY, undone: true };
+      return reads ? answered(reads) : rest(UNGROUNDED_REPLY);
     case "unanswered":
     case "tooComplex": {
       const fallback =

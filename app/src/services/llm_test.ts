@@ -2328,10 +2328,7 @@ test("turn result > every action that ran is spoken, and the outcome says whethe
         RG,
       ),
       {
-        reply:
-          ending.text === "気温は99度です。"
-            ? `${TIMER_SET}${UNGROUNDED_REPLY}`
-            : `${TIMER_SET}${REST_REPLY}`,
+        reply: `${TIMER_SET}${REST_REPLY}`,
         outcome: "partial",
       },
       ending.text,
@@ -2370,6 +2367,23 @@ test("turn result > every action that ran is spoken, and the outcome says whethe
       outcome: "executed",
     },
   );
+});
+
+test("turn result > a domain that was only negated or mentioned is not left undone", async () => {
+  for (const text of [
+    "音楽は止めないで、天気教えて",
+    "天気教えて、タイマーはいらないよ",
+  ])
+    assert.deepEqual(
+      await turnOf(
+        text,
+        { get_weather: SUNNY },
+        [call("get_weather"), say("Sure.")],
+        RG,
+      ),
+      { reply: SUNNY_REPLY, outcome: "answered" },
+      text,
+    );
 });
 
 test("turn result > a model sentence saying the very action that ran could not be done is dropped; other failures are kept", async () => {

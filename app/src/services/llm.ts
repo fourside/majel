@@ -17,7 +17,7 @@ import {
   type SemanticVerifier,
   verifyWithTimeout,
 } from "./verifier.ts";
-import type { DirectRead } from "./intent.ts";
+import type { Analysis, DirectRead } from "./intent.ts";
 import {
   allowedBy,
   type Asked,
@@ -726,9 +726,25 @@ function unproposed(t: Turn, rounds: readonly Disposition[][]): Domain[] {
     }),
   );
   const unavailable = unavailableDomains(t.heard.analysis, t.capabilities.mode);
-  return [...t.heard.analysis.domains].filter(
+  return requested(t.heard.analysis).filter(
     (d) => !proposed.has(d) && !unavailable.includes(d),
   );
+}
+
+function requested(a: Analysis): Domain[] {
+  const reads = [...a.readsAsked];
+  if (a.canAct.kind === "no") return reads;
+  const { except } = a.canAct;
+  const timer =
+    a.domains.has("timer") &&
+    (a.lastDuration !== null || (a.stopsTimer && !except.has("cancel_timer")));
+  const audio =
+    a.domains.has("audio") && a.audioOp !== null && !except.has(a.audioOp);
+  return [
+    ...reads,
+    ...(timer ? (["timer"] as const) : []),
+    ...(audio ? (["audio"] as const) : []),
+  ];
 }
 
 async function runRound(
