@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApiRoutes } from "./api.ts";
+import { capabilitiesFor } from "../tools/executor.ts";
 import {
   type LlmSession,
   type LocalSessionRequest,
@@ -11,7 +12,10 @@ import {
 function voiceRoutes(answer: (req: LocalSessionRequest) => Promise<string>) {
   const requests: LocalSessionRequest[] = [];
   const phases: string[] = [];
+  const room = () => ({ reading: null, lightHistory: [] });
   const routes = createApiRoutes({
+    capabilities: capabilitiesFor("full", { sensors: room }),
+    sensors: room,
     provider: {
       kind: "local",
       start: (req): LlmSession => {

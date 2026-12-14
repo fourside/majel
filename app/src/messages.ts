@@ -4,10 +4,10 @@ export type TimerStatus =
   | { kind: "ringing" };
 
 export interface SensorReport {
-  temperature: number;
-  humidity: number;
-  pressure: number;
-  light: number;
+  temperature: number | null;
+  humidity: number | null;
+  pressure: number | null;
+  light: number | null;
   lightHistory: number[];
 }
 
@@ -31,13 +31,16 @@ const isFields = (value: unknown): value is Fields =>
 const isNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
+const isMeasurement = (value: unknown): value is number | null =>
+  value === null || isNumber(value);
+
 function sensorReport(data: Fields): SensorReport | null {
   const { temperature, humidity, pressure, light, lightHistory } = data;
   if (
-    !isNumber(temperature) ||
-    !isNumber(humidity) ||
-    !isNumber(pressure) ||
-    !isNumber(light) ||
+    !isMeasurement(temperature) ||
+    !isMeasurement(humidity) ||
+    !isMeasurement(pressure) ||
+    !isMeasurement(light) ||
     !Array.isArray(lightHistory) ||
     !lightHistory.every(isNumber)
   )

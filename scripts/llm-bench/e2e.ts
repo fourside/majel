@@ -9,8 +9,9 @@ if (process.argv.includes("--help")) {
 const { chat } = await import("../../app/src/services/llm.ts");
 const { NEW_CONVERSATION, record } = await import("../../app/src/services/conversation.ts");
 const { capabilitiesFor } = await import("../../app/src/tools/executor.ts");
+const NO_ROOM = { sensors: () => ({ reading: null, lightHistory: [] }) };
 const { cancelTimer } = await import("../../app/src/services/timer.ts");
-const capabilities = capabilitiesFor("full");
+const capabilities = capabilitiesFor("full", NO_ROOM);
 
 const turns = [
   "おはよう",

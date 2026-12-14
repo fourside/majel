@@ -23,7 +23,9 @@ import {
   stop,
 } from "../services/audio-player.ts";
 
-const readOnly = capabilitiesFor("read-only");
+const NO_ROOM = { sensors: () => ({ reading: null, lightHistory: [] }) };
+
+const readOnly = capabilitiesFor("read-only", NO_ROOM);
 
 test("read-only > only time, room environment and weather", () => {
   assert.deepEqual(
@@ -161,7 +163,7 @@ async function withFakeMpv<T>(
 }
 
 test("read-only > its executor changes neither the timer nor the audio, from any state, even for an action authorized in full mode", async () => {
-  const full = capabilitiesFor("full");
+  const full = capabilitiesFor("full", NO_ROOM);
   await withFakeMpv(async (listening) => {
     for (const [timer, audio] of [
       [false, "idle"],
@@ -201,7 +203,7 @@ test("read-only > mutating the exposed tool list cannot make its executor run an
   exposed.push(TOOL.set_timer);
   const authorized = admitWithoutGate(
     { kind: "set_timer", seconds: 60, label: null },
-    capabilitiesFor("full"),
+    capabilitiesFor("full", NO_ROOM),
   );
   assert.ok(authorized);
   const receipt = await readOnly.run(authorized);
@@ -212,7 +214,7 @@ test("read-only > mutating the exposed tool list cannot make its executor run an
 
 test("executor > a plain object shaped like an authorized command is refused, and so is a fake capability set", async () => {
   cancelTimer();
-  const full = capabilitiesFor("full");
+  const full = capabilitiesFor("full", NO_ROOM);
   const forged = {
     command: { kind: "set_timer", seconds: 60, label: null },
   } as unknown as Authorized;

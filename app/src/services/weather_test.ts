@@ -54,6 +54,8 @@ import { capabilitiesFor } from "../tools/executor.ts";
 import { parseCall } from "./command.ts";
 import { admitWithoutGate } from "./gate.ts";
 
+const NO_ROOM = { sensors: () => ({ reading: null, lightHistory: [] }) };
+
 const geo = (
   name: string,
   country_code: string,
@@ -167,7 +169,7 @@ test("get_weather > a proposal with model coordinates is refused before anything
       name: "get_weather",
       args: { location_name: "東京", latitude: 51.5, longitude: -0.12 },
     },
-    capabilitiesFor("full").tools,
+    capabilitiesFor("full", NO_ROOM).tools,
   );
   assert.ok(r.kind === "invalid");
   assert.match(r.hint, /latitude/);
@@ -191,7 +193,7 @@ test("get_weather > an unresolvable place becomes a question, with no weather ca
   };
   try {
     _placeCache.clear();
-    const capabilities = capabilitiesFor("full");
+    const capabilities = capabilitiesFor("full", NO_ROOM);
     const authorized = admitWithoutGate(
       { kind: "get_weather", place: "府中" },
       capabilities,

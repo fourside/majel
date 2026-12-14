@@ -6,15 +6,16 @@ import { parseServerMessage, type ServerMessage } from "./messages.ts";
 import { broadcast, wsEvents } from "./routes/ws.ts";
 
 const reading = fc.double({ noNaN: true, noDefaultInfinity: true });
+const measurement = fc.option(reading, { nil: null });
 
 const serverMessage: fc.Arbitrary<ServerMessage> = fc.oneof(
   fc.record({
     type: fc.constant("sensors" as const),
     data: fc.record({
-      temperature: reading,
-      humidity: reading,
-      pressure: reading,
-      light: reading,
+      temperature: measurement,
+      humidity: measurement,
+      pressure: measurement,
+      light: measurement,
       lightHistory: fc.array(reading),
     }),
   }),
@@ -94,7 +95,7 @@ test("server messages > a malformed message is rejected whole", () => {
         temperature: 22.5,
         humidity: 48,
         pressure: 1013,
-        light: null,
+        light: "dark",
         lightHistory: [],
       },
     }),

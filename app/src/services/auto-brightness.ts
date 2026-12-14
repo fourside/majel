@@ -1,5 +1,5 @@
 import { isDisplayOn, setBrightness } from "./display.ts";
-import { getSensorData } from "./sensors.ts";
+import { freshLux, type Sensors } from "./sensors.ts";
 
 export function luxToPercent(lux: number): number {
   if (lux < 10) return 25;
@@ -15,7 +15,10 @@ export function suppressAutoBrightness(): void {
   manualOverrideUntil = Date.now() + 5 * 60 * 1000;
 }
 
-export function startAutoBrightness(intervalMs = 30_000): void {
+export function startAutoBrightness(
+  sensors: () => Sensors,
+  intervalMs = 30_000,
+): void {
   if (timerId !== undefined) return;
   console.log("[auto-brightness] Started");
 
@@ -23,10 +26,7 @@ export function startAutoBrightness(intervalMs = 30_000): void {
     if (!isDisplayOn()) return;
     if (Date.now() < manualOverrideUntil) return;
 
-    const sensor = getSensorData();
-    if (sensor.light !== null) {
-      const percent = luxToPercent(sensor.light);
-      await setBrightness(percent);
-    }
+    const lux = freshLux(sensors(), Date.now());
+    if (lux !== null) await setBrightness(luxToPercent(lux));
   }, intervalMs);
 }

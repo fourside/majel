@@ -3,7 +3,7 @@ export interface TimeReading {
 }
 
 export interface EnvironmentReading {
-  temperature: number;
+  temperature: number | null;
   humidity: number | null;
   pressure: number | null;
   light: number | null;

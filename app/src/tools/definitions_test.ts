@@ -6,9 +6,28 @@ import { capabilitiesFor } from "./executor.ts";
 import { isDisplayOn } from "../services/display.ts";
 import { asCommand, parseCall, type Parsed } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
-import type { Settled } from "./receipt.ts";
+import { receiptValue, type Settled } from "./receipt.ts";
+import { createSensorFeed } from "../services/sensors.ts";
 
-const full = capabilitiesFor("full");
+let roomFile = "";
+const room = createSensorFeed({
+  readText: async () => roomFile,
+  pollIntervalMs: 30_000,
+  onReport: () => {},
+});
+const full = capabilitiesFor("full", { sensors: room.current });
+
+async function roomReads(file: object): Promise<string> {
+  roomFile = JSON.stringify(file);
+  await room.poll();
+  return JSON.stringify(
+    receiptValue(
+      await full.run(
+        admitWithoutGate({ kind: "get_environment", fields: "default" }, full)!,
+      ),
+    ),
+  );
+}
 
 async function propose(
   name: string,
@@ -160,6 +179,45 @@ test("executor > get_environment returns error when no sensor data has been poll
     kind: "failed",
     reason: "環境センサーのデータが取得できませんでした。",
   });
+});
+
+test("executor > a healthy room reading reaches the model byte for byte as the sensor file wrote it", async () => {
+  assert.equal(
+    await roomReads({
+      temperature: 22.5,
+      humidity: 48.1,
+      pressure: 1013.25,
+      light: 320.4,
+      timestamp: "2026-12-14T10:00:00.123456+09:00",
+    }),
+    '{"temperature":22.5,"humidity":48.1,"pressure":1013.25,"light":320.4,"timestamp":"2026-12-14T10:00:00.123456+09:00"}',
+  );
+});
+
+test("executor > a sensor that failed this time reaches the model as null next to the ones that worked", async () => {
+  assert.equal(
+    await roomReads({
+      temperature: 22.5,
+      humidity: null,
+      pressure: 1013.25,
+      light: null,
+      timestamp: "2026-12-14T10:00:30+09:00",
+    }),
+    '{"temperature":22.5,"humidity":null,"pressure":1013.25,"light":null,"timestamp":"2026-12-14T10:00:30+09:00"}',
+  );
+});
+
+test("executor > a reading in which every sensor failed is a failure, not a read", async () => {
+  assert.equal(
+    await roomReads({
+      temperature: null,
+      humidity: null,
+      pressure: null,
+      light: null,
+      timestamp: "2026-12-14T10:01:00+09:00",
+    }),
+    '{"error":"環境センサーのデータが取得できませんでした。"}',
+  );
 });
 
 test("parseCall > invalid arguments are rejected before anything runs", async () => {

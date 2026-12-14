@@ -1,16 +1,15 @@
 import { Hono } from "hono";
 import { endsConversation } from "../services/social.ts";
 import { getWeather } from "../services/weather.ts";
-import { getSensorData } from "../services/sensors.ts";
+import type { Sensors } from "../services/sensors.ts";
 import {
   chat,
   type ChatOptions,
-  configuredChatOptions,
   configuredProvider,
   type Provider,
 } from "../services/llm.ts";
 import { NEW_CONVERSATION, record } from "../services/conversation.ts";
-import { capabilitiesFor } from "../tools/executor.ts";
+import type { Capabilities } from "../tools/capabilities.ts";
 import { MemoryStore, memoryAccess } from "../services/memory.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import {
@@ -64,10 +63,6 @@ apiRoutes.get("/weather", async (c) => {
 
 apiRoutes.get("/sprites", async (c) => {
   return c.json({ sprites: await listSprites() });
-});
-
-apiRoutes.get("/sensors", (c) => {
-  return c.json(getSensorData());
 });
 
 apiRoutes.post("/voice/phase", async (c) => {
@@ -139,22 +134,33 @@ export interface ApiDeps {
   provider: Provider;
   chatOptions: () => ChatOptions;
   broadcast: (message: ServerMessage) => void;
+  capabilities: Capabilities;
+  sensors: () => Sensors;
 }
 
-export function defaultApiDeps(): ApiDeps {
+export function defaultProvider(): Provider {
   const store = config.memoryDb ? new MemoryStore(config.memoryDb) : null;
+  return configuredProvider(
+    memoryAccess(store, config.llmProvider, config.localLlmUrl),
+  );
+}
+
+function sensorsJson({ reading, lightHistory }: Sensors) {
   return {
-    provider: configuredProvider(
-      memoryAccess(store, config.llmProvider, config.localLlmUrl),
-    ),
-    chatOptions: configuredChatOptions,
-    broadcast,
+    temperature: reading?.temperature ?? null,
+    humidity: reading?.humidity ?? null,
+    pressure: reading?.pressure ?? null,
+    light: reading?.light ?? null,
+    timestamp: reading?.at ?? null,
+    lightHistory: [...lightHistory],
   };
 }
 
-export function createApiRoutes(deps: ApiDeps = defaultApiDeps()): Hono {
+export function createApiRoutes(deps: ApiDeps): Hono {
   const routes = new Hono();
   let conversation = NEW_CONVERSATION;
+
+  routes.get("/sensors", (c) => c.json(sensorsJson(deps.sensors())));
 
   routes.post("/voice", async (c) => {
     if (deps.provider.kind === "external" && !config.geminiApiKey) {
@@ -180,7 +186,7 @@ export function createApiRoutes(deps: ApiDeps = defaultApiDeps()): Hono {
       const turn = await chat(
         conversation,
         text,
-        capabilitiesFor(config.assistantMode),
+        deps.capabilities,
         deps.provider,
         { ...deps.chatOptions(), abandoned },
       );

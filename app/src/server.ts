@@ -2,9 +2,12 @@ import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
-import { createApiRoutes } from "./routes/api.ts";
-import { wsEvents } from "./routes/ws.ts";
-import { latestSensorReport } from "./services/sensors.ts";
+import { createApiRoutes, defaultProvider } from "./routes/api.ts";
+import { readFile } from "node:fs/promises";
+import { broadcast, wsEvents } from "./routes/ws.ts";
+import { createSensorFeed, sensorReport } from "./services/sensors.ts";
+import { capabilitiesFor } from "./tools/executor.ts";
+import { configuredChatOptions } from "./services/llm.ts";
 import { getTimerStatus } from "./services/timer.ts";
 import { config } from "./config.ts";
 import { SPRITES_DIR } from "./services/sprites.ts";
@@ -13,6 +16,18 @@ import {
   parseAllowedHosts,
   requireJsonBody,
 } from "./security.ts";
+export const SENSOR_POLL_INTERVAL_MS = Number(
+  process.env.SENSOR_POLL_INTERVAL ?? 30_000,
+);
+const SENSORS_FILE =
+  process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
+
+export const sensors = createSensorFeed({
+  readText: () => readFile(SENSORS_FILE, "utf8"),
+  pollIntervalMs: SENSOR_POLL_INTERVAL_MS,
+  onReport: (data) => broadcast({ type: "sensors", data }),
+});
+
 export const app = new Hono();
 
 export const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({
@@ -23,15 +38,26 @@ app.use("*", logger());
 app.use("*", hostOriginGuard(parseAllowedHosts(config.allowedHosts)));
 app.use("/api/*", requireJsonBody);
 
-app.route("/api", createApiRoutes());
+app.route(
+  "/api",
+  createApiRoutes({
+    provider: defaultProvider(),
+    chatOptions: configuredChatOptions,
+    broadcast,
+    capabilities: capabilitiesFor(config.assistantMode, {
+      sensors: sensors.current,
+    }),
+    sensors: sensors.current,
+  }),
+);
 
 app.get(
   "/ws",
   upgradeWebSocket(() =>
     wsEvents(() => {
-      const sensors = latestSensorReport();
+      const report = sensorReport(sensors.current());
       return [
-        ...(sensors ? [{ type: "sensors", data: sensors } as const] : []),
+        ...(report ? [{ type: "sensors", data: report } as const] : []),
         { type: "timer", data: getTimerStatus() },
       ];
     }),
