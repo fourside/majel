@@ -88,8 +88,8 @@ kubectl -n argocd rollout status deployment argocd-repo-server
 argocd-server は ClusterIP で、LAN には出していない（理由は [security.md](security.md)）。手元の PC から ssh でトンネルを張って入る。
 
 ```bash
-# 手元の PC で実行。開いている間 http://localhost:8080 で画面が開く
-ssh -L 8080:localhost:8080 majel kubectl -n argocd port-forward svc/argocd-server 8080:80
+# 手元の PC で実行。開いている間 http://localhost:8080 で画面が開く。-t は Ctrl-C で Pi 側の port-forward も止めるため
+ssh -t -L 8080:localhost:8080 majel kubectl -n argocd port-forward svc/argocd-server 8080:80
 
 # CLI は同じトンネルを使う（argocd-server は TLS なし）
 argocd login localhost:8080 --plaintext
