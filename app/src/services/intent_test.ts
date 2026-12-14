@@ -22,6 +22,8 @@ test("analyze > stop, pause and resume are told apart, from what follows a corre
     ["もう聞かないから音楽終わりにして", "stop_audio"],
     ["さっきの続き流して", "resume_audio"],
     ["音楽止めて", "stop_audio"],
+    ["音消して", "stop_audio"],
+    ["音止めて", "stop_audio"],
     ["一時停止じゃなくて、完全に止めて", "stop_audio"],
     ["止めないで、むしろ一時停止して", "pause_audio"],
     ["タイマー5分", null],
