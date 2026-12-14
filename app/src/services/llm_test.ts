@@ -2475,7 +2475,7 @@ test("turn result > the decline notes follow every reply to the request, however
   );
 });
 
-test("chat > a negated stop lifts only the pause named outright after it; nothing else the user negated runs", async () => {
+test("chat > what the user said not to stop or pause stays negated, whatever follows; only another named device runs", async () => {
   const receipts = {
     pause_audio: done("一時停止しました。"),
     stop_audio: done("停止しました。"),
@@ -2499,15 +2499,6 @@ test("chat > a negated stop lifts only the pause named outright after it; nothin
     return ran;
   };
   for (const text of [
-    "止めないで、むしろ一時停止して",
-    "止めなくていいから一時停止して",
-  ])
-    assert.deepEqual(
-      await ranFor(text, ["pause_audio"]),
-      ["pause_audio"],
-      text,
-    );
-  for (const text of [
     "音楽は止めないで、タイマーだけ止めて",
     "音楽は消さないで、タイマーを止めて",
   ])
@@ -2520,6 +2511,15 @@ test("chat > a negated stop lifts only the pause named outright after it; nothin
     ["止めないで", "stop_audio"],
     ["止めないで", "pause_audio"],
     ["一時停止しないで", "pause_audio"],
+    ["止めないで、むしろ一時停止して", "pause_audio"],
+    ["止めなくていいから一時停止して", "pause_audio"],
+    ["止めないで、一時停止もやめて", "pause_audio"],
+    ["止めないで、一時停止は後にして", "pause_audio"],
+    ["止めないで、換気扇を一時停止して", "pause_audio"],
+    ["止めないで、動画をポーズして", "pause_audio"],
+    ["音楽は止めないで、それを一時停止して", "pause_audio"],
+    ["止めないで、一時停止の仕方を教えて", "pause_audio"],
+    ["止めないで、写真撮るからポーズして", "pause_audio"],
     ["音楽は止めないで、換気扇を止めて", "stop_audio"],
     ["音楽は止めないで、アラームだけ止めて", "stop_audio"],
     ["音楽は消さないで、通知は消して", "stop_audio"],
