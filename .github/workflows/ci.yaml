@@ -63,3 +63,16 @@ jobs:
 
       - name: Test
         run: npm test
+
+  app-image:
+    name: App image (UI build stage)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build the UI build stage of the app image
+        run: docker buildx build --target builder --build-context fastpath=./fastpath ./app

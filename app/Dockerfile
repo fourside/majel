@@ -7,6 +7,7 @@ RUN npm ci --no-audit --no-fund
 
 COPY ui/ ui/
 COPY static/lib/ static/lib/
+COPY src/ src/
 RUN npm run build
 
 FROM node:26.14.0-slim
