@@ -53,10 +53,9 @@ test("ws > status messages drive the conversation view", () => {
   });
   send({ type: "status", data: { phase: "speaking", response: "はれです。" } });
   assert.deepStrictEqual(voice.value, {
-    view: "answer",
-    transcript: "てんきは？",
-    reply: "はれです。",
-    listening: false,
+    view: "talk",
+    log: [{ asked: "てんきは？", reply: "はれです。" }],
+    tail: { kind: "quiet" },
   });
 });
 

@@ -2,15 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import styles from "./Response.module.css";
 
-export function ResponseView({
-  user,
-  text,
-  children,
-}: {
-  user: string;
-  text: string;
-  children?: ComponentChildren;
-}) {
+export function Thread({ children }: { children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLDivElement>(null);
 
@@ -25,21 +17,23 @@ export function ResponseView({
   return (
     <div class={styles.response} ref={box}>
       <div class={styles.thread} ref={thread}>
-        {user && (
-          <div class={styles.userRow}>
-            <img class={styles.avatar} src="/images/ananuke.gif" alt="" />
-            <span class={styles.marker} aria-hidden="true" />
-            <div class={styles.user}>{user}</div>
-          </div>
-        )}
-        {text && <Typewriter text={text} />}
         {children}
       </div>
     </div>
   );
 }
 
-function Typewriter({ text }: { text: string }) {
+export function Asked({ text }: { text: string }) {
+  return (
+    <div class={styles.userRow}>
+      <img class={styles.avatar} src="/images/ananuke.gif" alt="" />
+      <span class={styles.marker} aria-hidden="true" />
+      <div class={styles.user}>{text}</div>
+    </div>
+  );
+}
+
+export function Reply({ text }: { text: string }) {
   const { displayed, done } = useTypewriter(text);
 
   return (

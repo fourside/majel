@@ -1,8 +1,8 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { Clock } from "./components/Clock.tsx";
-import { ResponseView } from "./components/Response.tsx";
-import { FollowUp } from "./components/VoicePanel.tsx";
+import { VoicePanel } from "./components/VoicePanel.tsx";
+import type { Exchange, Tail } from "./voice.ts";
 import { SensorsView } from "./components/Sensors.tsx";
 import { CountdownView } from "./components/Timer.tsx";
 import { WeatherView } from "./components/Weather.tsx";
@@ -18,6 +18,40 @@ const mockSensors: SensorReport = {
   light: 150,
   lightHistory: [80, 90, 120, 150, 200, 180, 160, 140, 100, 80, 60, 50],
 };
+
+const LONG_REPLY =
+  "音声アシスタントとして、天気・タイマー・音声操作などのことを行えます。場所や時間の指定があれば正確な情報を取得したり、タイマーを設定して鳴らせたりします。私はMAJELという名前で、音声読み上げを前提にした日本語で応答します。天気の確認、タイマーの設定や停止、室内環境のデータ取得など、いろいろ話しかけてください。";
+
+const talkPanel = (log: Exchange[], tail: Tail) => (
+  <div style={{ height: "360px", display: "flex", flexDirection: "column" }}>
+    <VoicePanel voice={{ view: "talk", log, tail }} />
+  </div>
+);
+
+const talkDashboard = (log: Exchange[], tail: Tail) => (
+  <div
+    class="dashboard voice"
+    style={{
+      width: "800px",
+      height: "480px",
+      overflow: "hidden",
+      border: "1px solid var(--color-border)",
+      borderRadius: "8px",
+    }}
+  >
+    <div class="left">
+      <div class="top-line">
+        <DateLabelView date="12/14 MON" />
+      </div>
+      <Clock />
+      <SpriteView src={null} />
+    </div>
+    <div class="right">
+      <WeatherView weather={{ weatherCode: 3, temperature: 18 }} />
+      <VoicePanel voice={{ view: "talk", log, tail }} />
+    </div>
+  </div>
+);
 
 const entries: { name: string; render: () => preact.ComponentChildren }[] = [
   {
@@ -47,35 +81,25 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
   },
   {
     name: "Dashboard (long reply)",
-    render: () => (
-      <div
-        class="dashboard voice"
-        style={{
-          width: "800px",
-          height: "480px",
-          overflow: "hidden",
-          border: "1px solid var(--color-border)",
-          borderRadius: "8px",
-        }}
-      >
-        <div class="left">
-          <div class="top-line">
-            <DateLabelView date="12/14 MON" />
-          </div>
-          <Clock />
-          <SpriteView src={null} />
-        </div>
-        <div class="right">
-          <WeatherView weather={{ weatherCode: 3, temperature: 18 }} />
-          <ResponseView
-            user="あなたの今できることって何ですか？"
-            text="音声アシスタントとして、天気・タイマー・音声操作などのことを行えます。場所や時間の指定があれば正確な情報を取得したり、タイマーを設定して鳴らせたりします。私はMAJELという名前で、音声読み上げを前提にした日本語で応答します。天気の確認、タイマーの設定や停止、室内環境のデータ取得など、いろいろ話しかけてください。"
-          >
-            <FollowUp />
-          </ResponseView>
-        </div>
-      </div>
-    ),
+    render: () =>
+      talkDashboard(
+        [{ asked: "あなたの今できることって何ですか？", reply: LONG_REPLY }],
+        { kind: "listening" },
+      ),
+  },
+  {
+    name: "Dashboard (follow-up thinking)",
+    render: () =>
+      talkDashboard(
+        [
+          {
+            asked: "きょうのてんきは？",
+            reply: "はれです。きおんは十八度です。",
+          },
+          { asked: "あしたは？", reply: LONG_REPLY },
+        ],
+        { kind: "thinking", asked: "タイマーを三分セットして" },
+      ),
   },
   {
     name: "Clock",
@@ -107,23 +131,30 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
   },
   {
     name: "Response",
-    render: () => (
-      <ResponseView
-        user="きょうのてんきは？"
-        text="きょうのかわさきのてんきは、はれです。きおんは にじゅうにど、しつどは よんじゅうはちパーセントです。"
-      />
-    ),
+    render: () =>
+      talkPanel(
+        [
+          {
+            asked: "きょうのてんきは？",
+            reply:
+              "きょうのかわさきのてんきは、はれです。きおんは にじゅうにど、しつどは よんじゅうはちパーセントです。",
+          },
+        ],
+        { kind: "quiet" },
+      ),
   },
   {
     name: "Response (listening for a follow-up)",
-    render: () => (
-      <ResponseView
-        user="きょうのてんきは？"
-        text="きょうのかわさきのてんきは、はれです。"
-      >
-        <FollowUp />
-      </ResponseView>
-    ),
+    render: () =>
+      talkPanel(
+        [
+          {
+            asked: "きょうのてんきは？",
+            reply: "きょうのかわさきのてんきは、はれです。",
+          },
+        ],
+        { kind: "listening" },
+      ),
   },
   {
     name: "Timer",
