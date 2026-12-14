@@ -1,6 +1,10 @@
 import type { Analysis } from "./intent.ts";
 import { type Command, isAction, type Proposal } from "./command.ts";
-import type { ActionName, ToolName } from "../tools/definitions.ts";
+import type {
+  ActionName,
+  AudioActionName,
+  ToolName,
+} from "../tools/definitions.ts";
 import { type Capabilities, isCapabilities } from "../tools/capabilities.ts";
 import { parseDuration } from "../tools/duration.ts";
 
@@ -42,10 +46,7 @@ export function operationsOf(p: Proposal): ActionName[] {
   return p.kind === "set_timer" || isAction(p) ? [p.kind] : [];
 }
 
-const AUDIO_LABEL: Record<
-  "stop_audio" | "pause_audio" | "resume_audio",
-  string
-> = {
+const AUDIO_LABEL: Record<AudioActionName, string> = {
   stop_audio: "停止",
   pause_audio: "一時停止",
   resume_audio: "再開",
@@ -64,7 +65,11 @@ export function authorize(command: Proposal, ctx: GateContext): GateDecision {
   if (!ctx.allowed.has(command.kind)) {
     return deny("この依頼の内容と合わないため実行しませんでした。");
   }
-  if (operationsOf(command).some((o) => a.negatedOps.has(o))) {
+  const { speech } = a;
+  if (
+    speech.kind === "request" &&
+    operationsOf(command).some((o) => speech.negated.has(o))
+  ) {
     return deny("しないでと言われた操作なので実行しませんでした。");
   }
   const text = ctx.utterance.normalize("NFKC");

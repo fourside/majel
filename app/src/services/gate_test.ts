@@ -1,14 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { authorize } from "./gate.ts";
-import { analyze, route } from "./intent.ts";
+import { analyze } from "./intent.ts";
+import { allowedBy, plan } from "./plan.ts";
 import type { Proposal } from "./command.ts";
 
 function gate(text: string, command: Proposal, previousUtterance?: string) {
   const analysis = analyze(text);
   return authorize(command, {
     analysis,
-    allowed: route(analysis).allowed,
+    allowed: allowedBy(plan(text, analysis, "full", false)),
     utterance: text,
     previousUtterance,
   });

@@ -11,6 +11,7 @@ import {
   clearHistory,
   DECLINED_NOTE,
   EMPTY_REPLY,
+  GATE_DENIED_REPLY,
   NOT_DONE_REPLY,
   UNAVAILABLE_REPLY,
   UNGROUNDED_REPLY,
@@ -23,7 +24,7 @@ import {
   type SessionRequest,
   type ToolCall,
 } from "./llm.ts";
-import { GATE_DENIED_REPLY, UNSUPPORTED_REPLY } from "./intent.ts";
+import { UNSUPPORTED_REPLY } from "./plan.ts";
 import type {
   Done,
   EnvironmentReading,

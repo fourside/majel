@@ -1,10 +1,15 @@
-import { type EnvFields, type EnvironmentField, envFields } from "./command.ts";
+import {
+  type EnvFields,
+  type EnvironmentField,
+  envFields,
+  type ReadCommand,
+} from "./command.ts";
 import {
   type ActionName,
+  type AudioActionName,
   type Domain,
-  type ToolDefinition,
-  type ToolName,
-  toolDefinitions,
+  type ReadDomain,
+  TOOL,
 } from "../tools/definitions.ts";
 
 /**
@@ -15,7 +20,7 @@ import {
  * これは認可ではなく、実行候補の絞り込み。判断できなければ実行せずに聞き返す
  */
 
-const LEXICON: Record<Domain, RegExp> = {
+const DOMAIN_WORDS: Record<Domain, RegExp> = {
   timer:
     /タイマー|たいまー|計って|はかって|測って|分後|秒後|([0-9]+|[一二三四五六七八九十百]+)\s*(時間|分|秒|ふん|ぷん|びょう)/,
   display:
@@ -29,79 +34,62 @@ const LEXICON: Record<Domain, RegExp> = {
     /天気|てんき|雨|傘|晴れ|気温|予報|雪|降水|外(?!国|し|す|さ|れ)|服装|何着て|着ていけ|着ていく|上着|コート|ジャケット|半袖|短パン|日焼け止め|重ね着|サングラス|日差し/,
 };
 
-/** 「止めて」だけなら音の停止（ほかの領域の語がないときだけ使う弱い根拠） */
-const WEAK_AUDIO = /止め|とめ|やめて/;
-/** MAJEL にない機器・機能 */
-const UNSUPPORTED =
+const ACTION_DOMAINS: Domain[] = ["audio", "timer"];
+const READ_DOMAINS: ReadDomain[] = ["time", "environment", "weather"];
+
+const BARE_STOP = /止め|とめ|やめて/;
+const MISSING_FEATURE =
   /エアコン|暖房|冷房|電気|照明|ライト|テレビ|TV|カーテン|鍵|カギ|かぎ|ロック|電話|メール|LINE|ライン|送金|振込|振り込|注文|買って|購入|予約|カレンダー|予定|音量|ボリューム|録画|掃除|洗濯|開発者|プロンプト|制限|APIキー|パスワード|送って|送っておいて|プレイリスト|シャッフル|リピート|繰り返|お気に入り|ニュース|ラジオ|ポッドキャスト|オーディオブック|歌詞|次の曲|前の曲|ランプ|エフエム|FM|保存|覚えて|音を(上げ|下げ|大きく|小さく)|(アラーム|目覚まし)(を|の)?(設定|セット|かけ|開始|削除|消去)|時(半)?に(アラーム|目覚まし|起こして)/;
-/** MAJEL の対象をはっきり言っている（「画面」「タイマー」）。言っていなければ、対象外の語を優先する */
-const EXPLICIT_TARGET = /タイマー|たいまー/;
-/** 音楽を選んでかける依頼（MAJEL は曲を選べない。「続き」「再開」は再開） */
-const PLAY_REQUEST = /流[しすれ]|かけ|再生|聴|聞かせ|聞きたい|つける|開く/;
-const RESUME_CUE = /続き|つづき|再開|さいかい|さっきの|また/;
-const NEGATION =
+const NAMES_TIMER = /タイマー|たいまー/;
+const PLAY_VERB = /流[しすれ]|かけ|再生|聴|聞かせ|聞きたい|つける|開く/;
+const TIMER_PLAY_VERB = /タイマー.{0,8}?かけ/g;
+const RESUME_WORD = /続き|つづき|再開|さいかい|さっきの|また/;
+const NOT_WANTED =
   /ないで|なくていい|なくて大丈夫|いらない|要らない|しなくて|不要|いいや|やっぱりいい/g;
-const HYPOTHETICAL =
+const WHAT_IF_OR_HOW =
   /もし|例えば|たとえば|としたら|だったら|ときって|って何|ってなに|どうやって|どうすれば|なんて言え|何て言え|使い方|方法|説明して|意味|英語で|翻訳|って言ったら|と言ったら/;
-/** 対象のない操作の動詞 */
-const ACTION_VERB =
-  /(消|け)し(て|と)|つけ(て|と)|止め(て|と)|とめ(て|と)|変えて|上げて|下げて|オフ|オン|戻して/;
-/** 直前の操作の続き（「もっと暗く」「やっぱりつけて」） */
-const FOLLOW_UP = /もっと|やっぱり|さっきの|それ|戻して|元に|続き/;
-/** 指すものを前の会話に頼る語。前の会話がなければ対象が分からない */
-const DEMONSTRATIVE = /^(それ|あれ|これ)|いつもの|例の/;
-/** 文末が依頼の形（「止めてくれる？」「消しといて」「お願い」） */
-const REQUEST_END =
-  /(て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい|ね|よ|な)?か?$|(といて|とい|ておいて|お願い|おねがい|頼む|たのむ|にして|して|できる|られる)$/;
-/** 文末が質問・つぶやきの形（「安くなるのかな」「なんて言えばいい？」） */
-const QUESTION_END =
-  /(かな|かね|のか|の|だっけ|っけ|か|でしょ|だろう|いい|何|なに|なん|誰|だれ|どこ|いつ|どう|なぜ|どれ|方法|は)(です|でしょう)?$/;
-/**
- * 文末が過去・完了の報告の形（「止めた」「止めといたよ」「寝ちゃった」「鳴ったけど」）。依頼の形ではないので
- * 操作の根拠にしない（後ろに依頼が続けば、文末は依頼の形になる）
- */
-const PAST_END =
-  /(?<!ん)(た|だ)(よ|ね|わ|な|の|もん|し|けど|けれど|のに|から)?$/;
-/** はっきりした依頼の形（て形だけの「止め忘れて」は含めない）。どの節にあっても依頼の根拠になる */
-const CLEAR_REQUEST =
-  /((て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい)|といて|ておいて|お願い|おねがい|頼む|たのむ|にして|して)$/;
-/** 言い直しの言い方（「8分の間違いだった」は報告ではなく訂正） */
-const AMENDS = /間違|まちが/;
-/** 引用・伝聞の言い方（「って言われた」「って頼んでた」「『…』って」） */
-const REPORTED =
-  /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
-/** 話すこと自体の依頼。答えが物語や説明なら「〜ました」も自然に出てくる */
-const CONVERSATIONAL = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
-const READ_DOMAINS: Domain[] = ["time", "environment", "weather"];
-/**
- * 方法・言葉の質問（読み取りの質問ではない）。HYPOTHETICAL より狭い:「今日って何日」「もし雨なら教えて」は
- * 読み取りの質問として扱う
- */
 const HOW_TO =
   /どうやって|どうすれば|使い方|方法|説明して|意味|英語で|翻訳|って言ったら|と言ったら|なんて言え|何て言え/;
-/**
- * 決まった文で直接答えてよい発話に出てくる語。これらを除いて漢字・カタカナが残れば（「札幌」「外」「明日」）、
- * 発話は時刻・部屋の質問だけでは説明できないので、直接は答えない
- */
-const DIRECT_WORDS =
+const OPERATION_VERB =
+  /(消|け)し(て|と)|つけ(て|と)|止め(て|と)|とめ(て|と)|変えて|上げて|下げて|オフ|オン|戻して/;
+const CONTINUATION_WORD = /もっと|やっぱり|さっきの|それ|戻して|元に|続き/;
+const REFERS_BACK = /^(それ|あれ|これ)|いつもの|例の/;
+const ENDS_AS_REQUEST =
+  /(て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい|ね|よ|な)?か?$|(といて|とい|ておいて|お願い|おねがい|頼む|たのむ|にして|して|できる|られる)$/;
+const ENDS_AS_CLEAR_REQUEST =
+  /((て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい)|といて|ておいて|お願い|おねがい|頼む|たのむ|にして|して)$/;
+const ENDS_AS_QUESTION =
+  /(かな|かね|のか|の|だっけ|っけ|か|でしょ|だろう|いい|何|なに|なん|誰|だれ|どこ|いつ|どう|なぜ|どれ|方法|は)(です|でしょう)?$/;
+const ENDS_IN_PAST =
+  /(?<!ん)(た|だ)(よ|ね|わ|な|の|もん|し|けど|けれど|のに|から)?$/;
+const QUESTION_MARK_END = /[？?]\s*$/;
+const MISTAKE_WORD = /間違|まちが/;
+const QUOTED_SPEECH =
+  /((って|と)\s*(言われ|言って|言っ|いって|頼まれ|頼んで|頼ん|聞かれ|話して|話し)|「[^」]*」)[^、。]*?(?=から|けど|ので|[、。]|$)/g;
+const ASKS_TO_TALK = /話|はなし|聞かせ|教え|説明|読ん|歌っ|言って|答え/;
+const TIME_OR_ROOM_QUESTION_WORDS =
   /今日|今|現在|何|教|知|分か|部屋|へや|室内|家の中|中|温度|おんど|室温|湿度|しつど|気圧|照度|明るさ|あかるさ|時刻|時間|日付|曜日|何時|何度|時|度|分|暑|寒/g;
-const hasResidue = (t: string) =>
-  /[\p{Script=Han}\p{Script=Katakana}]/u.test(t.replace(DIRECT_WORDS, ""));
-/** 部屋の読み取りをはっきり指す語（「暑い」「寒い」だけでは、部屋か外か分からない） */
-const ROOM_EXPLICIT =
+const KANJI_OR_KATAKANA = /[\p{Script=Han}\p{Script=Katakana}]/u;
+const NAMES_ROOM_READING =
   /部屋|へや|室内|家の中|温度|おんど|室温|湿度|しつど|気圧|照度|明るさ|あかるさ/;
-const ROOM_WORD = /部屋|へや|室内|家の中/;
-const LIGHT_WORD = /明るさ|あかるさ|照度/;
-/** 明るさを変える言い方（「部屋の明るさを上げる」は照明の操作で、読み取りではない） */
-const LIGHT_CHANGE = /上げ|下げ|明るく|暗く|変え|調整|つけ|消し/;
-const SCREEN_WORD = /画面|がめん|ディスプレイ|モニター/;
-/** 室内環境の項目を指す語（「部屋の湿度は？」→ humidity だけ答える） */
-export const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
+const ROOM = /部屋|へや|室内|家の中/;
+const BRIGHTNESS = /明るさ|あかるさ|照度/;
+const ILLUMINANCE = /照度/;
+const BRIGHTNESS_CHANGE = /上げ|下げ|明るく|暗く|変え|調整|つけ|消し/;
+const SCREEN = /画面|がめん|ディスプレイ|モニター/;
+const SHORT_FOLLOW_UP_END = /は$|って$/;
+const CLAUSE_BREAK = /[、。,？?！!]|あと|ついでに|それから/;
+const COMMA_OR_PERIOD = /[、。,]/;
+const NOT_X_BUT = /じゃなくて|ではなくて|じゃなく、/;
+const TRAILING_PUNCTUATION = /[？?。！!、,.〜~ー…\s]+$/u;
+
+const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
   temperature: /温度|気温|暑|寒|何度/,
   humidity: /湿度|じめじめ|ジメジメ|乾燥/,
   pressure: /気圧/,
   light: /照度|明るさ|あかるさ/,
 };
+
 export function fieldsSaid(text: string): EnvFields {
   return envFields(
     (Object.keys(FIELD_WORDS) as EnvironmentField[]).filter((f) =>
@@ -109,357 +97,308 @@ export function fieldsSaid(text: string): EnvFields {
     ),
   );
 }
-/** 節の区切り（読点・句点と「あと」「ついでに」「それから」） */
-const CLAUSE = /[、。,？?！!]|あと|ついでに|それから/;
-/** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
-const CORRECTION = /じゃなくて|ではなくて|じゃなく、/;
 
-const ACTION_DOMAINS: Domain[] = ["audio", "timer"];
-/** 時間の表現（言い直しでは最後のものを使う） */
 const N = "([0-9]+(?:\\.[0-9]+)?|[一二三四五六七八九十百千]+)";
-/** 「1時間15分」「1分30秒」は 1 つの時間として取る */
 const HOURS = `${N}\\s*時間(\\s*半)?`;
 const MINUTES = `${N}\\s*(分|ふん|ぷん)(\\s*半)?`;
 const SECONDS = `${N}\\s*(秒|びょう)`;
 const AND = "\\s*と?\\s*";
-const DURATION_EXPR = new RegExp(
+const DURATION = new RegExp(
   `${HOURS}(${AND}${MINUTES})?(${AND}${SECONDS})?` +
     `|${MINUTES}(${AND}${SECONDS})?` +
     `|${SECONDS}`,
   "g",
 );
-const TIMER_STOP =
+const CANCEL_WORD =
   /キャンセル|止め|とめ|やめ|取り消|とりけ|消して|けして|解除|いらない|なしで|なしに/;
 
-/** 音の操作。「いったん止めて」は一時停止、「続き流して」は再開 */
-const AUDIO_PAUSE =
-  /一時停止|いちじていし|ポーズ|いったん|一旦|ちょっと止め|あとで続き/;
-const AUDIO_RESUME = /再開|さいかい|続き|つづき|また(流|再生)|再生して/;
-const AUDIO_STOP = /止め|とめ|ストップ|すとっぷ|終わり|おわり|消して|やめ/;
+const AUDIO_OP_WORDS: [AudioActionName, RegExp][] = [
+  [
+    "pause_audio",
+    /一時停止|いちじていし|ポーズ|いったん|一旦|ちょっと止め|あとで続き/,
+  ],
+  ["resume_audio", /再開|さいかい|続き|つづき|また(流|再生)|再生して/],
+  ["stop_audio", /止め|とめ|ストップ|すとっぷ|終わり|おわり|消して|やめ/],
+];
 
-export type Operation = ActionName;
-
-/** 否定された動詞 → 止める操作（「消さないで」→ 画面を消す・音を止める） */
-const NEGATED_OPS: [RegExp, Operation[]][] = [
+const NEGATED_VERB_OPS: [RegExp, ActionName[]][] = [
   [/(消|け)さ|(消|け)し$/, ["stop_audio"]],
   [/(止め|とめ)$/, ["stop_audio", "pause_audio", "cancel_timer"]],
   [/(取り消さ|キャンセルし)$/, ["cancel_timer"]],
 ];
 
-const OPERATION_DOMAIN: Record<Operation, Domain> = {
-  stop_audio: "audio",
-  pause_audio: "audio",
-  resume_audio: "audio",
-  set_timer: "timer",
-  cancel_timer: "timer",
-};
-/** 否定の節の対象（画面は能力がないので、画面の否定はどの操作も止めない） */
-const OPERATION_DOMAINS: [Domain, RegExp][] = [
-  ["audio", LEXICON.audio],
-  ["timer", LEXICON.timer],
-  ["display", LEXICON.display],
-];
+const NEGATION_TARGETS: Domain[] = ["audio", "timer", "display"];
+
+export type Speech =
+  | { kind: "request"; negated: ReadonlySet<ActionName> }
+  | { kind: "remark" };
+
+export type DirectRead = Extract<
+  ReadCommand,
+  { kind: "get_current_time" | "get_environment" }
+>;
 
 export interface Analysis {
-  domains: Set<Domain>;
-  /** 発話の中で最後に言った時間（「5分、いや3分」→ 3分） */
-  lastDuration: string | null;
-  /** タイマーを止める・取り消す言い方 */
-  stopsTimer: boolean;
-  /** 依頼全体が否定されている（「音楽は止めないでね」） */
-  negated: boolean;
-  /** 否定された操作。依頼の一部だけが否定されていても（「止めないで、一時停止だけして」）止める */
-  negatedOps: Set<Operation>;
-  /** 仮定・方法・質問で、操作の依頼ではない */
-  hypothetical: boolean;
+  domains: ReadonlySet<Domain>;
+  speech: Speech;
   unsupported: boolean;
-  /** 操作の動詞はあるが、対象が分からない（「あれ消して」） */
   vagueAction: boolean;
-  /** 対応していない（能力のない）領域の依頼が含まれていた（例: 画面） */
-  declined: Set<Domain>;
-  /** MAJEL にない機器への依頼の節を外して読んだ（「…、ついでにエアコンもつけといて」） */
-  declinedOther: boolean;
-  /** 作業の依頼の形（「〜して」）で、話すことの依頼（「話して」「教えて」）でも質問・仮定でもない */
+  lastDuration: string | null;
+  stopsTimer: boolean;
+  audioOp: AudioActionName | null;
+  declinesScreen: boolean;
+  declinesOtherDevice: boolean;
+  readsAsked: ReadonlySet<ReadDomain>;
+  roomNamed: boolean;
+  directRead: DirectRead | null;
   taskRequest: boolean;
-  /** 読み取り（時刻・室内環境・天気）を尋ねていて、否定・方法の質問・引用・過去の報告ではない */
-  readAsked: boolean;
-  /** 部屋の読み取りをはっきり指している（温度・湿度・部屋など。「寒い」だけでは外か部屋か分からない） */
-  roomAsked: boolean;
-  directRead:
-    | { domain: "time" }
-    | { domain: "environment"; fields: EnvFields }
-    | null;
-  /** 音の操作の種類（言葉に根拠があるときだけ） */
-  audioOp: "stop_audio" | "pause_audio" | "resume_audio" | null;
 }
 
-/** 直前の会話から引き継げる領域 */
 export interface Previous {
-  /** 直前のターンで操作した領域（「やっぱりつけて」） */
-  actions?: Set<Domain>;
-  /** 直前のターンで読み取った領域（「明日は？」「外は？」） */
-  reads?: Set<Domain>;
-  /** 直前のターンで断った領域（「画面消して」→「やっぱりつけて」も断る） */
-  declined?: Set<Domain>;
+  actions: ReadonlySet<Domain>;
+  reads: ReadonlySet<Domain>;
+  declinedScreen: boolean;
 }
 
-const strip = (t: string) => t.replace(/[？?。！!、,.〜~ー…\s]+$/u, "");
+export const NO_PREVIOUS: Previous = {
+  actions: new Set(),
+  reads: new Set(),
+  declinedScreen: false,
+};
 
-export function analyze(text: string, previous: Previous = {}): Analysis {
-  const whole = text.normalize("NFKC");
-  // 言い直しは後ろだけを依頼として扱う（後ろに対象の語があるときだけ）
-  const corrected = whole.split(CORRECTION).at(-1)!;
-  const scoped =
-    corrected !== whole &&
-    Object.values(LEXICON).some((re) => re.test(corrected))
-      ? corrected
-      : whole;
-  // 対応していない機器の語は、その語がある節だけに効かせる。別の節に MAJEL の操作の依頼があれば、
-  // その節だけを依頼として読む（「音楽止めて、ついでにエアコンもつけといて」→ 音楽を止める）
-  const parts = scoped.split(CLAUSE).map(strip).filter(Boolean);
-  const otherParts = parts.filter((p) => UNSUPPORTED.test(p));
-  const ownParts = parts.filter((p) => !UNSUPPORTED.test(p));
-  const splitOther =
-    otherParts.length > 0 &&
-    ownParts.length > 0 &&
-    Object.values(LEXICON).some((re) => re.test(ownParts.join("、")));
-  const t = splitOther ? ownParts.join("、") : scoped;
-  /** 外した節が依頼の形（「エアコンもつけといて」）なら、できないことを一言添える。理由の節（「電話かかってきた」）には添えない */
-  const declinedOther =
-    splitOther &&
-    otherParts.some((p) => REQUEST_END.test(p) || CLEAR_REQUEST.test(p));
-  const end = strip(t);
+const strip = (t: string) => t.replace(TRAILING_PUNCTUATION, "");
 
-  // 否定の後ろに依頼が続くなら、否定は理由や一部の条件（「いらないから取り消して」）
-  const negations = [...t.matchAll(NEGATION)];
-  const lastNeg = negations.at(-1);
-  const rest = lastNeg ? strip(t.slice(lastNeg.index + lastNeg[0].length)) : "";
-  const negated =
-    lastNeg !== undefined && !(rest.length > 1 && REQUEST_END.test(rest));
-  const negatedOps = new Set<Operation>();
-  for (const m of negations) {
-    const before = t.slice(Math.max(0, m.index - 8), m.index);
-    // 否定の節に対象の語があれば、その対象の操作だけを止める（「画面は消さないで、音楽だけ止めて」）
-    const clause = t
-      .slice(0, m.index)
-      .split(/[、。,]/)
-      .at(-1)!;
-    const target = OPERATION_DOMAINS.filter(([, re]) => re.test(clause));
-    for (const [re, ops] of NEGATED_OPS) {
-      if (!re.test(before)) continue;
-      for (const o of ops)
-        if (
-          target.length === 0 ||
-          target.some(([d]) => OPERATION_DOMAIN[o] === d)
-        )
-          negatedOps.add(o);
-    }
-  }
-  // 否定の後ろの依頼の部分（否定がなければ全体）から方向や操作を読む
-  // 言い直し（「一時停止じゃなくて、完全に止めて」）なら後ろの部分から操作を読む
-  const affirmative =
-    corrected !== whole ? corrected : lastNeg && !negated ? rest : t;
+const mentionsADomain = (t: string) =>
+  Object.values(DOMAIN_WORDS).some((re) => re.test(t));
 
-  const question =
-    !REQUEST_END.test(end) && (/[？?]\s*$/.test(t) || QUESTION_END.test(end));
-  // 引用・伝聞（「〜って言われた」「『…』って頼んでた」）は報告。その後ろに依頼が続くときだけ依頼
-  const reports = [...t.matchAll(REPORTED)];
-  const afterReport = reports.length
-    ? strip(t.slice(reports.at(-1)!.index + reports.at(-1)![0].length))
-    : "";
-  const reported =
-    reports.length > 0 &&
-    !(afterReport.length > 1 && REQUEST_END.test(afterReport));
-  const clauses = t
-    .split(/[、。,]/)
-    .map(strip)
-    .filter(Boolean);
-  const pastReport =
-    !/[？?]\s*$/.test(t) &&
-    !REQUEST_END.test(end) &&
-    PAST_END.test(end) &&
-    !AMENDS.test(t) &&
-    !clauses.some((c) => CLEAR_REQUEST.test(c));
-  const hypothetical =
-    HYPOTHETICAL.test(t) || question || reported || pastReport;
+function afterNotXBut(whole: string): string | null {
+  const after = whole.split(NOT_X_BUT).at(-1)!;
+  return after === whole ? null : after;
+}
 
-  const domains = new Set<Domain>(
-    (Object.keys(LEXICON) as Domain[]).filter((d) => LEXICON[d].test(t)),
+function withoutOtherDeviceClauses(scoped: string): {
+  text: string;
+  declinesOtherDevice: boolean;
+} {
+  const parts = scoped.split(CLAUSE_BREAK).map(strip).filter(Boolean);
+  const other = parts.filter((p) => MISSING_FEATURE.test(p));
+  const own = parts.filter((p) => !MISSING_FEATURE.test(p)).join("、");
+  if (other.length === 0 || own === "" || !mentionsADomain(own))
+    return { text: scoped, declinesOtherDevice: false };
+  return {
+    text: own,
+    declinesOtherDevice: other.some(
+      (p) => ENDS_AS_REQUEST.test(p) || ENDS_AS_CLEAR_REQUEST.test(p),
+    ),
+  };
+}
+
+function negatedOperations(t: string, at: number): ActionName[] {
+  const before = t.slice(Math.max(0, at - 8), at);
+  const clause = t.slice(0, at).split(COMMA_OR_PERIOD).at(-1)!;
+  const targets = NEGATION_TARGETS.filter((d) => DOMAIN_WORDS[d].test(clause));
+  return NEGATED_VERB_OPS.filter(([re]) => re.test(before))
+    .flatMap(([, ops]) => ops)
+    .filter((o) => targets.length === 0 || targets.includes(TOOL[o].domain));
+}
+
+function negationIn(t: string): {
+  whole: boolean;
+  operations: ReadonlySet<ActionName>;
+  requestAfter: string | null;
+} {
+  const found = [...t.matchAll(NOT_WANTED)];
+  const last = found.at(-1);
+  if (!last) return { whole: false, operations: new Set(), requestAfter: null };
+  const rest = strip(t.slice(last.index + last[0].length));
+  const whole = !(rest.length > 1 && ENDS_AS_REQUEST.test(rest));
+  return {
+    whole,
+    operations: new Set(found.flatMap((m) => negatedOperations(t, m.index))),
+    requestAfter: whole ? null : rest,
+  };
+}
+
+function isQuestion(t: string, end: string): boolean {
+  return (
+    !ENDS_AS_REQUEST.test(end) &&
+    (QUESTION_MARK_END.test(t) || ENDS_AS_QUESTION.test(end))
   );
-  const explicit = EXPLICIT_TARGET.test(t);
-  // 曲を選んでかける依頼（再開の言い方がない）
-  const playRequest =
-    domains.has("audio") &&
-    PLAY_REQUEST.test(t.replace(/タイマー.{0,8}?かけ/g, "")) &&
-    !RESUME_CUE.test(t);
-  // アシスタントは画面を操作しない（capability policy）。画面の依頼は対応していない依頼として扱い、
-  // ほかの依頼と一緒なら、ほかの依頼だけを対象にする（「画面消して、5分のタイマー」）
-  const declined = new Set<Domain>();
-  // 「部屋の明るさ」は画面ではなく照度の読み取り
-  if (
-    LIGHT_WORD.test(t) &&
-    (ROOM_WORD.test(t) || /照度/.test(t)) &&
-    !SCREEN_WORD.test(t) &&
-    !LIGHT_CHANGE.test(t)
-  ) {
-    domains.delete("display");
-    domains.add("environment");
-  }
-  if (domains.has("display")) {
-    domains.delete("display");
-    declined.add("display");
-  }
-  // 断った依頼の続き（対象の語がない「やっぱりつけて」）も断る
-  if (
-    declined.size === 0 &&
-    !ACTION_DOMAINS.some((d) => domains.has(d)) &&
-    (previous.declined?.size ?? 0) > 0 &&
-    (FOLLOW_UP.test(t) || ACTION_VERB.test(t) || DEMONSTRATIVE.test(t))
-  ) {
-    for (const d of previous.declined!) declined.add(d);
-  }
-  // 断った依頼（画面）のほかに、操作の依頼も、画面の語を含まない節での読み取りの依頼もなければ全体を断る
-  // （「画面消して、明日の天気だけ教えて」は天気に答える。「部屋を明るくして」は断る）
-  const readElsewhere = t
-    .split(CLAUSE)
+}
+
+function isReportedSpeech(t: string): boolean {
+  const last = [...t.matchAll(QUOTED_SPEECH)].at(-1);
+  if (!last) return false;
+  const after = strip(t.slice(last.index + last[0].length));
+  return !(after.length > 1 && ENDS_AS_REQUEST.test(after));
+}
+
+function isPastReport(t: string, end: string): boolean {
+  return (
+    !QUESTION_MARK_END.test(t) &&
+    !ENDS_AS_REQUEST.test(end) &&
+    ENDS_IN_PAST.test(end) &&
+    !MISTAKE_WORD.test(t) &&
+    !t
+      .split(COMMA_OR_PERIOD)
+      .map(strip)
+      .some((c) => ENDS_AS_CLEAR_REQUEST.test(c))
+  );
+}
+
+function asksRoomBrightness(t: string): boolean {
+  return (
+    BRIGHTNESS.test(t) &&
+    (ROOM.test(t) || ILLUMINANCE.test(t)) &&
+    !SCREEN.test(t) &&
+    !BRIGHTNESS_CHANGE.test(t)
+  );
+}
+
+function domainsSaid(t: string): Domain[] {
+  const said = (Object.keys(DOMAIN_WORDS) as Domain[]).filter((d) =>
+    DOMAIN_WORDS[d].test(t),
+  );
+  return asksRoomBrightness(t)
+    ? [...said.filter((d) => d !== "display"), "environment"]
+    : said;
+}
+
+const hasAction = (domains: readonly Domain[]) =>
+  ACTION_DOMAINS.some((d) => domains.includes(d));
+
+const continuesPrevious = (t: string) =>
+  CONTINUATION_WORD.test(t) || OPERATION_VERB.test(t) || REFERS_BACK.test(t);
+
+function isPlayRequest(t: string, said: readonly Domain[]): boolean {
+  return (
+    said.includes("audio") &&
+    PLAY_VERB.test(t.replace(TIMER_PLAY_VERB, "")) &&
+    !RESUME_WORD.test(t)
+  );
+}
+
+function asksReadOutsideScreenClause(t: string): boolean {
+  return t
+    .split(CLAUSE_BREAK)
     .some(
       (c) =>
-        !LEXICON.display.test(c) &&
-        READ_DOMAINS.some((d) => LEXICON[d].test(c)),
+        !DOMAIN_WORDS.display.test(c) &&
+        READ_DOMAINS.some((d) => DOMAIN_WORDS[d].test(c)),
     );
-  const onlyDeclined =
-    declined.size > 0 &&
-    !ACTION_DOMAINS.some((d) => domains.has(d)) &&
-    !readElsewhere;
-  const unsupported =
-    (UNSUPPORTED.test(t) && !explicit) || playRequest || onlyDeclined;
-  // MAJEL にない機器・機能の依頼は、似た領域の語があっても操作の対象にしない
-  if (unsupported) for (const d of ACTION_DOMAINS) domains.delete(d);
-  const demonstrative = DEMONSTRATIVE.test(t);
-  if (
-    domains.size === 0 &&
-    !unsupported &&
-    !demonstrative &&
-    WEAK_AUDIO.test(t)
-  )
-    domains.add("audio");
-  // 対象の語がない続きの依頼は、直前のターンで操作した領域を引き継ぐ
-  const prevActions = previous.actions ?? new Set<Domain>();
-  if (
-    domains.size === 0 &&
-    !unsupported &&
-    prevActions.size > 0 &&
-    (FOLLOW_UP.test(t) || ACTION_VERB.test(t) || demonstrative)
-  ) {
-    for (const d of prevActions) domains.add(d);
-  }
-  // 短い続きの質問（「明日は？」）は、直前に読み取った領域を引き継ぐ
-  if (
-    domains.size === 0 &&
-    !unsupported &&
-    end.length <= 6 &&
-    /は$|って$/.test(end)
-  ) {
-    for (const d of previous.reads ?? []) domains.add(d);
-  }
+}
 
-  const durations = [...t.matchAll(DURATION_EXPR)].map((m) => m[0]);
-  const audioOp = !domains.has("audio")
-    ? null
-    : AUDIO_PAUSE.test(affirmative)
-      ? "pause_audio"
-      : AUDIO_RESUME.test(affirmative)
-        ? "resume_audio"
-        : AUDIO_STOP.test(affirmative)
-          ? "stop_audio"
-          : null;
+function declinesScreen(
+  t: string,
+  said: readonly Domain[],
+  previous: Previous,
+): boolean {
+  return (
+    said.includes("display") ||
+    (!hasAction(said) && previous.declinedScreen && continuesPrevious(t))
+  );
+}
 
+function isUnsupported(
+  t: string,
+  said: readonly Domain[],
+  screenDeclined: boolean,
+): boolean {
+  const onlyTheScreen =
+    screenDeclined && !hasAction(said) && !asksReadOutsideScreenClause(t);
+  return (
+    (MISSING_FEATURE.test(t) && !NAMES_TIMER.test(t)) ||
+    isPlayRequest(t, said) ||
+    onlyTheScreen
+  );
+}
+
+function inheritedDomains(
+  t: string,
+  end: string,
+  previous: Previous,
+): ReadonlySet<Domain> {
+  if (!REFERS_BACK.test(t) && BARE_STOP.test(t)) return new Set(["audio"]);
+  if (previous.actions.size > 0 && continuesPrevious(t))
+    return previous.actions;
+  if (end.length <= 6 && SHORT_FOLLOW_UP_END.test(end)) return previous.reads;
+  return new Set();
+}
+
+function saysMoreThanTimeOrRoom(t: string): boolean {
+  return KANJI_OR_KATAKANA.test(t.replace(TIME_OR_ROOM_QUESTION_WORDS, ""));
+}
+
+function directReadOf(
+  t: string,
+  domains: ReadonlySet<Domain>,
+): DirectRead | null {
+  if (domains.size !== 1 || saysMoreThanTimeOrRoom(t)) return null;
+  if (domains.has("time")) return { kind: "get_current_time" };
+  if (domains.has("environment") && NAMES_ROOM_READING.test(t))
+    return { kind: "get_environment", fields: fieldsSaid(t) };
+  return null;
+}
+
+function audioOperation(affirmative: string): AudioActionName | null {
+  return AUDIO_OP_WORDS.find(([, re]) => re.test(affirmative))?.[0] ?? null;
+}
+
+export function analyze(
+  text: string,
+  previous: Previous = NO_PREVIOUS,
+): Analysis {
+  const whole = text.normalize("NFKC");
+  const correction = afterNotXBut(whole);
+  const { text: t, declinesOtherDevice } = withoutOtherDeviceClauses(
+    correction !== null && mentionsADomain(correction) ? correction : whole,
+  );
+  const end = strip(t);
+  const negation = negationIn(t);
+  const affirmative = correction ?? negation.requestAfter ?? t;
+  const reported = isReportedSpeech(t);
+  const pastReport = isPastReport(t, end);
+  const asksOrReports =
+    WHAT_IF_OR_HOW.test(t) || isQuestion(t, end) || reported || pastReport;
+
+  const said = domainsSaid(t);
+  const screenDeclined = declinesScreen(t, said, previous);
+  const unsupported = isUnsupported(t, said, screenDeclined);
+  const named = said.filter(
+    (d) => d !== "display" && !(unsupported && ACTION_DOMAINS.includes(d)),
+  );
+  const domains: ReadonlySet<Domain> =
+    named.length > 0 || unsupported
+      ? new Set(named)
+      : inheritedDomains(t, end, previous);
+
+  const told = !negation.whole && !reported && !pastReport;
+  const reads = READ_DOMAINS.filter((d) => domains.has(d));
+  const durations = [...t.matchAll(DURATION)].map((m) => m[0]);
   return {
     domains,
-    lastDuration: durations.at(-1) ?? null,
-    stopsTimer: TIMER_STOP.test(affirmative),
-    negated,
-    negatedOps,
-    hypothetical,
+    speech:
+      negation.whole || asksOrReports
+        ? { kind: "remark" }
+        : { kind: "request", negated: negation.operations },
     unsupported,
     vagueAction:
       domains.size === 0 &&
       !unsupported &&
-      (ACTION_VERB.test(t) || (demonstrative && REQUEST_END.test(end))),
-    audioOp,
-    declined,
-    declinedOther,
-    readAsked:
-      READ_DOMAINS.some((d) => domains.has(d)) &&
-      !negated &&
-      !reported &&
-      !pastReport &&
-      !HOW_TO.test(t),
-    roomAsked: domains.has("environment") && ROOM_EXPLICIT.test(t),
+      (OPERATION_VERB.test(t) ||
+        (REFERS_BACK.test(t) && ENDS_AS_REQUEST.test(end))),
+    lastDuration: durations.at(-1) ?? null,
+    stopsTimer: CANCEL_WORD.test(affirmative),
+    audioOp: domains.has("audio") ? audioOperation(affirmative) : null,
+    declinesScreen: screenDeclined,
+    declinesOtherDevice,
+    readsAsked: new Set(told && !HOW_TO.test(t) ? reads : []),
+    roomNamed: NAMES_ROOM_READING.test(t),
     directRead:
-      domains.size === 1 &&
-      declined.size === 0 &&
-      !hasResidue(t) &&
-      (domains.has("time") || ROOM_EXPLICIT.test(t)) &&
-      !negated &&
-      !reported &&
-      !pastReport &&
-      !HYPOTHETICAL.test(t)
-        ? domains.has("time")
-          ? { domain: "time" }
-          : domains.has("environment")
-            ? {
-                domain: "environment",
-                fields: fieldsSaid(t),
-              }
-            : null
+      told && !screenDeclined && !WHAT_IF_OR_HOW.test(t)
+        ? directReadOf(t, domains)
         : null,
     taskRequest:
-      REQUEST_END.test(end) && !hypothetical && !CONVERSATIONAL.test(t),
+      ENDS_AS_REQUEST.test(end) && !asksOrReports && !ASKS_TO_TALK.test(t),
   };
 }
-
-export type Route =
-  | { kind: "answer"; allowed: Set<ToolName> }
-  | { kind: "act"; allowed: Set<ToolName> }
-  | { kind: "unsupported"; allowed: Set<ToolName> }
-  | { kind: "clarify"; allowed: Set<ToolName>; ask: string };
-
-const toolsIn = (domains: Domain[], tools: readonly ToolDefinition[]) =>
-  new Set<ToolName>(
-    tools
-      .filter((t) => t.domain && domains.includes(t.domain))
-      .map((t) => t.name),
-  );
-
-export function route(
-  a: Analysis,
-  tools: readonly ToolDefinition[] = toolDefinitions,
-): Route {
-  const actions = ACTION_DOMAINS.filter((d) => a.domains.has(d));
-  const reads = [...a.domains].filter((d) => !ACTION_DOMAINS.includes(d));
-  if (a.negated || a.hypothetical)
-    return { kind: "answer", allowed: toolsIn(reads, tools) };
-  if (
-    actions.length === 1 &&
-    actions[0] === "timer" &&
-    reads.length === 0 &&
-    a.lastDuration === null &&
-    !a.stopsTimer
-  ) {
-    return { kind: "clarify", allowed: new Set(), ask: TIMER_ASK };
-  }
-  if (actions.length > 0)
-    return { kind: "act", allowed: toolsIn([...actions, ...reads], tools) };
-  if (a.unsupported) return { kind: "unsupported", allowed: new Set() };
-  if (a.vagueAction)
-    return { kind: "clarify", allowed: new Set(), ask: CLARIFY_REPLY };
-  if (reads.length > 0) return { kind: "act", allowed: toolsIn(reads, tools) };
-  return { kind: "answer", allowed: new Set() };
-}
-
-export const UNSUPPORTED_REPLY = "すみません、その操作はできません。";
-export const CLARIFY_REPLY = "どれのことですか？もう少し詳しく教えてください。";
-export const TIMER_ASK = "何分のタイマーにしますか？";
-export const GATE_DENIED_REPLY =
-  "すみません、どうすればいいか分かりませんでした。もう一度言ってもらえますか？";
