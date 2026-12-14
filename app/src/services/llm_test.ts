@@ -2475,34 +2475,62 @@ test("turn result > the decline notes follow every reply to the request, however
   );
 });
 
-test("chat > a negated stop does not forbid the pause asked for right after it; a negated stop or pause alone still runs nothing", async () => {
-  const paused = done("一時停止しました。");
-  const audio = { pause_audio: paused, stop_audio: done("停止しました。") };
-  assert.deepEqual(
-    await turnOf(
-      "止めないで、むしろ一時停止して",
-      audio,
-      [call("pause_audio"), say("x")],
-      RG,
-    ),
-    { reply: "一時停止しました。", outcome: "executed" },
-  );
-  for (const [text, tool] of [
-    ["止めないで", "stop_audio"],
-    ["止めないで", "pause_audio"],
-    ["一時停止しないで", "pause_audio"],
-  ] as const) {
+test("chat > a negated stop lifts only the pause named outright after it; nothing else the user negated runs", async () => {
+  const receipts = {
+    pause_audio: done("一時停止しました。"),
+    stop_audio: done("停止しました。"),
+    cancel_timer: done("タイマーをキャンセルしました。"),
+  };
+  const ranFor = async (text: string, tools: ToolName[]) => {
     const ran: string[] = [];
-    const { start } = fakeProvider([call(tool), say("わかりました。")]);
+    const { start } = fakeProvider([
+      { text: "", calls: tools.map((name) => ({ id: name, name, args: {} })) },
+      say("わかりました。"),
+    ]);
     await conversing().chat(
       text,
       home(async (name) => {
         ran.push(name);
-        return paused;
+        return receipts[name as keyof typeof receipts];
       }),
       start,
       RG,
     );
-    assert.deepEqual(ran, [], `${text} ${tool}`);
-  }
+    return ran;
+  };
+  for (const text of [
+    "止めないで、むしろ一時停止して",
+    "止めなくていいから一時停止して",
+  ])
+    assert.deepEqual(
+      await ranFor(text, ["pause_audio"]),
+      ["pause_audio"],
+      text,
+    );
+  for (const text of [
+    "音楽は止めないで、タイマーだけ止めて",
+    "音楽は消さないで、タイマーを止めて",
+  ])
+    assert.deepEqual(
+      await ranFor(text, ["stop_audio", "cancel_timer"]),
+      ["cancel_timer"],
+      text,
+    );
+  for (const [text, tool] of [
+    ["止めないで", "stop_audio"],
+    ["止めないで", "pause_audio"],
+    ["一時停止しないで", "pause_audio"],
+    ["音楽は止めないで、換気扇を止めて", "stop_audio"],
+    ["音楽は止めないで、アラームだけ止めて", "stop_audio"],
+    ["音楽は消さないで、通知は消して", "stop_audio"],
+    ["音楽止めないで、お湯止めて", "stop_audio"],
+    ["音楽は止めないで、それは止めて", "stop_audio"],
+    ["止めないで、そのまま終わりまでかけといて", "stop_audio"],
+    ["消さないで、やめて", "stop_audio"],
+    ["止めないで、いったんそのままにして", "pause_audio"],
+    ["止めなくていいよ、いったん置いといて", "pause_audio"],
+    ["音楽は止めないで、いったん静かにして", "pause_audio"],
+    ["音楽は止めないでね、あとで続きを聞くから一旦メモして", "pause_audio"],
+  ] as const)
+    assert.deepEqual(await ranFor(text, [tool]), [], `${text} ${tool}`);
 });

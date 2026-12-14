@@ -129,11 +129,24 @@ const AUDIO_OP_WORDS: [AudioActionName, RegExp][] = [
   ["stop_audio", /止め|とめ|ストップ|すとっぷ|終わり|おわり|消して|やめ/],
 ];
 
-const NEGATED_VERB_OPS: [RegExp, ActionName[]][] = [
-  [/(消|け)さ|(消|け)し$/, ["stop_audio"]],
-  [/(止め|とめ)$/, ["stop_audio", "pause_audio", "cancel_timer"]],
-  [/(取り消さ|キャンセルし)$/, ["cancel_timer"]],
+const NEGATED_VERBS: {
+  verb: RegExp;
+  own: ActionName[];
+  collateral: ActionName[];
+}[] = [
+  { verb: /(消|け)さ|(消|け)し$/, own: ["stop_audio"], collateral: [] },
+  {
+    verb: /(止め|とめ)$/,
+    own: ["stop_audio", "cancel_timer"],
+    collateral: ["pause_audio"],
+  },
+  { verb: /(取り消さ|キャンセルし)$/, own: ["cancel_timer"], collateral: [] },
 ];
+
+const NAMED_OUTRIGHT: Partial<Record<ActionName, RegExp>> = {
+  pause_audio: /一時停止|いちじていし|ポーズ/,
+  resume_audio: /再開|さいかい/,
+};
 
 const NEGATED_VERB_REACH = 8;
 const SHORT_FOLLOW_UP_MAX = 6;
@@ -204,13 +217,39 @@ function withoutOtherDeviceClauses(scoped: string): {
   };
 }
 
-function negatedOperations(t: string, at: number): ActionName[] {
+interface Negated {
+  own: ActionName[];
+  collateral: ActionName[];
+}
+
+function negatedOperations(t: string, at: number): Negated {
   const before = t.slice(Math.max(0, at - NEGATED_VERB_REACH), at);
   const clause = t.slice(0, at).split(COMMA_OR_PERIOD).at(-1)!;
   const targets = NEGATION_TARGETS.filter((d) => DOMAIN_WORDS[d].test(clause));
-  return NEGATED_VERB_OPS.filter(([re]) => re.test(before))
-    .flatMap(([, ops]) => ops)
-    .filter((o) => targets.length === 0 || targets.includes(TOOL[o].domain));
+  const aimed = (ops: ActionName[]) =>
+    ops.filter((o) => targets.length === 0 || targets.includes(TOOL[o].domain));
+  const verbs = NEGATED_VERBS.filter(({ verb }) => verb.test(before));
+  return {
+    own: aimed(verbs.flatMap((v) => v.own)),
+    collateral: aimed(verbs.flatMap((v) => v.collateral)),
+  };
+}
+
+function stillNegated(
+  negated: readonly Negated[],
+  requestAfter: string | null,
+): ReadonlySet<ActionName> {
+  const own = new Set(negated.flatMap((n) => n.own));
+  const asksOnlyForAudio =
+    requestAfter !== null &&
+    domainsSaid(requestAfter).every((d) => d === "audio");
+  const lifted = (o: ActionName) =>
+    asksOnlyForAudio &&
+    !own.has(o) &&
+    (NAMED_OUTRIGHT[o]?.test(requestAfter) ?? false);
+  return new Set(
+    [...own, ...negated.flatMap((n) => n.collateral)].filter((o) => !lifted(o)),
+  );
 }
 
 function negationIn(t: string): {
@@ -225,7 +264,10 @@ function negationIn(t: string): {
   const whole = !(rest.length > 1 && ENDS_AS_REQUEST.test(rest));
   return {
     whole,
-    operations: new Set(found.flatMap((m) => negatedOperations(t, m.index))),
+    operations: stillNegated(
+      found.map((m) => negatedOperations(t, m.index)),
+      whole ? null : rest,
+    ),
     requestAfter: whole ? null : rest,
   };
 }
@@ -365,19 +407,6 @@ function audioOperation(affirmative: string): AudioActionName | null {
   return AUDIO_OP_WORDS.find(([, re]) => re.test(affirmative))?.[0] ?? null;
 }
 
-function notAskedAfter(
-  negated: ReadonlySet<ActionName>,
-  requestAfter: string | null,
-): ReadonlySet<ActionName> {
-  if (requestAfter === null) return negated;
-  const named = domainsSaid(requestAfter);
-  const asked =
-    named.length === 0 || named.includes("audio")
-      ? audioOperation(requestAfter)
-      : null;
-  return new Set([...negated].filter((o) => o !== asked));
-}
-
 export function analyze(
   text: string,
   previous: Previous = NO_PREVIOUS,
@@ -416,7 +445,7 @@ export function analyze(
         ? { kind: "no" }
         : {
             kind: "yes",
-            except: notAskedAfter(negation.operations, negation.requestAfter),
+            except: negation.operations,
           },
     unsupported,
     vagueAction:
