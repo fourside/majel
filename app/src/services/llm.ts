@@ -389,7 +389,8 @@ export async function chat(
   const memory = provider.kind === "local" ? provider.memory : undefined;
   const memoryVersion = memory?.version() ?? null;
   const continued = underMemory(conversation, memoryVersion);
-  const heard = hear(continued, utterance, (opts.now ?? Date.now)());
+  const now = opts.now ?? Date.now;
+  const heard = hear(continued, utterance, now());
   const { analysis } = heard;
   const planned = plan(
     utterance,
@@ -415,11 +416,16 @@ export async function chat(
     log,
     emit,
   });
-  const exchange = complete(heard, result, {
-    screen: analysis.declinesScreen,
-    otherDevice: analysis.declinesOtherDevice,
-    unavailable: unavailableDomains(analysis, capabilities.mode).length > 0,
-  });
+  const exchange = complete(
+    heard,
+    result,
+    {
+      screen: analysis.declinesScreen,
+      otherDevice: analysis.declinesOtherDevice,
+      unavailable: unavailableDomains(analysis, capabilities.mode).length > 0,
+    },
+    now(),
+  );
   emit({ type: "outcome", kind: exchange.outcome });
   const ms = Math.round(performance.now() - t0);
   if (opts.abandoned?.aborted) {

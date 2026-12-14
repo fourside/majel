@@ -20,7 +20,6 @@ declare const heard: unique symbol;
 export interface Heard {
   readonly utterance: string;
   readonly analysis: Analysis;
-  readonly at: number;
   readonly previousUtterance: string;
   readonly [heard]: true;
 }
@@ -29,6 +28,7 @@ export type Exchange = Omit<Heard, "previousUtterance"> & {
   readonly reply: string;
   readonly outcome: Outcome;
   readonly attempts: readonly Attempt[];
+  readonly completedAt: number;
 };
 
 export type Transcript = Pick<Exchange, "utterance" | "attempts" | "reply">;
@@ -78,7 +78,9 @@ function recentExchange(
   at: number,
 ): Exchange | undefined {
   const last = conversation.exchanges.at(-1);
-  return last && at - last.at <= CARRY_OVER_WINDOW_MS ? last : undefined;
+  return last && at - last.completedAt <= CARRY_OVER_WINDOW_MS
+    ? last
+    : undefined;
 }
 
 function previousOf(last: Exchange | undefined): Previous {
@@ -105,20 +107,20 @@ export function hear(
   return {
     utterance,
     analysis: analyze(utterance, previousOf(last)),
-    at,
     previousUtterance: last?.utterance ?? "",
   } as Heard;
 }
 
 export function complete(
-  { utterance, analysis, at }: Heard,
+  { utterance, analysis }: Heard,
   result: TurnResult,
   declines: Declines,
+  completedAt: number,
 ): Exchange {
   return {
     utterance,
     analysis,
-    at,
+    completedAt,
     reply: speak(result, declines),
     outcome: outcomeOf(result),
     attempts: result.kind === "ran" ? result.attempts : [],

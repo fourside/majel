@@ -875,6 +875,33 @@ test("chat > router: nothing carries over from a turn more than five minutes old
   }
 });
 
+test("chat > router: the carry-over window starts when the previous turn finished, not when it was heard", async () => {
+  const minute = 60_000;
+  const declined = `${UNSUPPORTED_REPLY}${DECLINED_NOTE}`;
+  for (const [afterFinish, expected] of [
+    [5 * minute, declined],
+    [5 * minute + 1, CLARIFY_REPLY],
+  ] as const) {
+    const talk = conversing();
+    const clock = [0, 3 * minute];
+    await talk.chat("画面消して", home(noTools), noModel, {
+      router: true,
+      gate: true,
+      now: () => clock.shift()!,
+    });
+    const reply = await talk.chat("やっぱりつけて", home(noTools), noModel, {
+      router: true,
+      gate: true,
+      now: () => 3 * minute + afterFinish,
+    });
+    assert.equal(
+      reply,
+      expected,
+      `${afterFinish}ms after the first turn finished`,
+    );
+  }
+});
+
 test("chat > router: a refusal says the same thing in full and read-only modes, and the fast path is not consulted", async () => {
   for (const text of ["画面消して", "エアコンつけて"]) {
     const replies: string[] = [];
