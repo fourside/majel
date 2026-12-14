@@ -14,5 +14,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "ui", "static/lib", "scripts"]
+  "include": ["src", "ui", "static/lib", "scripts", "../scripts"]
 }
