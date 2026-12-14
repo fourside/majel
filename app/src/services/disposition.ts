@@ -1,11 +1,11 @@
 import {
   type Done,
-  isRefusal,
-  type Receipt,
-  type Refusal,
   receiptValue,
+  type Refusal,
   type Settled,
 } from "../tools/receipt.ts";
+import type { ToolName } from "../tools/definitions.ts";
+import { argsOf, type Command } from "./command.ts";
 import type { ToolCall } from "./llm.ts";
 
 export type Denial =
@@ -14,18 +14,26 @@ export type Denial =
   | { by: "capability" };
 
 export type Attempt =
-  | { kind: "executed"; call: ToolCall; receipt: Settled }
-  | { kind: "refused"; call: ToolCall; receipt: Refusal };
+  | { kind: "executed"; id?: string; command: Command; receipt: Settled }
+  | { kind: "refused"; call: ToolCall; tool: ToolName; receipt: Refusal };
 
 export type Disposition =
   | Attempt
-  | { kind: "repeated"; call: ToolCall; receipt: Done }
+  | { kind: "repeated"; id?: string; command: Command; receipt: Done }
   | ({ kind: "denied"; call: ToolCall } & Denial);
 
-export function attempt(call: ToolCall, receipt: Receipt): Attempt {
-  return isRefusal(receipt)
-    ? { kind: "refused", call, receipt }
-    : { kind: "executed", call, receipt };
+export function callOf(d: Disposition): ToolCall {
+  return d.kind === "executed" || d.kind === "repeated"
+    ? {
+        ...(d.id !== undefined && { id: d.id }),
+        name: d.command.kind,
+        args: argsOf(d.command),
+      }
+    : d.call;
+}
+
+export function toolOf(a: Attempt): ToolName {
+  return a.kind === "executed" ? a.command.kind : a.tool;
 }
 
 const UNAVAILABLE_TOOL_ERROR =

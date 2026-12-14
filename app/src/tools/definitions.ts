@@ -1,9 +1,9 @@
 interface ParamSchema {
-  type: "string" | "number" | "boolean";
-  description: string;
-  minimum?: number;
-  maximum?: number;
-  enum?: string[];
+  readonly type: "string" | "number" | "boolean";
+  readonly description: string;
+  readonly minimum?: number;
+  readonly maximum?: number;
+  readonly enum?: readonly string[];
 }
 
 export type Domain =
@@ -14,24 +14,27 @@ export type Domain =
   | "audio"
   | "timer";
 
-export interface ToolDefinition {
-  name: string;
-  description: string;
+export interface ToolSpec {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: {
+    readonly type: "object";
+    readonly properties: Readonly<Record<string, ParamSchema>>;
+    readonly required: readonly string[];
+  };
+}
+
+interface RegistryEntry extends ToolSpec {
   /**
    * read: 情報を取ってくる（結果の解釈をモデルに任せる）。
    * action: 家の状態を変える。成功時の結果文（result）はそのまま読み上げられる文にする
    */
-  kind?: "read" | "action";
+  readonly kind: "read" | "action";
   /** 何についてのツールか（意図の判定と実行前の確認で、発話の内容と突き合わせる） */
-  domain?: Domain;
-  parameters: {
-    type: "object";
-    properties: Record<string, ParamSchema>;
-    required: string[];
-  };
+  readonly domain: Domain;
 }
 
-export const toolDefinitions: ToolDefinition[] = [
+export const toolDefinitions = [
   {
     name: "get_weather",
     kind: "read",
@@ -140,7 +143,21 @@ export const toolDefinitions: ToolDefinition[] = [
       required: [],
     },
   },
-];
+] as const satisfies readonly RegistryEntry[];
+
+export type ToolDefinition = (typeof toolDefinitions)[number];
+export type ToolName = ToolDefinition["name"];
+export type ReadName = Extract<ToolDefinition, { kind: "read" }>["name"];
+export type ActionName = Extract<ToolDefinition, { kind: "action" }>["name"];
+export type Mode = "full" | "read-only";
+
+export const TOOL = Object.fromEntries(
+  toolDefinitions.map((t) => [t.name, t]),
+) as { readonly [N in ToolName]: Extract<ToolDefinition, { name: N }> };
+
+export function isActionName(name: ToolName): name is ActionName {
+  return TOOL[name].kind === "action";
+}
 
 export type Args = Record<string, unknown>;
 
@@ -156,7 +173,7 @@ export function formatDuration(sec: number): string {
 
 export function timerMessage(
   sec: number,
-  label: string | undefined,
+  label: string | null,
   replaced: boolean,
 ): string {
   const name =
@@ -165,7 +182,7 @@ export function timerMessage(
 }
 
 export function validateArgs(
-  def: ToolDefinition,
+  def: ToolSpec,
   raw: unknown,
 ): { ok: true; args: Args } | { ok: false; error: string } {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -223,7 +240,7 @@ export function validateArgs(
  * モードごとの能力の集合。read-only は読み取りだけ: 時刻（副作用なし）、室内環境（センサーの最新値を読む
  * だけ）、天気（Open-Meteo に場所の名前と座標を送って読む。家の中の状態は変えない）
  */
-export function toolsFor(mode: "full" | "read-only"): ToolDefinition[] {
+export function toolsFor(mode: Mode): readonly ToolDefinition[] {
   return mode === "full"
     ? toolDefinitions
     : toolDefinitions.filter((t) => t.kind === "read");

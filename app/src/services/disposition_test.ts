@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { type Disposition, toolResultValue } from "./disposition.ts";
 
 const call = { id: "c", name: "set_timer", args: { duration: "5分" } };
+const command = { kind: "set_timer", seconds: 300, label: null } as const;
 
 test("toolResultValue > the model sees each kind of result as the JSON text it has always seen", () => {
   const cases: [Disposition, string][] = [
     [
       {
         kind: "executed",
-        call,
+        id: "c",
+        command,
         receipt: { kind: "done", changed: false, spoken: "停止しました。" },
       },
       '{"result":"停止しました。"}',
@@ -17,7 +19,8 @@ test("toolResultValue > the model sees each kind of result as the JSON text it h
     [
       {
         kind: "repeated",
-        call,
+        id: "c",
+        command,
         receipt: { kind: "done", changed: true, spoken: "セットしました。" },
       },
       '{"result":"セットしました。"}',
@@ -25,7 +28,8 @@ test("toolResultValue > the model sees each kind of result as the JSON text it h
     [
       {
         kind: "executed",
-        call,
+        id: "c",
+        command,
         receipt: {
           kind: "read",
           of: "environment",
@@ -44,7 +48,8 @@ test("toolResultValue > the model sees each kind of result as the JSON text it h
     [
       {
         kind: "executed",
-        call,
+        id: "c",
+        command,
         receipt: { kind: "ask", question: "どこですか？" },
       },
       '{"error":"place not resolved","ask":"どこですか？"}',
@@ -53,21 +58,19 @@ test("toolResultValue > the model sees each kind of result as the JSON text it h
       {
         kind: "refused",
         call,
+        tool: "set_timer",
         receipt: { kind: "invalid", hint: "何分ですか" },
       },
       '{"error":"何分ですか","retry":true}',
     ],
     [
-      { kind: "executed", call, receipt: { kind: "failed", reason: "busy" } },
-      '{"error":"busy"}',
-    ],
-    [
       {
-        kind: "refused",
-        call,
-        receipt: { kind: "unknown", tool: "set_display" },
+        kind: "executed",
+        id: "c",
+        command,
+        receipt: { kind: "failed", reason: "busy" },
       },
-      '{"error":"Unknown tool: set_display"}',
+      '{"error":"busy"}',
     ],
     [
       { kind: "denied", call, by: "gate", reason: "合わないため" },

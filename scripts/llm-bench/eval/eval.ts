@@ -14,9 +14,10 @@ import { jevVerifier } from "./jev-verifier.ts";
 import { createWorld, type WorldState } from "./world.ts";
 import { type Expect, judgeTurn } from "./judge.ts";
 import { VARIANTS } from "./variants.ts";
+import { type ToolSpec, toolDefinitions } from "../../../app/src/tools/definitions.ts";
 
 const USAGE = `usage (from app/):
-  node ../scripts/llm-bench/eval/eval.ts --model-id lfm3-qadq40 --variant t2-p2 \\
+  node ../scripts/llm-bench/eval/eval.ts --model-id lfm3-qadq40 --variant t5 \\
     --split dev --url http://127.0.0.1:18081 --out ../docs/local-llm/eval.jsonl
 Run eval cases through the app's real chat() loop with a fake home; one JSON line per turn.
 Splits named holdout-* are refused unless --holdout is given, and their progress lines never
@@ -35,7 +36,7 @@ const { values: a } = parseArgs({
   options: {
     help: { type: "boolean", default: false },
     "model-id": { type: "string" },
-    variant: { type: "string", default: "t2-p2" },
+    variant: { type: "string", default: "t5" },
     split: { type: "string", default: "dev" },
     url: { type: "string", default: "http://127.0.0.1:18081" },
     out: { type: "string" },
@@ -65,6 +66,13 @@ if (SEALED.test(a.split!) && !a.holdout) {
 }
 const variant = VARIANTS[a.variant!];
 if (!variant) throw new Error(`unknown variant ${a.variant}`);
+if (!variant.tools.every((t) => (toolDefinitions as readonly ToolSpec[]).includes(t))) {
+  throw new Error(
+    `variant ${a.variant} shows the model a tool schema of an earlier phase, but chat() parses every call ` +
+      `with the current tool registry, so its results are not comparable with that phase. ` +
+      `Use t5 or t6ro; rejudge.ts still replays logs of earlier phases.`,
+  );
+}
 
 interface Case {
   id: string;
@@ -141,7 +149,7 @@ if (a["raw-log"] && a.provider === "local") {
 
 let llmCalls: number[] = [];
 const start: StartSession = (req) => {
-  const r = variant.capabilities ? req : { ...req, system: variant.system, tools: variant.tools };
+  const r = variant.mode ? req : { ...req, system: variant.system, tools: variant.tools };
   const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url);
   return {
     async next(o) {
@@ -161,7 +169,7 @@ const start: StartSession = (req) => {
 
 for (let attempt = 0; ; attempt++) {
   try {
-    await chat("こんにちは", createWorld(variant.tools, {}).runTool, start);
+    await chat("こんにちは", createWorld(variant.tools, {}).capabilities(variant.mode ?? "full"), start);
     break;
   } catch (e) {
     if (attempt > 0) throw e;
@@ -187,12 +195,11 @@ for (const c of cases) {
     const trace: TraceEvent[] = [];
     current = `${c.id}#${i}`;
     try {
-      reply = await chat(turn.user, world.runTool, start, {
+      reply = await chat(turn.user, world.capabilities(variant.mode ?? "full"), start, {
         router: a.router,
         gate: a.gate,
         fastPath,
         ...(verifier && { verifier }),
-        ...(variant.capabilities && { tools: variant.capabilities }),
         onEvent: (e) => trace.push(e),
       });
     } catch (e) {

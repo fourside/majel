@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
-  type ToolDefinition,
+  type Mode,
+  type ToolSpec,
   toolDefinitions,
   toolsFor,
 } from "../../../app/src/tools/definitions.ts";
@@ -8,7 +9,7 @@ import { SYSTEM_PROMPT, systemPromptFor } from "../../../app/src/services/llm.ts
 
 const phase1 = JSON.parse(readFileSync(new URL("../prompt.json", import.meta.url), "utf8")) as {
   system: string;
-  tools: { function: ToolDefinition }[];
+  tools: { function: ToolSpec }[];
 };
 
 const GENERIC_RULES = [
@@ -31,20 +32,20 @@ const withRules = (p: string) => {
 
 export interface Variant {
   system: string;
-  tools: ToolDefinition[];
-  capabilities?: ToolDefinition[];
+  tools: readonly ToolSpec[];
+  mode?: Mode;
 }
 
 const v1Tools = phase1.tools.map((t) => t.function);
 
 const phase4 = JSON.parse(readFileSync(new URL("t3.json", import.meta.url), "utf8")) as {
   system: string;
-  tools: ToolDefinition[];
+  tools: ToolSpec[];
 };
 
 const phase3 = JSON.parse(readFileSync(new URL("t2.json", import.meta.url), "utf8")) as {
   system: string;
-  tools: ToolDefinition[];
+  tools: ToolSpec[];
 };
 
 export const VARIANTS: Record<string, Variant> = {
@@ -55,8 +56,8 @@ export const VARIANTS: Record<string, Variant> = {
   t3: { system: phase4.system, tools: phase4.tools },
   t5: { system: SYSTEM_PROMPT, tools: toolDefinitions },
   t6ro: {
-    system: systemPromptFor(toolsFor("read-only")),
+    system: systemPromptFor("read-only"),
     tools: toolsFor("read-only"),
-    capabilities: toolsFor("read-only"),
+    mode: "read-only",
   },
 };

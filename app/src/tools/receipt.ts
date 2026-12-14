@@ -36,15 +36,9 @@ export type Settled =
   | { kind: "ask"; question: string }
   | { kind: "failed"; reason: string };
 
-export type Refusal =
-  | { kind: "invalid"; hint: string }
-  | { kind: "unknown"; tool: string };
+export type Refusal = { kind: "invalid"; hint: string };
 
 export type Receipt = Settled | Refusal;
-
-export function isRefusal(receipt: Receipt): receipt is Refusal {
-  return receipt.kind === "invalid" || receipt.kind === "unknown";
-}
 
 export function receiptValue(receipt: Receipt): object {
   switch (receipt.kind) {
@@ -58,7 +52,5 @@ export function receiptValue(receipt: Receipt): object {
       return { error: receipt.hint, retry: true };
     case "failed":
       return { error: receipt.reason };
-    case "unknown":
-      return { error: `Unknown tool: ${receipt.tool}` };
   }
 }

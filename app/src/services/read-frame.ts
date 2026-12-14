@@ -1,9 +1,9 @@
-import type { ToolDefinition } from "../tools/definitions.ts";
+import type { ToolSpec } from "../tools/definitions.ts";
 import type { WeatherReading } from "../tools/receipt.ts";
-import type { EnvironmentField } from "./command.ts";
-import { FIELD_WORDS } from "./intent.ts";
+import type { EnvFields } from "./command.ts";
+import { fieldsSaid } from "./intent.ts";
 
-export const LOOKUP_TOOL: ToolDefinition = {
+export const LOOKUP_TOOL: ToolSpec = {
   name: "lookup",
   description:
     "利用者の発話に答えるために読む情報を選ぶ。時刻・部屋の温度や湿度・天気のどれも要らない雑談なら、すべて false にする。",
@@ -56,7 +56,7 @@ export interface ReadFrame {
   weather: boolean;
   place?: string;
   day: "今日" | "明日";
-  fields: EnvironmentField[];
+  fields: EnvFields;
 }
 
 const TOMORROW = /明日|あした|あす/;
@@ -102,9 +102,7 @@ export function normalizeFrame(
       TOMORROW.test(said) || (a.day === "明日" && TOMORROW.test(before))
         ? "明日"
         : "今日",
-    fields: (Object.keys(FIELD_WORDS) as EnvironmentField[]).filter((f) =>
-      FIELD_WORDS[f].test(said),
-    ),
+    fields: fieldsSaid(said),
   };
 }
 

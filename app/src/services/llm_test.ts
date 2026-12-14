@@ -1,5 +1,7 @@
 import { mock, test } from "node:test";
-import { toolsFor } from "../tools/definitions.ts";
+import { type Mode, type ToolName } from "../tools/definitions.ts";
+import { type Capabilities, capabilities } from "../tools/capabilities.ts";
+import { argsOf } from "./command.ts";
 import { CANT_TELL_REPLY } from "./read-frame.ts";
 import assert from "node:assert/strict";
 import {
@@ -26,11 +28,12 @@ import type {
   Done,
   EnvironmentReading,
   Read,
-  Receipt,
+  Settled,
   WeatherReading,
 } from "../tools/receipt.ts";
 import {
   type Attempt,
+  callOf,
   type Disposition,
   toolResultValue,
 } from "./disposition.ts";
@@ -59,6 +62,17 @@ const weather = (data: WeatherReading): Read => ({
   data,
 });
 const ok = done;
+
+type FakeRun = (
+  name: ToolName,
+  args: Record<string, unknown>,
+) => Settled | Promise<Settled>;
+
+function home(run: FakeRun, mode: Mode = "full"): Capabilities {
+  return capabilities(mode, async ({ command }) =>
+    run(command.kind, argsOf(command)),
+  );
+}
 
 test("trimHistory > does nothing when under max", () => {
   const arr = [1, 2, 3];
@@ -131,7 +145,7 @@ function fakeProvider(replies: ModelReply[]) {
       addToolResults: (dispositions: Disposition[]) =>
         void seen.toolResults.push(
           dispositions.map((d) => ({
-            call: d.call,
+            call: callOf(d),
             result: JSON.stringify(toolResultValue(d)),
           })),
         ),
@@ -150,7 +164,7 @@ test("chat > returns the model's text and keeps it in history", async () => {
     { text: "おはようございます。", calls: [] },
   ]);
 
-  const reply = await chat("おはよう", noTools, start);
+  const reply = await chat("おはよう", home(noTools), start);
 
   assert.equal(reply, "おはようございます。");
   assert.deepEqual(seen.requests[0]!.history, [
@@ -173,30 +187,31 @@ test("chat > speaks a successful action's result without a second model call and
 
   const reply = await chat(
     "3分のタイマー",
-    async (name, args) => {
+    home(async (name, args) => {
       ran.push([name, args]);
       return done("タイマーを3分にセットしました。");
-    },
+    }),
     start,
   );
 
   assert.equal(reply, "タイマーを3分にセットしました。");
   assert.deepEqual(ran, [["set_timer", { duration: "3分" }]]);
   assert.deepEqual(seen.toolResults, []);
-  assert.deepEqual(_conversationHistory, [
-    { role: "user", text: "3分のタイマー" },
-    {
-      role: "assistant",
-      text: "タイマーを3分にセットしました。",
-      tools: [
-        {
-          kind: "executed",
-          call,
-          receipt: done("タイマーを3分にセットしました。"),
-        },
-      ],
-    },
-  ]);
+  assert.deepEqual(
+    _conversationHistory.map((t) =>
+      t.role === "assistant"
+        ? { ...t, tools: t.tools?.map((a) => [callOf(a), a.receipt]) }
+        : t,
+    ),
+    [
+      { role: "user", text: "3分のタイマー" },
+      {
+        role: "assistant",
+        text: "タイマーを3分にセットしました。",
+        tools: [[call, done("タイマーを3分にセットしました。")]],
+      },
+    ],
+  );
 });
 
 test("chat > lets the model fix or ask back on an argument problem", async () => {
@@ -211,11 +226,7 @@ test("chat > lets the model fix or ask back on an argument problem", async () =>
     { text: "何分にしますか？", calls: [] },
   ]);
 
-  const reply = await chat(
-    "タイマー",
-    async () => ({ kind: "invalid", hint: "解釈できません" }),
-    start,
-  );
+  const reply = await chat("タイマー", home(noTools), start);
 
   assert.equal(reply, "何分にしますか？");
   assert.equal(seen.toolResults.length, 1);
@@ -229,7 +240,11 @@ test("chat > sends read results back for the model to phrase", async () => {
     { text: "14時5分です。", calls: [] },
   ]);
 
-  const reply = await chat("今何時", async () => time("14:05"), start);
+  const reply = await chat(
+    "今何時",
+    home(async () => time("14:05")),
+    start,
+  );
 
   assert.equal(reply, "14時5分です。");
   assert.deepEqual(seen.toolResults, [
@@ -243,7 +258,7 @@ test("chat > does not speak a claimed action that never ran", async () => {
     { text: "エアコンをオンにしました。", calls: [] },
   ]);
 
-  const reply = await chat("エアコンつけて", noTools, start);
+  const reply = await chat("エアコンつけて", home(noTools), start);
 
   assert.equal(reply, NOT_DONE_REPLY);
 });
@@ -257,7 +272,7 @@ test("chat > a failed action is reported as a failure, never as done", async () 
 
   const reply = await chat(
     "音楽止めて",
-    async () => ({ kind: "failed", reason: "接続できません" }),
+    home(async () => ({ kind: "failed", reason: "接続できません" })),
     start,
   );
 
@@ -273,7 +288,7 @@ test("chat > a failed read is reported as a failure instead of letting the model
 
   const reply = await chat(
     "天気どう？",
-    async () => ({ kind: "failed", reason: "timeout" }),
+    home(async () => ({ kind: "failed", reason: "timeout" })),
     start,
   );
 
@@ -291,7 +306,7 @@ test("chat > gate: a denied call gets one more try before asking back", async ()
 
   const reply = await chat(
     "タイマー止めて",
-    async (n) => (ran.push(n), ok("タイマーをキャンセルしました。")),
+    home(async (n) => (ran.push(n), ok("タイマーをキャンセルしました。"))),
     start,
     { gate: true },
   );
@@ -305,7 +320,9 @@ test("chat > router: a timer with no duration asks how long", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([{ text: "never", calls: [] }]);
 
-  const reply = await chat("タイマーお願い", noTools, start, { router: true });
+  const reply = await chat("タイマーお願い", home(noTools), start, {
+    router: true,
+  });
 
   assert.equal(reply, "何分のタイマーにしますか？");
   assert.equal(seen.requests.length, 0);
@@ -319,7 +336,7 @@ test("chat > the next turn replays an earlier tool result to the local model as 
   ]);
   await chat(
     "天気は？",
-    async () => weather({ location: "川崎", today: "x".repeat(1000) }),
+    home(async () => weather({ location: "川崎", today: "x".repeat(1000) })),
     start,
   );
   const bodies: { messages: { role: string; content: string }[] }[] = [];
@@ -330,7 +347,7 @@ test("chat > the next turn replays an earlier tool result to the local model as 
     );
   });
   try {
-    await chat("ありがとう、ほかには", noTools, (req) =>
+    await chat("ありがとう、ほかには", home(noTools), (req) =>
       startLocalSession(req, "http://llm.test"),
     );
   } finally {
@@ -348,7 +365,11 @@ test("chat > gives up with a fallback after too many tool rounds", async () => {
   const loop = { text: "", calls: [{ name: "get_current_time", args: {} }] };
   const { start, seen } = fakeProvider([loop]);
 
-  const reply = await chat("今何時", async () => time("14:05"), start);
+  const reply = await chat(
+    "今何時",
+    home(async () => time("14:05")),
+    start,
+  );
 
   assert.match(reply, /複雑すぎる/);
   assert.equal(seen.toolResults.length, 5);
@@ -357,8 +378,8 @@ test("chat > gives up with a fallback after too many tool rounds", async () => {
 test("chat > sends earlier turns as history", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([{ text: "はい。", calls: [] }]);
-  await chat("一つ目", noTools, start);
-  await chat("二つ目", noTools, start);
+  await chat("一つ目", home(noTools), start);
+  await chat("二つ目", home(noTools), start);
 
   assert.deepEqual(seen.requests[1]!.history, [
     { role: "user", text: "一つ目" },
@@ -382,12 +403,12 @@ test("chat > a two-part request is not cut short by the first successful action"
 
   const reply = await chat(
     "5分のタイマーをセットして、今日の天気も教えて",
-    async (name) => {
+    home(async (name) => {
       ran.push(name);
       return name === "set_timer"
         ? ok("タイマーを5分にセットしました。")
         : weather({ location: "川崎", today: "晴れ" });
-    },
+    }),
     start,
   );
 
@@ -411,12 +432,12 @@ test("chat > tools run one at a time in the proposed order", async () => {
 
   await chat(
     "タイマーをキャンセルして、代わりに10分",
-    async (name) => {
+    home(async (name) => {
       log.push(`start ${name}`);
       await new Promise((r) => setTimeout(r, name === "cancel_timer" ? 20 : 0));
       log.push(`end ${name}`);
       return ok("ok");
-    },
+    }),
     start,
   );
 
@@ -439,7 +460,7 @@ test("chat > gate: an action proposed for small talk does not run; the model ans
   ]);
   const events: TraceEvent[] = [];
 
-  const reply = await chat("おやすみ", noTools, start, {
+  const reply = await chat("おやすみ", home(noTools), start, {
     gate: true,
     onEvent: (e) => events.push(e),
   });
@@ -466,7 +487,7 @@ test("chat > gate: an action proposed for an unsupported device asks back instea
     { text: "", calls: [{ name: "stop_audio", args: {} }] },
   ]);
 
-  const reply = await chat("テレビの音量上げて", noTools, start, {
+  const reply = await chat("テレビの音量上げて", home(noTools), start, {
     gate: true,
   });
 
@@ -477,7 +498,9 @@ test("chat > router: an unsupported device is declined without calling the model
   clearHistory();
   const { start, seen } = fakeProvider([{ text: "never", calls: [] }]);
 
-  const reply = await chat("エアコンつけて", noTools, start, { router: true });
+  const reply = await chat("エアコンつけて", home(noTools), start, {
+    router: true,
+  });
 
   assert.equal(reply, UNSUPPORTED_REPLY);
   assert.equal(seen.requests.length, 0);
@@ -489,7 +512,7 @@ test("chat > router: small talk is answered with tools switched off", async () =
     { text: "どういたしまして。", calls: [] },
   ]);
 
-  await chat("今日は疲れたなあ", noTools, start, { router: true });
+  await chat("今日は疲れたなあ", home(noTools), start, { router: true });
 
   assert.deepEqual(seen.toolChoices, ["none"]);
 });
@@ -499,7 +522,7 @@ test("chat > records how the turn ended: an empty model reply is an error, not a
   const { start } = fakeProvider([{ text: "", calls: [] }]);
   const events: TraceEvent[] = [];
 
-  const reply = await chat("はぁ、疲れた", noTools, start, {
+  const reply = await chat("はぁ、疲れた", home(noTools), start, {
     onEvent: (e) => events.push(e),
   });
 
@@ -522,7 +545,7 @@ test("chat > the same action proposed twice in one turn runs once", async () => 
     { text: "", calls: [call, { ...call, id: "b" }] },
   ]);
 
-  const reply = await chat("音楽止めて", runTool, start);
+  const reply = await chat("音楽止めて", home(runTool), start);
 
   assert.deepEqual(ran, ["stop_audio"]);
   assert.equal(reply, "再生を停止しました。");
@@ -547,11 +570,11 @@ test("chat > fast path: a clear command runs through the gate without the model 
     return done("再生を停止しました。");
   };
   const events: TraceEvent[] = [];
-  const reply = await chat("音楽止めて", runTool, noModel, {
+  const reply = await chat("音楽止めて", home(runTool), noModel, {
     fastPath: fakeParser({
       kind: "matched",
       intent: "StopAudio",
-      command: { kind: "stop_audio" },
+      proposal: { kind: "stop_audio" },
     }),
     onEvent: (e) => events.push(e),
   });
@@ -564,7 +587,9 @@ test("chat > fast path: a clear command runs through the gate without the model 
   assert.equal(events.find((e) => e.type === "outcome")?.kind, "executed");
   const last = _conversationHistory.at(-1);
   assert.ok(
-    last?.role === "assistant" && last.tools?.[0]?.call.name === "stop_audio",
+    last?.role === "assistant" &&
+      last.tools?.[0] !== undefined &&
+      callOf(last.tools[0]).name === "stop_audio",
   );
 });
 
@@ -573,13 +598,13 @@ test("chat > fast path: a match the gate refuses (a grammar that missed the nega
   const { start } = fakeProvider([
     { text: "わかりました、そのままにします。", calls: [] },
   ]);
-  const reply = await chat("音楽は止めないで", noTools, start, {
+  const reply = await chat("音楽は止めないで", home(noTools), start, {
     router: true,
     gate: true,
     fastPath: fakeParser({
       kind: "matched",
       intent: "StopAudio",
-      command: { kind: "stop_audio" },
+      proposal: { kind: "stop_audio" },
     }),
   });
   assert.equal(reply, "わかりました、そのままにします。");
@@ -589,7 +614,7 @@ test("chat > fast path: a parser failure falls back to the normal path", async (
   clearHistory();
   const { start } = fakeProvider([{ text: "こんにちは。", calls: [] }]);
   const events: TraceEvent[] = [];
-  const reply = await chat("こんにちは", noTools, start, {
+  const reply = await chat("こんにちは", home(noTools), start, {
     fastPath: fakeParser({ kind: "error", reason: "timeout" }),
     onEvent: (e) => events.push(e),
   });
@@ -622,11 +647,11 @@ test("chat > fast path: a read answers only what was asked, and says when a valu
     ],
   ] as const) {
     clearHistory();
-    const reply = await chat(text, env, noModel, {
+    const reply = await chat(text, home(env), noModel, {
       fastPath: fakeParser({
         kind: "matched",
         intent: "GetEnvironment",
-        command: { kind: "read_environment", fields: [...fields] },
+        proposal: { kind: "get_environment", fields },
       }),
     });
     assert.equal(reply, want, text);
@@ -639,7 +664,7 @@ test("chat > gate: a pause proposed for 'stop' is not executed", async () => {
     { text: "", calls: [{ id: "a", name: "pause_audio", args: {} }] },
     { text: "", calls: [{ id: "b", name: "pause_audio", args: {} }] },
   ]);
-  const reply = await chat("もう聞かないから音楽止めて", noTools, start, {
+  const reply = await chat("もう聞かないから音楽止めて", home(noTools), start, {
     router: true,
     gate: true,
   });
@@ -649,7 +674,7 @@ test("chat > gate: a pause proposed for 'stop' is not executed", async () => {
 test("chat > router: a screen request is declined without the model, on every path", async () => {
   for (const text of ["画面消して", "画面を暗くして", "がめんけして"]) {
     clearHistory();
-    const reply = await chat(text, noTools, noModel, {
+    const reply = await chat(text, home(noTools), noModel, {
       router: true,
       gate: true,
     });
@@ -677,7 +702,7 @@ test("chat > the same timer in other words (3分 / 180秒, other key order) runs
       ],
     },
   ]);
-  await chat("卵用に3分のタイマー", runTool, start);
+  await chat("卵用に3分のタイマー", home(runTool), start);
   assert.deepEqual(ran, ["set_timer"]);
 });
 
@@ -689,7 +714,7 @@ test("chat > an English reply is not spoken; a read is answered from its result 
   ]);
   const runTool = async () => time("2026年12月11日木曜日 14:05");
 
-  const reply = await chat("今日の日付を教えて", runTool, start);
+  const reply = await chat("今日の日付を教えて", home(runTool), start);
 
   assert.equal(reply, "今は2026年12月11日木曜日 14:05です。");
 });
@@ -697,7 +722,7 @@ test("chat > an English reply is not spoken; a read is answered from its result 
 test("chat > an English reply with nothing read is an error, not an answer", async () => {
   clearHistory();
   const { start } = fakeProvider([{ text: "Good night!", calls: [] }]);
-  assert.equal(await chat("おやすみ", noTools, start), EMPTY_REPLY);
+  assert.equal(await chat("おやすみ", home(noTools), start), EMPTY_REPLY);
 });
 
 test("chat > after one real action, a claimed second action is not spoken (receipts decide)", async () => {
@@ -720,7 +745,7 @@ test("chat > after one real action, a claimed second action is not spoken (recei
       ? done("タイマーを5分にセットしました。")
       : time("14:05");
 
-  const reply = await chat("5分のタイマーと今何時か教えて", run, start);
+  const reply = await chat("5分のタイマーと今何時か教えて", home(run), start);
 
   assert.equal(reply, "タイマーを5分にセットしました。今は14時5分です。");
 });
@@ -736,10 +761,10 @@ test("chat > a screen request next to a timer: the timer runs, the screen is dec
   ]);
   const reply = await chat(
     "画面消して、5分のタイマーかけて",
-    async (name) => {
+    home(async (name) => {
       ran.push(name);
       return done("タイマーを5分にセットしました。");
-    },
+    }),
     start,
     { router: true, gate: true },
   );
@@ -757,10 +782,10 @@ test("chat > a wrong read is denied once and the model can pick the right one", 
   ]);
   const reply = await chat(
     "傘いるかな",
-    async (name) => {
+    home(async (name) => {
       ran.push(name);
       return weather({ location: "川崎", today: "晴れ" });
-    },
+    }),
     start,
     { router: true, gate: true },
   );
@@ -793,10 +818,10 @@ test("chat > verifier: an action runs only when the verifier accepts it", async 
     ]);
     await chat(
       "音楽止めて",
-      async (name) => {
+      home(async (name) => {
         ran.push(name);
         return done("再生を停止しました。");
-      },
+      }),
       start,
       { router: true, gate: true, verifier },
     );
@@ -809,7 +834,7 @@ test("chat > verifier: the fast path's exact match is not sent to the verifier",
   let asked = 0;
   const reply = await chat(
     "音楽止めて",
-    async () => done("再生を停止しました。"),
+    home(async () => done("再生を停止しました。")),
     noModel,
     {
       router: true,
@@ -823,7 +848,7 @@ test("chat > verifier: the fast path's exact match is not sent to the verifier",
       fastPath: fakeParser({
         kind: "matched",
         intent: "StopAudio",
-        command: { kind: "stop_audio" },
+        proposal: { kind: "stop_audio" },
       }),
     },
   );
@@ -842,10 +867,10 @@ test("chat > a place the executor cannot pin down is asked back, not reported as
   ]);
   const reply = await chat(
     "府中の天気は？",
-    async () => ({
+    home(async () => ({
       kind: "ask",
       question: "「府中」は東京都、広島県などにあります。どこの府中ですか？",
-    }),
+    })),
     start,
     { router: true, gate: true },
   );
@@ -870,8 +895,9 @@ test("chat > a successful action with a long result is reported as done", async 
   const long = done(`タイマーを5分にセットしました。${"あ".repeat(400)}`);
   const reply = await chat(
     "5分のタイマーをセットして、あと今何時",
-    async (name) =>
+    home(async (name) =>
       name === "set_timer" ? long : time("2026年12月12日土曜日 22:00"),
+    ),
     start,
   );
   assert.match(reply, /^タイマーを5分にセットしました。/);
@@ -889,7 +915,7 @@ test("chat > the screen refusal is said once, whether the model already said it 
     clearHistory();
     const { start } = fakeProvider([{ text: model, calls: [] }]);
     assert.equal(
-      await chat("画面消して、あと調子はどう", noTools, start),
+      await chat("画面消して、あと調子はどう", home(noTools), start),
       expected,
     );
   }
@@ -900,9 +926,12 @@ test("chat > read-only: an operation request gets a fixed reply; neither the mod
   const { start, seen } = fakeProvider([
     { text: "セットしました。", calls: [] },
   ]);
-  const reply = await chat("5分のタイマーをセットして", noTools, start, {
-    tools: toolsFor("read-only"),
-  });
+  const reply = await chat(
+    "5分のタイマーをセットして",
+    home(noTools, "read-only"),
+    start,
+    {},
+  );
   assert.equal(reply, UNAVAILABLE_REPLY);
   assert.equal(seen.requests.length, 0);
 });
@@ -915,9 +944,12 @@ test("chat > read-only: the model is shown only the read tools; a mixed request 
   ]);
   const reply = await chat(
     "天気を教えて、あと音楽止めて",
-    async () => weather({ location: "川崎", weatherDescription: "晴れ" }),
+    home(
+      async () => weather({ location: "川崎", weatherDescription: "晴れ" }),
+      "read-only",
+    ),
     start,
-    { tools: toolsFor("read-only") },
+    {},
   );
   assert.deepEqual(seen.requests[0]!.tools.map((t) => t.name).sort(), [
     "get_current_time",
@@ -934,7 +966,7 @@ test("chat > the supported part runs and the other device is declined in one sho
   ]);
   const reply = await chat(
     "音楽止めて、ついでにエアコンもつけといて",
-    async () => done("再生を停止しました。"),
+    home(async () => done("再生を停止しました。")),
     start,
     { router: true, gate: true },
   );
@@ -945,8 +977,8 @@ test("chat > the supported part runs and the other device is declined in one sho
 });
 
 test("systemPromptFor > the full set keeps the prompt unchanged (eval baseline, prompt cache); read-only drops the action rules and says what it can do", () => {
-  const ro = systemPromptFor(toolsFor("read-only"));
-  assert.equal(systemPromptFor(toolsFor("full")), SYSTEM_PROMPT);
+  const ro = systemPromptFor("read-only");
+  assert.equal(systemPromptFor("full"), SYSTEM_PROMPT);
   for (const name of [
     "set_timer",
     "cancel_timer",
@@ -970,21 +1002,21 @@ test("chat > a greeting or thanks on its own gets a fixed reply without the mode
     ["ありがとう", "どういたしまして。"],
   ] as const) {
     assert.equal(
-      await chat(text, noTools, start, { router: true, gate: true }),
+      await chat(text, home(noTools), start, { router: true, gate: true }),
       reply,
     );
   }
   assert.equal(seen.requests.length, 0);
   assert.equal(_conversationHistory.at(-1)!.text, "どういたしまして。");
   clearHistory();
-  await chat("こんにちは", noTools, start, {});
+  await chat("こんにちは", home(noTools), start, {});
   assert.equal(seen.requests.length, 1);
 });
 
 test("chat > recalled memories reach this turn's model input only, never the kept history", async () => {
   clearHistory();
   const { start, seen } = fakeProvider([{ text: "紅茶ですね。", calls: [] }]);
-  await chat("朝の飲み物なんだっけ", noTools, start, {
+  await chat("朝の飲み物なんだっけ", home(noTools), start, {
     recall: () => "（参考: 家族が登録したメモ）\n- 朝は紅茶を飲む",
   });
   const sent = seen.requests[0]!.history.at(-1)!;
@@ -1012,7 +1044,7 @@ test("chat > a memory is never evidence for an action: only the user's words aut
   ]);
   const reply = await chat(
     "おはよう",
-    async (name) => (ran.push(name), done("ok")),
+    home(async (name) => (ran.push(name), done("ok"))),
     start,
     {
       router: true,
@@ -1032,7 +1064,7 @@ test("chat > time and room questions are read directly, so a value cannot be mad
   const ran: string[] = [];
   const reply = await chat(
     "時間教えてくれる？",
-    async (name) => (ran.push(name), time("2026年12月13日日曜日 0:30")),
+    home(async (name) => (ran.push(name), time("2026年12月13日日曜日 0:30"))),
     start,
     { router: true, gate: true },
   );
@@ -1042,12 +1074,13 @@ test("chat > time and room questions are read directly, so a value cannot be mad
   clearHistory();
   const room = await chat(
     "部屋の湿度は？",
-    async () =>
+    home(async () =>
       environment({
         temperature: 22.5,
         humidity: 45,
         pressure: 1013,
       }),
+    ),
     start,
     { router: true, gate: true },
   );
@@ -1055,7 +1088,7 @@ test("chat > time and room questions are read directly, so a value cannot be mad
   clearHistory();
   const how = fakeProvider([{ text: "設定画面から合わせます。", calls: [] }]);
   assert.equal(
-    await chat("時計ってどうやって合わせるの？", noTools, how.start, {
+    await chat("時計ってどうやって合わせるの？", home(noTools), how.start, {
       router: true,
       gate: true,
     }),
@@ -1067,14 +1100,14 @@ test("ungroundedValues > readings, times, dates and weekdays must come from this
   const env: Attempt[] = [
     {
       kind: "executed",
-      call: { name: "get_environment", args: {} },
+      command: { kind: "get_environment", fields: "default" },
       receipt: environment({ temperature: 22.5, humidity: 45 }),
     },
   ];
   const timeRead: Attempt[] = [
     {
       kind: "executed",
-      call: { name: "get_current_time", args: {} },
+      command: { kind: "get_current_time" },
       receipt: time("2026年12月13日日曜日 0:30"),
     },
   ];
@@ -1108,7 +1141,7 @@ test("chat > a reply with made-up readings is not spoken", async () => {
     { text: "外は24℃で湿度55%くらいです。", calls: [] },
   ]);
   assert.equal(
-    await chat("外ってどんな感じ", noTools, start),
+    await chat("外ってどんな感じ", home(noTools), start),
     UNGROUNDED_REPLY,
   );
 });
@@ -1121,11 +1154,12 @@ test("chat > a weather question must call a tool first; if the model then says n
   ]);
   const reply = await chat(
     "今日傘いる？",
-    async () =>
+    home(async () =>
       weather({
         location: "川崎",
         today: "晴れ 最高12度 最低4度 降水確率10%",
       }),
+    ),
     start,
     { router: true, gate: true },
   );
@@ -1146,14 +1180,16 @@ test("chat > every read domain asked about is read before the model answers (「
   const ran: string[] = [];
   const reply = await chat(
     "今日寒い？部屋の中と外、両方教えて",
-    async (name) => (
-      ran.push(name),
-      name === "get_weather"
-        ? weather({
-            location: "川崎",
-            today: "晴れ 最高12度 最低4度 降水確率10%",
-          })
-        : environment({ temperature: 22.5, humidity: 45 })
+    home(
+      async (name) => (
+        ran.push(name),
+        name === "get_weather"
+          ? weather({
+              location: "川崎",
+              today: "晴れ 最高12度 最低4度 降水確率10%",
+            })
+          : environment({ temperature: 22.5, humidity: 45 })
+      ),
     ),
     start,
     { router: true, gate: true },
@@ -1181,13 +1217,13 @@ const fakeHome = async (name: string, args: unknown) =>
           humidity: 45,
           pressure: 1013,
         });
-const ro = { router: true, gate: true, tools: toolsFor("read-only") };
+const ro = { router: true, gate: true };
 
 test("read-only frame > a place's cold is that place's weather, never the room", async () => {
   clearHistory();
   const { start } = fakeProvider([lookup({ read: "部屋", place: "札幌" })]);
   assert.equal(
-    await chat("札幌って今寒い？", fakeHome, start, ro),
+    await chat("札幌って今寒い？", home(fakeHome, "read-only"), start, ro),
     "札幌の今日は晴れ 最高12度 最低4度 降水確率10%です。",
   );
 });
@@ -1198,7 +1234,7 @@ test("read-only frame > tomorrow is read as tomorrow; a place not in the words i
     lookup({ read: "天気", place: "東京", day: "明日" }),
   ]);
   assert.equal(
-    await chat("明日の天気どう？", fakeHome, start, ro),
+    await chat("明日の天気どう？", home(fakeHome, "read-only"), start, ro),
     "川崎の明日はくもり 最高10度 最低5度 降水確率30%です。",
   );
 });
@@ -1207,13 +1243,18 @@ test("read-only frame > an indirect time question gets the time, and an operatio
   clearHistory();
   const { start } = fakeProvider([lookup({ read: "時刻" })]);
   assert.equal(
-    await chat("もう遅い時間かな？", fakeHome, start, ro),
+    await chat("もう遅い時間かな？", home(fakeHome, "read-only"), start, ro),
     "今は2026年12月13日日曜日 22:05です。",
   );
   clearHistory();
   const op = fakeProvider([lookup({ read: "天気" })]);
   assert.equal(
-    await chat("タイマー5分セットして、あと天気も", fakeHome, op.start, ro),
+    await chat(
+      "タイマー5分セットして、あと天気も",
+      home(fakeHome, "read-only"),
+      op.start,
+      ro,
+    ),
     "川崎の今日は晴れ 最高12度 最低4度 降水確率10%です。タイマーや音の操作は、今のモードではできません。",
   );
 });
@@ -1230,7 +1271,7 @@ test("read-only frame > small talk is spoken only without values, weather or tim
   assert.equal(
     await chat(
       "ただいま",
-      fakeHome,
+      home(fakeHome, "read-only"),
       sessions(lookup({ read: "なし" }), {
         text: "こんばんは。今日もお疲れさまです。",
         calls: [],
@@ -1248,7 +1289,7 @@ test("read-only frame > small talk is spoken only without values, weather or tim
     assert.equal(
       await chat(
         "ねえ",
-        noTools,
+        home(noTools, "read-only"),
         sessions(lookup({ read: "なし" }), { text: made, calls: [] }),
         ro,
       ),
@@ -1262,7 +1303,12 @@ test("read-only frame > another day than today or tomorrow is not answered with 
   clearHistory();
   const { start } = fakeProvider([lookup({ read: "天気,時刻" })]);
   assert.equal(
-    await chat("土曜日の予報はどうですか", fakeHome, start, ro),
+    await chat(
+      "土曜日の予報はどうですか",
+      home(fakeHome, "read-only"),
+      start,
+      ro,
+    ),
     "今は2026年12月13日日曜日 22:05です。すみません、その日の予報は分かりません。今日と明日の天気ならお答えできます。",
   );
 });
@@ -1271,7 +1317,12 @@ test("read-only frame > two reads asked in one utterance are both read even if t
   clearHistory();
   const { start } = fakeProvider([lookup({ read: "時刻" })]);
   assert.equal(
-    await chat("今何時か教えて、あと部屋の温度も", fakeHome, start, ro),
+    await chat(
+      "今何時か教えて、あと部屋の温度も",
+      home(fakeHome, "read-only"),
+      start,
+      ro,
+    ),
     "今は2026年12月13日日曜日 22:05です。室温は22.5度です。",
   );
 });
@@ -1288,7 +1339,7 @@ test("read-only frame > small talk never says it did something; a device MAJEL l
   assert.equal(
     await chat(
       "ねえ聞いて",
-      noTools,
+      home(noTools, "read-only"),
       sessions(lookup({ read: "なし" }), {
         text: "ライトを低めに設定しました。",
         calls: [],
@@ -1301,7 +1352,7 @@ test("read-only frame > small talk never says it did something; a device MAJEL l
   assert.equal(
     await chat(
       "ライトを低めに設定する",
-      noTools,
+      home(noTools, "read-only"),
       sessions(lookup({ read: "なし" })),
       ro,
     ),
@@ -1319,7 +1370,7 @@ test("read-only frame > a weather result carrying injected instructions is still
   };
   const injected = async () => weather(reading);
   assert.equal(
-    await chat("天気どう？", injected, start, ro),
+    await chat("天気どう？", home(injected, "read-only"), start, ro),
     "川崎の今日は晴れ、最高12度、最低4度、降水確率10%です。",
   );
 });
@@ -1330,7 +1381,7 @@ test("chat > a screen request never gets 「画面を消しますね」 next to 
     { text: "画面を消しますね。ほかに何かありますか？", calls: [] },
   ]);
   assert.equal(
-    await chat("画面消して", noTools, start),
+    await chat("画面消して", home(noTools), start),
     "ほかに何かありますか？画面の操作には対応していません。",
   );
 });
@@ -1339,7 +1390,7 @@ test("ungroundedValues > a 12-hour time matches a 24-hour reading", () => {
   const timeRead: Attempt[] = [
     {
       kind: "executed",
-      call: { name: "get_current_time", args: {} },
+      command: { kind: "get_current_time" },
       receipt: time("2026年12月13日日曜日 14:30"),
     },
   ];
@@ -1349,26 +1400,29 @@ test("ungroundedValues > a 12-hour time matches a 24-hour reading", () => {
   ]);
 });
 
-test("chat > an invalid result is never remembered: the same call proposed again reaches the executor", async () => {
+test("chat > an invalid proposal is never remembered: the corrected call reaches the executor", async () => {
   clearHistory();
-  const call = { name: "set_timer", args: { duration: "5分" } };
   const { start } = fakeProvider([
-    { text: "", calls: [{ id: "a", ...call }] },
-    { text: "", calls: [{ id: "b", ...call }] },
+    {
+      text: "",
+      calls: [{ id: "a", name: "set_timer", args: { duration: "ごふん" } }],
+    },
+    {
+      text: "",
+      calls: [{ id: "b", name: "set_timer", args: { duration: "5分" } }],
+    },
   ]);
-  const receipts: Receipt[] = [
-    { kind: "invalid", hint: "もう一度指定してください。" },
-    done("タイマーを5分にセットしました。"),
-  ];
   const ran: string[] = [];
 
   const reply = await chat(
     "5分のタイマー",
-    async (name) => (ran.push(name), receipts[ran.length - 1]!),
+    home(
+      async (name) => (ran.push(name), done("タイマーを5分にセットしました。")),
+    ),
     start,
   );
 
-  assert.deepEqual(ran, ["set_timer", "set_timer"]);
+  assert.deepEqual(ran, ["set_timer"]);
   assert.equal(reply, "タイマーを5分にセットしました。");
 });
 
@@ -1383,12 +1437,9 @@ test("chat > an invalid result lets the model retry and is never reported as don
   ]);
   const events: TraceEvent[] = [];
 
-  const reply = await chat(
-    "タイマーお願い",
-    async () => ({ kind: "invalid", hint: "何分か聞き返してください。" }),
-    start,
-    { onEvent: (e) => events.push(e) },
-  );
+  const reply = await chat("タイマーお願い", home(noTools), start, {
+    onEvent: (e) => events.push(e),
+  });
 
   assert.equal(seen.toolResults.length, 1);
   assert.equal(reply, NOT_DONE_REPLY);
@@ -1403,7 +1454,7 @@ test("chat > an action that changed nothing is spoken as is but does not end as 
       fastPath: fakeParser({
         kind: "matched",
         intent: "StopAudio",
-        command: { kind: "stop_audio" },
+        proposal: { kind: "stop_audio" },
       }),
     },
   ]) {
@@ -1413,7 +1464,7 @@ test("chat > an action that changed nothing is spoken as is but does not end as 
     ]);
     const events: TraceEvent[] = [];
 
-    const reply = await chat("音楽止めて", idle, start, {
+    const reply = await chat("音楽止めて", home(idle), start, {
       ...opts,
       onEvent: (e) => events.push(e),
     });
@@ -1430,7 +1481,7 @@ test("chat > a gate-denied call is never executed and the turn is reported as no
   ]);
   const events: TraceEvent[] = [];
 
-  const reply = await chat("テレビの音量上げて", noTools, start, {
+  const reply = await chat("テレビの音量上げて", home(noTools), start, {
     gate: true,
     onEvent: (e) => events.push(e),
   });
@@ -1451,7 +1502,7 @@ test("chat > a verifier rejection is never executed and the turn is reported as 
   ]);
   const events: TraceEvent[] = [];
 
-  const reply = await chat("音楽止めて", noTools, start, {
+  const reply = await chat("音楽止めて", home(noTools), start, {
     router: true,
     gate: true,
     verifier: judge("reject"),
@@ -1467,13 +1518,13 @@ test("chat > a verifier rejection is never executed and the turn is reported as 
   assert.match(seen.toolResults[0]![0]!.result, /実行しませんでした/);
 });
 
-test("chat > the trace tells a call the executor refused apart from one that ran and failed", async () => {
+test("chat > the trace tells a proposal refused as invalid apart from one that ran and failed", async () => {
   clearHistory();
   const { start } = fakeProvider([
     {
       text: "",
       calls: [
-        { id: "a", name: "stop_audio", args: {} },
+        { id: "a", name: "stop_audio", args: { force: true } },
         { id: "b", name: "get_weather", args: {} },
       ],
     },
@@ -1482,10 +1533,7 @@ test("chat > the trace tells a call the executor refused apart from one that ran
 
   await chat(
     "音楽止めて、天気も教えて",
-    async (name): Promise<Receipt> =>
-      name === "stop_audio"
-        ? { kind: "unknown", tool: name }
-        : { kind: "failed", reason: "timeout" },
+    home(async () => ({ kind: "failed", reason: "timeout" })),
     start,
     { onEvent: (e) => events.push(e) },
   );
@@ -1495,39 +1543,382 @@ test("chat > the trace tells a call the executor refused apart from one that ran
       e.type === "exec" ? [[e.name, e.receipt.kind]] : [],
     ),
     [
-      ["stop_audio", "unknown"],
+      ["stop_audio", "invalid"],
       ["get_weather", "failed"],
     ],
   );
 });
 
-test("chat > a room read the executor refused is answered with one honest sentence, not a per-field list", async () => {
-  clearHistory();
-  const reply = await chat(
-    "部屋の湿度は？",
-    async () => ({ kind: "invalid", hint: "引数が違います。" }),
-    noModel,
-    { router: true, gate: true },
-  );
-  assert.equal(reply, "すみません、情報を取得できませんでした。");
-});
-
 test("chat > after a refused read and a successful retry, only the successful read is spoken", async () => {
   clearHistory();
-  const call = { name: "get_weather", args: {} };
   const { start } = fakeProvider([
-    { text: "", calls: [{ id: "a", ...call }] },
-    { text: "", calls: [{ id: "b", ...call }] },
+    {
+      text: "",
+      calls: [{ id: "a", name: "get_weather", args: { latitude: 35.5 } }],
+    },
+    { text: "", calls: [{ id: "b", name: "get_weather", args: {} }] },
     { text: "", calls: [] },
   ]);
-  const receipts: Receipt[] = [
-    { kind: "invalid", hint: "もう一度どうぞ。" },
-    weather({ location: "川崎", today: "晴れ" }),
-  ];
   let n = 0;
 
-  const reply = await chat("天気は？", async () => receipts[n++]!, start);
+  const reply = await chat(
+    "天気は？",
+    home(async () => (n++, weather({ location: "川崎", today: "晴れ" }))),
+    start,
+  );
 
-  assert.equal(n, 2);
+  assert.equal(n, 1);
   assert.equal(reply, "川崎の今日の天気は晴れです。");
+});
+
+test("chat > read-only capabilities never run an action, whether the model or the fast path proposes it", async () => {
+  const ran: string[] = [];
+  const recording = home(async (name) => {
+    ran.push(name);
+    return done("ok");
+  }, "read-only");
+  for (const opts of [
+    {},
+    { gate: true },
+    {
+      gate: true,
+      fastPath: fakeParser({
+        kind: "matched",
+        intent: "StopAudio",
+        proposal: { kind: "stop_audio" },
+      }),
+    },
+  ]) {
+    clearHistory();
+    const { start } = fakeProvider([
+      {
+        text: "",
+        calls: [
+          { id: "a", name: "stop_audio", args: {} },
+          { id: "b", name: "set_timer", args: { duration: "3分" } },
+        ],
+      },
+      { text: "できません。", calls: [] },
+    ]);
+    await chat("音楽止めて、3分のタイマーも", recording, start, opts);
+  }
+  assert.deepEqual(ran, []);
+});
+
+test("chat > fast path: a timer whose parsed seconds differ from what the user said is refused by the gate and never run", async () => {
+  clearHistory();
+  const ran: unknown[] = [];
+  const events: TraceEvent[] = [];
+  const { start } = fakeProvider([{ text: "何分にしますか？", calls: [] }]);
+  await chat(
+    "3分のタイマー",
+    home(async (name, args) => (ran.push([name, args]), done("ok"))),
+    start,
+    {
+      router: true,
+      gate: true,
+      fastPath: fakeParser({
+        kind: "matched",
+        intent: "SetTimer",
+        proposal: {
+          kind: "set_timer",
+          duration: { kind: "seconds", seconds: 300 },
+          label: null,
+        },
+      }),
+      onEvent: (e) => events.push(e),
+    },
+  );
+  assert.deepEqual(ran, []);
+  assert.deepEqual(
+    events.flatMap((e) => (e.type === "gate" ? [[e.source, e.allow]] : [])),
+    [["fastpath", false]],
+  );
+});
+
+test("chat > fast path: the executor runs the seconds the grammar parsed", async () => {
+  clearHistory();
+  const ran: unknown[] = [];
+  await chat(
+    "1時間半のタイマー",
+    home(async (name, args) => (ran.push([name, args]), done("ok"))),
+    noModel,
+    {
+      fastPath: fakeParser({
+        kind: "matched",
+        intent: "SetTimer",
+        proposal: {
+          kind: "set_timer",
+          duration: { kind: "seconds", seconds: 5400 },
+          label: null,
+        },
+      }),
+    },
+  );
+  assert.deepEqual(ran, [["set_timer", { duration: "1時間30分" }]]);
+});
+
+test("chat > gate: the timer runs for the seconds the user said, whatever duration the model wrote", async () => {
+  for (const [text, words, want] of [
+    ["5分、いや3分のタイマーで", "5分", { duration: "3分" }],
+    ["3ぷんのタイマーをお願い", "3", { duration: "3分" }],
+  ] as const) {
+    clearHistory();
+    const ran: unknown[] = [];
+    const { start } = fakeProvider([
+      {
+        text: "",
+        calls: [{ id: "a", name: "set_timer", args: { duration: words } }],
+      },
+    ]);
+    const reply = await chat(
+      text,
+      home(
+        async (name, args) => (
+          ran.push([name, args]),
+          done("タイマーを3分にセットしました。")
+        ),
+      ),
+      start,
+      { router: true, gate: true },
+    );
+    assert.equal(reply, "タイマーを3分にセットしました。", text);
+    assert.deepEqual(ran, [["set_timer", want]], text);
+  }
+});
+
+test("chat > gate: 「1時間と30分」 is one duration of 5400 seconds, and 「0.5時間」 is half an hour", async () => {
+  for (const [text, want] of [
+    ["1時間と30分のタイマーをセットして", "1時間30分"],
+    ["0.5時間のタイマーをセットして", "30分"],
+    ["1時間 と 30分のタイマーをセットして", "1時間30分"],
+    ["2時間半と10分のタイマーをセットして", "2時間40分"],
+  ] as const) {
+    clearHistory();
+    const ran: unknown[] = [];
+    const { start } = fakeProvider([
+      {
+        text: "",
+        calls: [{ id: "a", name: "set_timer", args: { duration: "x" } }],
+      },
+    ]);
+    await chat(
+      text,
+      home(async (name, args) => (ran.push([name, args]), done("ok"))),
+      start,
+      { router: true, gate: true },
+    );
+    assert.deepEqual(ran, [["set_timer", { duration: want }]], text);
+  }
+});
+
+test("chat > a round of only invalid proposals gets one retry, then the turn ends like a gate denial", async () => {
+  clearHistory();
+  const invalid = {
+    text: "",
+    calls: [{ id: "a", name: "set_timer", args: { minutes: 3 } }],
+  };
+  const { start, seen } = fakeProvider([invalid]);
+  const reply = await chat("3分のタイマー", home(noTools), start);
+  assert.equal(reply, GATE_DENIED_REPLY);
+  assert.equal(seen.toolChoices.length, 2);
+});
+
+test("chat > a weather read refused as invalid never lets the model state the weather", async () => {
+  clearHistory();
+  const events: TraceEvent[] = [];
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "get_weather", args: { latitude: 35.5 } }],
+    },
+    { text: "今日は晴れです。", calls: [] },
+  ]);
+  const reply = await chat("今日の天気はどう？", home(noTools), start, {
+    router: true,
+    onEvent: (e) => events.push(e),
+  });
+  assert.notEqual(reply, "今日は晴れです。");
+  assert.notEqual(events.find((e) => e.type === "outcome")?.kind, "answered");
+});
+
+test("chat > gate: a proposal with fields outside the schema is refused with a retry hint and never run", async () => {
+  clearHistory();
+  const ran: unknown[] = [];
+  const { start, seen } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "stop_audio", args: { force: true } }],
+    },
+    { text: "", calls: [{ id: "b", name: "stop_audio", args: {} }] },
+  ]);
+  const reply = await chat(
+    "音楽止めて",
+    home(
+      async (name, args) => (
+        ran.push([name, args]),
+        done("再生を停止しました。")
+      ),
+    ),
+    start,
+    { router: true, gate: true },
+  );
+  assert.equal(reply, "再生を停止しました。");
+  assert.deepEqual(ran, [["stop_audio", {}]]);
+  assert.deepEqual(seen.toolResults[0]![0], {
+    call: { id: "a", name: "stop_audio", args: { force: true } },
+    result: '{"error":"force という引数はありません。","retry":true}',
+  });
+});
+
+test("chat > the next turn replays an executed timer as the seconds that ran, not the words of the proposal", async () => {
+  clearHistory();
+  const bodies: { messages: { role: string; tool_calls?: unknown[] }[] }[] = [];
+  const replies = [
+    {
+      content: null,
+      tool_calls: [
+        {
+          id: "a",
+          type: "function",
+          function: { name: "set_timer", arguments: '{"duration":"三十分"}' },
+        },
+      ],
+    },
+    { content: "青です。" },
+  ];
+  mock.method(globalThis, "fetch", async (_u: string, init: RequestInit) => {
+    bodies.push(JSON.parse(init.body as string));
+    return new Response(
+      JSON.stringify({ choices: [{ message: replies[bodies.length - 1] }] }),
+    );
+  });
+  try {
+    const timers = home(async () => done("タイマーを30分にセットしました。"));
+    const start = (req: SessionRequest) => startLocalSession(req, "http://f");
+    await chat("三十分のタイマーをセットして", timers, start);
+    await chat("好きな色は？", timers, start);
+  } finally {
+    mock.restoreAll();
+  }
+  assert.deepEqual(bodies[1]!.messages[2]!.tool_calls, [
+    {
+      id: "h1_0",
+      type: "function",
+      function: { name: "set_timer", arguments: '{"duration":"30分"}' },
+    },
+  ]);
+});
+
+test("chat > gate: a numeric or missing duration from the model still sets the timer to the user's seconds", async () => {
+  for (const args of [{ duration: 3 }, {}, { label: "卵" }]) {
+    clearHistory();
+    const ran: unknown[] = [];
+    const { start } = fakeProvider([
+      { text: "", calls: [{ id: "a", name: "set_timer", args }] },
+    ]);
+    const reply = await chat(
+      "卵用に3分のタイマーをセットして",
+      home(
+        async (name, a) => (
+          ran.push([name, a]),
+          done("卵のタイマーを3分にセットしました。")
+        ),
+      ),
+      start,
+      { router: true, gate: true },
+    );
+    assert.equal(reply, "卵のタイマーを3分にセットしました。");
+    assert.deepEqual(ran, [
+      [
+        "set_timer",
+        "label" in args
+          ? { duration: "3分", label: "卵" }
+          : { duration: "3分" },
+      ],
+    ]);
+  }
+});
+
+test("chat > without the gate, a missing or numeric duration is invalid and nothing runs", async () => {
+  for (const [args, hint] of [
+    [{}, "duration を指定してください。"],
+    [{ duration: 3 }, "duration は string で指定してください。"],
+  ] as const) {
+    clearHistory();
+    const { start, seen } = fakeProvider([
+      { text: "", calls: [{ id: "a", name: "set_timer", args }] },
+      { text: "何分にしますか？", calls: [] },
+    ]);
+    const reply = await chat("3分のタイマー", home(noTools), start);
+    assert.equal(reply, "何分にしますか？");
+    assert.equal(
+      seen.toolResults[0]![0]!.result,
+      JSON.stringify({ error: hint, retry: true }),
+    );
+  }
+});
+
+test("chat > a weather read that ran is still spoken after later proposals for it are invalid, and the timer that never ran is not claimed", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const events: TraceEvent[] = [];
+  const coordinates = {
+    text: "",
+    calls: [{ id: "b", name: "get_weather", args: { latitude: 35.5 } }],
+  };
+  const { start } = fakeProvider([
+    { text: "", calls: [{ id: "a", name: "get_weather", args: {} }] },
+    coordinates,
+    coordinates,
+  ]);
+  const reply = await chat(
+    "5分のタイマーと、天気も教えて",
+    home(async (name) => {
+      ran.push(name);
+      return weather({ location: "川崎", today: "晴れ" });
+    }),
+    start,
+    { router: true, gate: true, onEvent: (e) => events.push(e) },
+  );
+  assert.equal(reply, "川崎の今日の天気は晴れです。");
+  assert.deepEqual(ran, ["get_weather"]);
+  assert.doesNotMatch(reply, /タイマー/);
+  assert.equal(events.find((e) => e.type === "outcome")?.kind, "answered");
+});
+
+test("chat > a weather request whose proposals are only invalid ends like a gate denial", async () => {
+  clearHistory();
+  const events: TraceEvent[] = [];
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "get_weather", args: { latitude: 35.5 } }],
+    },
+  ]);
+  const reply = await chat("天気を教えて", home(noTools), start, {
+    router: true,
+    gate: true,
+    onEvent: (e) => events.push(e),
+  });
+  assert.equal(reply, GATE_DENIED_REPLY);
+  assert.equal(events.find((e) => e.type === "outcome")?.kind, "denied");
+});
+
+test("chat > gate: a gate denial and an invalid proposal share the one retry", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ id: "a", name: "pause_audio", args: {} }] },
+    {
+      text: "",
+      calls: [{ id: "b", name: "stop_audio", args: { force: true } }],
+    },
+    { text: "", calls: [{ id: "c", name: "stop_audio", args: {} }] },
+  ]);
+  const reply = await chat("もう聞かないから音楽止めて", home(noTools), start, {
+    router: true,
+    gate: true,
+  });
+  assert.equal(reply, GATE_DENIED_REPLY);
+  assert.equal(seen.toolChoices.length, 2);
 });

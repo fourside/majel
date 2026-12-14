@@ -50,7 +50,7 @@ for (const turns of runs.values()) {
     if (!turn || turn.user !== r.user) break;
     const before = { ...world.state };
     const from = world.executed.length;
-    for (const e of r.executed) await world.runTool(e.name, e.args);
+    for (const e of r.executed) await world.replay(e.name, e.args);
     const executed = world.executed.slice(from);
     if (JSON.stringify(world.state) !== JSON.stringify(r.after)) {
       process.stdout.write(JSON.stringify({ ...r, split: c.split, replay_mismatch: true }) + "\n");

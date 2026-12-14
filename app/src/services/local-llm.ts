@@ -1,6 +1,6 @@
 import { config } from "../config.ts";
 import type { LlmSession, SessionRequest, Turn } from "./llm.ts";
-import { pastToolResultText, toolResultValue } from "./disposition.ts";
+import { callOf, pastToolResultText, toolResultValue } from "./disposition.ts";
 
 const TIMEOUT_MS = 30_000;
 const MAX_TOKENS = 100;
@@ -59,6 +59,7 @@ function toMessages(turn: Turn, index: number): Message[] {
   if (turn.role === "user") return [{ role: "user", content: turn.text }];
   const tools = (turn.tools ?? []).flatMap((attempt, j): Message[] => {
     const id = `h${index}_${j}`;
+    const call = callOf(attempt);
     return [
       {
         role: "assistant",
@@ -68,8 +69,8 @@ function toMessages(turn: Turn, index: number): Message[] {
             id,
             type: "function",
             function: {
-              name: attempt.call.name,
-              arguments: JSON.stringify(attempt.call.args),
+              name: call.name,
+              arguments: JSON.stringify(call.args),
             },
           },
         ],
@@ -144,7 +145,7 @@ export function startLocalSession(
       for (const d of dispositions) {
         messages.push({
           role: "tool",
-          tool_call_id: d.call.id ?? d.call.name,
+          tool_call_id: callOf(d).id ?? callOf(d).name,
           content: JSON.stringify(toolResultValue(d)),
         });
       }

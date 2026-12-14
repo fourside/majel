@@ -3,7 +3,7 @@ import { endsConversation } from "../services/social.ts";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
 import { chat, clearHistory, configuredChatOptions } from "../services/llm.ts";
-import { executorFor } from "../tools/executor.ts";
+import { capabilitiesFor } from "../tools/executor.ts";
 import { MemoryStore, memoryOptions } from "../services/memory.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import {
@@ -93,14 +93,13 @@ apiRoutes.post("/voice", async (c) => {
   try {
     broadcast("status", { phase: "thinking", transcription: text });
     const t0 = performance.now();
-    // 実行部もモデルに見せる一覧と同じ能力の集合に限る（ASSISTANT_MODE）
     const opts = {
       ...configuredChatOptions(),
       ...memoryOptions(memoryStore, config.llmProvider, config.localLlmUrl),
     };
     const response = await chat(
       text,
-      executorFor(opts.tools ?? []),
+      capabilitiesFor(config.assistantMode),
       undefined,
       opts,
     );

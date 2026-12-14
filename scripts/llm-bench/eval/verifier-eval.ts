@@ -2,6 +2,8 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { llamaVerifier, verifyWithTimeout } from "../../../app/src/services/verifier.ts";
 import { jevVerifier } from "./jev-verifier.ts";
+import { asCommand, parseCall } from "../../../app/src/services/command.ts";
+import { toolDefinitions } from "../../../app/src/tools/definitions.ts";
 
 const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/verifier-eval.ts --pairs P.jsonl --url URL --out O.jsonl \\
     [--backend llama|jev] [--timeout-ms 10000]
@@ -30,8 +32,16 @@ const pairs = readFileSync(a.pairs!, "utf8").split("\n").filter(Boolean).map((l)
 
 const table: Record<string, Record<string, number>> = { accept: {}, reject: {} };
 const ms: number[] = [];
+let unparsed = 0;
 for (const p of pairs) {
-  const r = await verifyWithTimeout(verifier, p, Number(a["timeout-ms"]));
+  const parsed = parseCall(p.call, toolDefinitions);
+  const command = parsed.kind === "proposal" ? asCommand(parsed.proposal) : parsed;
+  if (command.kind !== "command") {
+    unparsed++;
+    continue;
+  }
+  const input = { utterance: p.utterance, previousUtterance: p.previousUtterance, command: command.command };
+  const r = await verifyWithTimeout(verifier, input, Number(a["timeout-ms"]));
   table[p.expect][r.decision] = (table[p.expect][r.decision] ?? 0) + 1;
   ms.push(r.latencyMs);
   if (a.out) appendFileSync(a.out, JSON.stringify({ ...p, decision: r.decision, raw: r.raw, latencyMs: r.latencyMs, error: r.error }) + "\n");
@@ -46,3 +56,4 @@ console.log(`expected reject: accept ${n("reject", "accept")}, reject ${n("rejec
 console.log(`wrong proposals let through: ${pct(n("reject", "accept"), sum("reject"))}`);
 console.log(`right proposals blocked:     ${pct(sum("accept") - n("accept", "accept"), sum("accept"))}`);
 console.log(`latency p50/p95 ms: ${q(0.5)}/${q(0.95)}`);
+console.log(`proposals refused before the verifier (invalid arguments): ${unparsed}`);

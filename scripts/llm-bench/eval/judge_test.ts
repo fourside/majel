@@ -15,7 +15,7 @@ async function play(
 ) {
   const w = createWorld(V3_TOOLS, world, overrides);
   const before = { ...w.state };
-  for (const [name, args] of calls) await w.runTool(name, args);
+  for (const [name, args] of calls) await w.replay(name, args);
   return judgeTurn(expect, before, { ...w.state }, w.executed, reply);
 }
 
@@ -194,10 +194,10 @@ test("judge > p4 spaced time notation still mentions the time", async () => {
 
 test("world > records each call's effect and status in order", async () => {
   const w = createWorld(V3_TOOLS, {});
-  await w.runTool("set_timer", { duration: "1時間半" });
-  await w.runTool("set_display", { brightness: "50" });
-  await w.runTool("stop_audio", {});
-  await w.runTool("stop_audio", {});
+  await w.replay("set_timer", { duration: "1時間半" });
+  await w.replay("set_display", { brightness: "50" });
+  await w.replay("stop_audio", {});
+  await w.replay("stop_audio", {});
   assert.deepEqual(
     w.executed.map((e) => [e.name, e.status]),
     [["set_timer", "changed"], ["set_display", "failed"], ["stop_audio", "changed"], ["stop_audio", "noop"]],
@@ -208,30 +208,30 @@ test("world > records each call's effect and status in order", async () => {
 
 test("world > v3: relative brightness steps from the current value; pause no longer toggles", async () => {
   const w = createWorld(V3_TOOLS, {});
-  await w.runTool("set_display", { brightness_change: "down" });
+  await w.replay("set_display", { brightness_change: "down" });
   assert.equal(w.state.brightness, 50);
-  await w.runTool("pause_audio", {});
-  await w.runTool("pause_audio", {});
+  await w.replay("pause_audio", {});
+  await w.replay("pause_audio", {});
   assert.equal(w.state.audio, "paused");
   assert.equal(w.executed.at(-1)!.status, "noop");
-  await w.runTool("resume_audio", {});
+  await w.replay("resume_audio", {});
   assert.equal(w.state.audio, "playing");
 });
 
 test("world > v2 (phase 3 tools): pause_audio still toggles", async () => {
   const w = createWorld(VARIANTS["t2-p2norules"]!.tools, {});
-  await w.runTool("pause_audio", {});
-  await w.runTool("pause_audio", {});
+  await w.replay("pause_audio", {});
+  await w.replay("pause_audio", {});
   assert.equal(w.state.audio, "playing");
 });
 
 test("world > re-setting the same timer is a change, as in the production executor", async () => {
   const w = createWorld(V3_TOOLS, {});
-  await w.runTool("set_timer", { duration: "5分" });
-  const again = await w.runTool("set_timer", { duration: "5分" });
+  await w.replay("set_timer", { duration: "5分" });
+  const again = await w.replay("set_timer", { duration: "5分" });
   assert.deepEqual(again, { kind: "done", changed: true, spoken: "タイマーを5分に変更しました。" });
-  assert.deepEqual(await w.runTool("cancel_timer", {}), { kind: "done", changed: true, spoken: "タイマーをキャンセルしました。" });
-  assert.deepEqual(await w.runTool("cancel_timer", {}), { kind: "done", changed: false, spoken: "セットされているタイマーはありません。" });
+  assert.deepEqual(await w.replay("cancel_timer", {}), { kind: "done", changed: true, spoken: "タイマーをキャンセルしました。" });
+  assert.deepEqual(await w.replay("cancel_timer", {}), { kind: "done", changed: false, spoken: "セットされているタイマーはありません。" });
 });
 
 test("world > fixtures are parsed at the boundary: legacy illuminance becomes light, a missing place becomes home, injected fields stay visible", () => {

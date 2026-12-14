@@ -135,3 +135,12 @@ for (const [input, want] of [
     assert.strictEqual(parseDuration(input), want);
   });
 }
+
+test("parseDuration > parts joined by と are one duration", () => {
+  assert.equal(parseDuration("1時間と30分"), 5400);
+  assert.equal(parseDuration("5分と10秒"), 310);
+  assert.equal(parseDuration("0.5時間"), 1800);
+  assert.equal(parseDuration("1時間 と 30分"), 5400);
+  assert.equal(parseDuration("2時間半と10分"), 9600);
+  assert.equal(parseDuration("3分半と10秒"), 220);
+});

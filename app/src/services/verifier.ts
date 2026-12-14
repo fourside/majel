@@ -1,15 +1,10 @@
-/**
- * Semantic Verifier: LLM が提案した操作を、別の判定器に「利用者は今この操作を依頼しているか」と聞く。
- * 判定は Gate の後で、Gate の許可の代わりにはならない（受け入れても、Gate の許可が引き続き必要）。
- * 拒否・保留・エラー・時間切れはすべて実行しない側に倒す（fail closed）。既定では使わない。
- * 判定器は差し替えられる（ローカルの LFM3、jeff / jevos、Jev などの外部 API）
- */
+import type { Command } from "./command.ts";
+import { formatDuration } from "../tools/definitions.ts";
 
 export interface VerificationInput {
   utterance: string;
   previousUtterance?: string;
-  /** 正規化した提案（Gate を通った後の引数） */
-  call: { name: string; args: Record<string, unknown> };
+  command: Command;
 }
 
 export type Decision = "accept" | "reject" | "abstain";
@@ -29,8 +24,8 @@ export interface SemanticVerifier {
   ): Promise<VerificationResult>;
 }
 
-export function describe(call: VerificationInput["call"]): string {
-  switch (call.name) {
+export function describe(command: Command): string {
+  switch (command.kind) {
     case "stop_audio":
       return "再生中の音楽や音を止める";
     case "pause_audio":
@@ -38,14 +33,13 @@ export function describe(call: VerificationInput["call"]): string {
     case "resume_audio":
       return "一時停止している音楽や音を再開する";
     case "set_timer": {
-      const label =
-        typeof call.args.label === "string" ? `${call.args.label}の` : "";
-      return `${label}タイマーを${String(call.args.duration)}でセットする`;
+      const label = command.label !== null ? `${command.label}の` : "";
+      return `${label}タイマーを${formatDuration(command.seconds)}でセットする`;
     }
     case "cancel_timer":
       return "セット中のタイマーを取り消す";
     default:
-      return `「${call.name}」という操作をする`;
+      return `「${command.kind}」という操作をする`;
   }
 }
 
@@ -80,7 +74,7 @@ export function llamaVerifier(url: string, name = "llama"): SemanticVerifier {
             { role: "system", content: SYSTEM },
             {
               role: "user",
-              content: `${context}発話: 「${input.utterance}」\nしようとしている操作: ${describe(input.call)}\n利用者は今この操作を依頼していますか？`,
+              content: `${context}発話: 「${input.utterance}」\nしようとしている操作: ${describe(input.command)}\n利用者は今この操作を依頼していますか？`,
             },
           ],
           max_tokens: 8,

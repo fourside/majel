@@ -165,7 +165,7 @@ export async function runShadow(
     let reply = "";
     let error: string | undefined;
     try {
-      reply = await chat(heard.text, world.runTool, (req) => startLocalSession(req, o.url), {
+      reply = await chat(heard.text, world.capabilities("full"), (req) => startLocalSession(req, o.url), {
         router: true,
         gate: true,
         ...(parser && { fastPath: parser }),

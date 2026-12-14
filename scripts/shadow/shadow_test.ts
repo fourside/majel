@@ -115,7 +115,7 @@ test("shadow > the runner cannot even load a real executor or a device module", 
     );
   }
   const src = readFileSync(new URL("./shadow.ts", import.meta.url), "utf8");
-  assert.match(src, /chat\(heard\.text, world\.runTool,/);
+  assert.match(src, /chat\(heard\.text, world\.capabilities\("full"\),/);
 });
 
 test("shadow > the utterance time comes from kubectl's timestamp, not from when it was processed", () => {

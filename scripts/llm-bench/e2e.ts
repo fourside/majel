@@ -7,7 +7,9 @@ if (process.argv.includes("--help")) {
   process.exit(0);
 }
 const { chat, clearHistory } = await import("../../app/src/services/llm.ts");
-const { executeTool } = await import("../../app/src/tools/executor.ts");
+const { capabilitiesFor } = await import("../../app/src/tools/executor.ts");
+const { cancelTimer } = await import("../../app/src/services/timer.ts");
+const capabilities = capabilitiesFor("full");
 
 const turns = [
   "おはよう",
@@ -23,8 +25,8 @@ const turns = [
 clearHistory();
 for (const text of turns) {
   const t0 = performance.now();
-  const reply = await chat(text);
+  const reply = await chat(text, capabilities);
   console.log(`E2E ${Math.round(performance.now() - t0)}ms 「${text}」→「${reply}」`);
 }
-await executeTool("cancel_timer", {});
+cancelTimer();
 process.exit(0);

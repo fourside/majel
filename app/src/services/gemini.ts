@@ -1,7 +1,7 @@
 import { config } from "../config.ts";
 import { MEMORY_CONTEXT_HEADER } from "./memory.ts";
 import type { LlmSession, SessionRequest } from "./llm.ts";
-import { toolResultValue } from "./disposition.ts";
+import { callOf, toolResultValue } from "./disposition.ts";
 
 const BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const TIMEOUT_MS = 15_000;
@@ -178,8 +178,8 @@ export function startGeminiSession({
         role: "user",
         parts: dispositions.map((d) => ({
           functionResponse: {
-            id: d.call.id,
-            name: d.call.name,
+            id: callOf(d).id,
+            name: callOf(d).name,
             response: { ...toolResultValue(d) },
           },
         })),

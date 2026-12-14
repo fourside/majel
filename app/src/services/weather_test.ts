@@ -50,7 +50,9 @@ test("getWeather > cache is capped and evicts oldest entry", async () => {
 });
 
 import { choosePlace, resolvePlace, _placeCache } from "./weather.ts";
-import { executeTool } from "../tools/executor.ts";
+import { capabilitiesFor } from "../tools/executor.ts";
+import { parseCall } from "./command.ts";
+import { admitWithoutGate } from "./gate.ts";
 
 const geo = (
   name: string,
@@ -159,17 +161,19 @@ test("resolvePlace > sends only the place name to geocoding", async () => {
   }
 });
 
-test("executeTool > get_weather refuses model coordinates (they are not in the schema)", async () => {
-  const r = await executeTool("get_weather", {
-    location_name: "東京",
-    latitude: 51.5,
-    longitude: -0.12,
-  });
+test("get_weather > a proposal with model coordinates is refused before anything runs (they are not in the schema)", () => {
+  const r = parseCall(
+    {
+      name: "get_weather",
+      args: { location_name: "東京", latitude: 51.5, longitude: -0.12 },
+    },
+    capabilitiesFor("full").tools,
+  );
   assert.ok(r.kind === "invalid");
   assert.match(r.hint, /latitude/);
 });
 
-test("executeTool > an unresolvable place becomes a question, with no weather call", async () => {
+test("get_weather > an unresolvable place becomes a question, with no weather call", async () => {
   const originalFetch = globalThis.fetch;
   const urls: string[] = [];
   globalThis.fetch = (u) => {
@@ -187,7 +191,13 @@ test("executeTool > an unresolvable place becomes a question, with no weather ca
   };
   try {
     _placeCache.clear();
-    const r = await executeTool("get_weather", { location_name: "府中" });
+    const capabilities = capabilitiesFor("full");
+    const authorized = admitWithoutGate(
+      { kind: "get_weather", place: "府中" },
+      capabilities,
+    );
+    assert.ok(authorized);
+    const r = await capabilities.run(authorized);
     assert.ok(r.kind === "ask");
     assert.match(r.question, /どこの府中/);
     assert.equal(urls.length, 1);
