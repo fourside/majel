@@ -22,8 +22,8 @@ export interface AnthropicModel {
 export const HAIKU: AnthropicModel = {
   model: "claude-haiku-5-5",
   options: { thinking: { type: "disabled" } },
-  maxTokens: 256,
-  timeoutMs: 15_000,
+  maxTokens: 100,
+  timeoutMs: 30_000,
 };
 
 type Block =

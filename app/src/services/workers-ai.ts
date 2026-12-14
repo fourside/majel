@@ -13,17 +13,17 @@ export const WORKERS_AI_MODELS: Readonly<Record<string, WorkersAiModel>> = {
   "glm-4.7-flash": {
     id: "@cf/zai-org/glm-4.7-flash",
     body: NO_THINKING,
-    maxTokens: 256,
+    maxTokens: 100,
   },
   "gemma-4-26b": {
     id: "@cf/google/gemma-4-26b-a4b-it",
     body: NO_THINKING,
-    maxTokens: 256,
+    maxTokens: 100,
   },
   "qwen3.8-27b": {
     id: "@cf/qwen/qwen3.8-27b",
     body: NO_THINKING,
-    maxTokens: 256,
+    maxTokens: 100,
   },
   "gpt-oss-20b": {
     id: "@cf/openai/gpt-oss-20b",
@@ -33,11 +33,11 @@ export const WORKERS_AI_MODELS: Readonly<Record<string, WorkersAiModel>> = {
   "deepseek-v4.1-flash": {
     id: "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
     body: { reasoning_effort: "none" },
-    maxTokens: 256,
+    maxTokens: 100,
   },
 };
 
-const TIMEOUT_MS = 15_000;
+const TIMEOUT_MS = 30_000;
 
 export function workersAiEndpoint(
   accountId: string,

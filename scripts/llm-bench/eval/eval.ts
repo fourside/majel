@@ -36,6 +36,7 @@ show utterances or replies.
                             cloud providers are billed: --max-calls is required and the run stops there
   --cf-model ID             a key of WORKERS_AI_MODELS (app/src/services/workers-ai.ts)
   --max-calls N             most model requests this run may send (cloud providers)
+  --max-tokens N            override the cloud model's max_tokens (a sensitivity run)
   --resume                  skip cases this --model-id already has in --out (a run spread over days)
                             a cloud run stops, recording nothing for that case, on a 429 or an auth error
   --min-interval MS         minimum ms between model calls (Gemini free-tier rate limits)
@@ -71,6 +72,7 @@ const { values: a } = parseArgs({
     "cf-model": { type: "string" },
     "max-calls": { type: "string" },
     resume: { type: "boolean", default: false },
+    "max-tokens": { type: "string" },
   },
 });
 if (a.help) {
@@ -104,7 +106,7 @@ const caseDir = a["case-set"] ? `${a["case-set"]}/` : "";
 const caseFiles = [
   "cases.jsonl",
   ...(a.holdout
-    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl", "holdout-p6.jsonl", "holdout-p7.jsonl"].filter((f) =>
+    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl", "holdout-p6.jsonl", "holdout-p7.jsonl", "holdout-cf.jsonl"].filter((f) =>
         existsSync(new URL(caseDir + f, import.meta.url)),
       )
     : []),
@@ -156,6 +158,7 @@ const verifier =
 
 let current = "";
 let usage: object[] = [];
+let finishes: string[] = [];
 {
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
@@ -165,6 +168,8 @@ let usage: object[] = [];
       .json()
       .catch(() => null);
     if (body?.usage) usage.push(body.usage);
+    const finish = body?.choices?.[0]?.finish_reason ?? body?.stop_reason;
+    if (typeof finish === "string") finishes.push(finish);
     return res;
   };
 }
@@ -212,11 +217,13 @@ function paced<R extends SessionRequest | LocalSessionRequest>(open: (r: R) => L
   };
 }
 
+const maxTokens = a["max-tokens"] === undefined ? {} : { maxTokens: Number(a["max-tokens"]) };
+
 function cfModel() {
   const model = WORKERS_AI_MODELS[a["cf-model"] ?? ""];
   if (!model)
     throw new Error(`--cf-model must be one of ${Object.keys(WORKERS_AI_MODELS).join(", ")}`);
-  return model;
+  return { ...model, ...maxTokens };
 }
 
 const provider: Provider =
@@ -234,7 +241,7 @@ const provider: Provider =
           ),
         }
       : a.provider === "anthropic"
-        ? { kind: "external", start: paced(anthropicSessions(required("ANTHROPIC_API_KEY"), HAIKU)) }
+        ? { kind: "external", start: paced(anthropicSessions(required("ANTHROPIC_API_KEY"), { ...HAIKU, ...maxTokens })) }
         : { kind: "local", start: paced((r: LocalSessionRequest) => startLocalSession(r, a.url)) };
 
 for (let attempt = 0; ; attempt++) {
@@ -277,6 +284,7 @@ for (const c of cases.filter((c) => !done.has(c.id))) {
     const from = world.executed.length;
     llmCalls = [];
     usage = [];
+    finishes = [];
     const t0 = performance.now();
     let reply = "";
     let error: string | undefined;
@@ -354,6 +362,8 @@ for (const c of cases.filter((c) => !done.has(c.id))) {
         llm_calls_ms: llmCalls,
         ...(failure && { failure }),
         usage,
+        finishes,
+        reply_chars: reply.length,
         turn_ms: turnMs,
       }) + "\n",
     );
