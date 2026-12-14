@@ -46,6 +46,38 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
     ),
   },
   {
+    name: "Dashboard (long reply)",
+    render: () => (
+      <div
+        class="dashboard voice"
+        style={{
+          width: "800px",
+          height: "480px",
+          overflow: "hidden",
+          border: "1px solid var(--color-border)",
+          borderRadius: "8px",
+        }}
+      >
+        <div class="left">
+          <div class="top-line">
+            <DateLabelView date="12/14 MON" />
+          </div>
+          <Clock />
+          <SpriteView src={null} />
+        </div>
+        <div class="right">
+          <WeatherView weather={{ weatherCode: 3, temperature: 18 }} />
+          <ResponseView
+            user="あなたの今できることって何ですか？"
+            text="音声アシスタントとして、天気・タイマー・音声操作などのことを行えます。場所や時間の指定があれば正確な情報を取得したり、タイマーを設定して鳴らせたりします。私はMAJELという名前で、音声読み上げを前提にした日本語で応答します。天気の確認、タイマーの設定や停止、室内環境のデータ取得など、いろいろ話しかけてください。"
+          >
+            <FollowUp />
+          </ResponseView>
+        </div>
+      </div>
+    ),
+  },
+  {
     name: "Clock",
     render: () => <Clock />,
   },

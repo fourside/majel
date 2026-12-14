@@ -11,17 +11,30 @@ export function ResponseView({
   text: string;
   children?: ComponentChildren;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const follow = new ResizeObserver(() => {
+      box.current!.scrollTop = box.current!.scrollHeight;
+    });
+    follow.observe(thread.current!);
+    return () => follow.disconnect();
+  }, []);
+
   return (
-    <div class={styles.response}>
-      {user && (
-        <div class={styles.userRow}>
-          <img class={styles.avatar} src="/images/ananuke.gif" alt="" />
-          <span class={styles.marker} aria-hidden="true" />
-          <div class={styles.user}>{user}</div>
-        </div>
-      )}
-      {text && <Typewriter text={text} />}
-      {children}
+    <div class={styles.response} ref={box}>
+      <div class={styles.thread} ref={thread}>
+        {user && (
+          <div class={styles.userRow}>
+            <img class={styles.avatar} src="/images/ananuke.gif" alt="" />
+            <span class={styles.marker} aria-hidden="true" />
+            <div class={styles.user}>{user}</div>
+          </div>
+        )}
+        {text && <Typewriter text={text} />}
+        {children}
+      </div>
     </div>
   );
 }

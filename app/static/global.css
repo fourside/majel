@@ -96,6 +96,7 @@ body::after {
   height: 100%;
   display: grid;
   grid-template-columns: 440px 360px;
+  grid-template-rows: minmax(0, 1fr);
   transition: grid-template-columns 0.25s var(--ease-out-quint);
   --clock-size: 60px;
   --date-size: 22px;
@@ -135,6 +136,7 @@ body::after {
   padding: 6px 32px 0 32px;
   border-left: 2px dotted rgba(170, 170, 200, 0.25);
   margin: 24px 0;
+  min-height: 0;
 }
 
 .status-bar {
