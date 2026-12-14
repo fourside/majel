@@ -1,31 +1,18 @@
-import { config } from "./config.ts";
+import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
-import {
-  app,
-  display,
-  injectWebSocket,
-  SENSOR_POLL_INTERVAL_MS,
-  sensors,
-} from "./server.ts";
-import { followSchedule } from "./services/display.ts";
-import { freshLux } from "./services/sensors.ts";
+import { parseConfig } from "./config.ts";
+import { createApp } from "./server.ts";
+import { providerFor } from "./services/llm.ts";
+import { sysfsBacklight } from "./services/display.ts";
 
-if (config.llmProvider === "gemini" && !config.geminiApiKey) {
-  console.warn("GEMINI_API_KEY is not set: voice requests will return 503");
-}
-console.log("Sensor service started (polling every 30s)");
-void sensors.poll();
-setInterval(sensors.poll, SENSOR_POLL_INTERVAL_MS);
-console.log("[display] Scheduler started");
-const scheduleTick = followSchedule(display, config.displaySchedule);
-void scheduleTick(new Date());
-setInterval(() => void scheduleTick(new Date()), 60_000);
-console.log("[auto-brightness] Started");
-setInterval(() => {
-  const now = Date.now();
-  const lux = freshLux(sensors.current(), now);
-  if (lux !== null) void display.dispatch({ kind: "lux", lux, at: now });
-}, 30_000);
+const config = parseConfig(process.env);
+const { app, injectWebSocket, start } = createApp(config, {
+  provider: providerFor(config.llm),
+  backlight: sysfsBacklight(),
+  readSensors: () => readFile(config.sensorsFile, "utf8"),
+  now: Date.now,
+});
+start();
 
 console.log(`MAJEL server starting on port ${config.port}...`);
 

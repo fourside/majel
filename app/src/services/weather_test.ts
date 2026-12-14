@@ -53,8 +53,12 @@ import { choosePlace, resolvePlace, _placeCache } from "./weather.ts";
 import { capabilitiesFor } from "../tools/executor.ts";
 import { parseCall } from "./command.ts";
 import { admitWithoutGate } from "./gate.ts";
+import { alarmTimer } from "./timer.ts";
 
-const NO_ROOM = { sensors: () => ({ reading: null, lightHistory: [] }) };
+const NO_ROOM = {
+  sensors: () => ({ reading: null, lightHistory: [] }),
+  timer: alarmTimer(() => {}),
+};
 
 const geo = (
   name: string,

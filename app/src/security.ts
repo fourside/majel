@@ -20,7 +20,10 @@ export function hostnameOf(hostHeader: string): string | null {
   }
 }
 
-export function isAllowedOrigin(origin: string, allowed: Set<string>): boolean {
+export function isAllowedOrigin(
+  origin: string,
+  allowed: ReadonlySet<string>,
+): boolean {
   try {
     const url = new URL(origin);
     if (url.protocol !== "http:" && url.protocol !== "https:") return false;
@@ -30,7 +33,9 @@ export function isAllowedOrigin(origin: string, allowed: Set<string>): boolean {
   }
 }
 
-export function hostOriginGuard(allowed: Set<string>): MiddlewareHandler {
+export function hostOriginGuard(
+  allowed: ReadonlySet<string>,
+): MiddlewareHandler {
   return async (c, next) => {
     const host = c.req.header("Host");
     const hostname = host ? hostnameOf(host) : null;

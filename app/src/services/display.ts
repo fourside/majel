@@ -1,5 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { type Instant, instantAt, msOf } from "../instant.ts";
+import type { DisplaySchedule } from "../config.ts";
 
 declare const percent: unique symbol;
 
@@ -18,11 +19,6 @@ export type DisplayEvent =
   | { kind: "power"; on: boolean }
   | { kind: "brightness"; brightness: Percent; at: number }
   | { kind: "lux"; lux: number; at: number };
-
-export interface DisplaySchedule {
-  offTime: string;
-  onTime: string;
-}
 
 export interface Backlight {
   write(raw: number): Promise<void>;

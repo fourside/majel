@@ -2,7 +2,6 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   chat,
-  configuredChatOptions,
   type Provider,
   SILENT_LOG,
   type LlmSession,
@@ -13,7 +12,7 @@ import {
 import { NEW_CONVERSATION, record } from "../../../app/src/services/conversation.ts";
 import { startLocalSession } from "../../../app/src/services/local-llm.ts";
 import { startParser } from "../../../app/src/services/fast-path.ts";
-import { startGeminiSession } from "../../../app/src/services/gemini.ts";
+import { geminiSessions } from "../../../app/src/services/gemini.ts";
 import { llamaVerifier } from "../../../app/src/services/verifier.ts";
 import { jevVerifier } from "./jev-verifier.ts";
 import { createWorld, type WorldState } from "./world.ts";
@@ -174,7 +173,7 @@ function paced<R extends SessionRequest | LocalSessionRequest>(open: (r: R) => L
 
 const provider: Provider =
   a.provider === "gemini"
-    ? { kind: "external", start: paced(startGeminiSession) }
+    ? { kind: "external", start: paced(geminiSessions(process.env.GEMINI_API_KEY ?? "")) }
     : { kind: "local", start: paced((r: LocalSessionRequest) => startLocalSession(r, a.url)) };
 
 for (let attempt = 0; ; attempt++) {
@@ -184,7 +183,7 @@ for (let attempt = 0; ; attempt++) {
       "こんにちは",
       createWorld(variant.tools, {}).capabilities(variant.mode ?? "full"),
       provider,
-      { ...configuredChatOptions(), log: SILENT_LOG },
+      { router: process.env.LLM_ROUTER === "on", gate: process.env.LLM_GATE === "on", log: SILENT_LOG },
     );
     break;
   } catch (e) {

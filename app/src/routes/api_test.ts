@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApiRoutes } from "./api.ts";
 import { capabilitiesFor } from "../tools/executor.ts";
 import { createDisplay } from "../services/display.ts";
+import { alarmTimer } from "../services/timer.ts";
 import {
   type LlmSession,
   type LocalSessionRequest,
@@ -15,10 +16,14 @@ function voiceRoutes(answer: (req: LocalSessionRequest) => Promise<string>) {
   const phases: string[] = [];
   const room = () => ({ reading: null, lightHistory: [] });
   const routes = createApiRoutes({
-    capabilities: capabilitiesFor("full", { sensors: room }),
+    capabilities: capabilitiesFor("full", {
+      sensors: room,
+      timer: alarmTimer(() => {}),
+    }),
     sensors: room,
     display: createDisplay({ write: async () => {}, read: async () => null }),
     now: Date.now,
+    spritesDir: "/nonexistent",
     provider: {
       kind: "local",
       start: (req): LlmSession => {

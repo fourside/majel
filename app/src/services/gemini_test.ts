@@ -21,7 +21,7 @@ function fakeFetch(statusFor: (model: string) => number) {
 
 test("generateContent > falls back to the next model when one stays busy after one retry", async () => {
   const calls = fakeFetch((m) => (m === "busy" ? 503 : 200));
-  const res = await generateContent(["busy", "spare"], req);
+  const res = await generateContent("test-key", ["busy", "spare"], req);
   assert.equal(res.candidates?.[0]?.content?.parts[0].text, "hi");
   assert.deepEqual(calls, ["busy", "busy", "spare"]);
   mock.restoreAll();
@@ -29,7 +29,10 @@ test("generateContent > falls back to the next model when one stays busy after o
 
 test("generateContent > does not retry or fall back on a client error", async () => {
   const calls = fakeFetch(() => 400);
-  await assert.rejects(generateContent(["a", "b"], req), /Gemini a 400/);
+  await assert.rejects(
+    generateContent("test-key", ["a", "b"], req),
+    /Gemini a 400/,
+  );
   assert.deepEqual(calls, ["a"]);
   mock.restoreAll();
 });
@@ -43,7 +46,7 @@ test("generateContent > falls back to the next model on a timeout (a busy free t
     if (model === "slow") throw new DOMException("timeout", "TimeoutError");
     return new Response(JSON.stringify(ok), { status: 200 });
   });
-  const res = await generateContent(["slow", "spare"], req);
+  const res = await generateContent("test-key", ["slow", "spare"], req);
   assert.equal(res.candidates?.[0]?.content?.parts[0].text, "hi");
   assert.deepEqual(calls, ["slow", "spare"]);
   mock.restoreAll();
@@ -51,9 +54,9 @@ test("generateContent > falls back to the next model on a timeout (a busy free t
 
 test("generateContent > skips a model that was just busy", async () => {
   const calls = fakeFetch((m) => (m === "busy" ? 503 : 200));
-  await generateContent(["busy", "spare"], req);
+  await generateContent("test-key", ["busy", "spare"], req);
   calls.length = 0;
-  await generateContent(["busy", "spare"], req);
+  await generateContent("test-key", ["busy", "spare"], req);
   assert.deepEqual(calls, ["spare"]);
   mock.restoreAll();
 });

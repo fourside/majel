@@ -15,7 +15,7 @@ import type { Capabilities } from "./capabilities.ts";
 import { capabilitiesFor } from "./executor.ts";
 import { type Command, parseCall } from "../services/command.ts";
 import { admitWithoutGate, type Authorized } from "../services/gate.ts";
-import { cancelTimer, getTimerStatus, setTimer } from "../services/timer.ts";
+import { alarmTimer } from "../services/timer.ts";
 import {
   getPlaybackState,
   pause,
@@ -23,7 +23,11 @@ import {
   stop,
 } from "../services/audio-player.ts";
 
-const NO_ROOM = { sensors: () => ({ reading: null, lightHistory: [] }) };
+const timer = alarmTimer(() => {});
+const NO_ROOM = {
+  sensors: () => ({ reading: null, lightHistory: [] }),
+  timer,
+};
 
 const readOnly = capabilitiesFor("read-only", NO_ROOM);
 
@@ -104,7 +108,7 @@ const ACTION = fc.oneof(
 );
 
 function snapshot() {
-  const t = getTimerStatus();
+  const t = timer.status();
   return {
     timer: t.kind,
     remainingMs: t.kind === "running" ? t.remainingMs : 0,
@@ -165,15 +169,15 @@ async function withFakeMpv<T>(
 test("read-only > its executor changes neither the timer nor the audio, from any state, even for an action authorized in full mode", async () => {
   const full = capabilitiesFor("full", NO_ROOM);
   await withFakeMpv(async (listening) => {
-    for (const [timer, audio] of [
+    for (const [running, audio] of [
       [false, "idle"],
       [true, "idle"],
       [true, "playing"],
       [false, "paused"],
     ] as const) {
-      cancelTimer();
+      timer.cancel();
       await stop();
-      if (timer) setTimer(600, "x");
+      if (running) timer.set(600, "x");
       if (audio !== "idle") {
         await play("/dev/null", "test");
         await listening();
@@ -192,13 +196,13 @@ test("read-only > its executor changes neither the timer nor the audio, from any
         { numRuns: 100 },
       );
     }
-    cancelTimer();
+    timer.cancel();
     await stop();
   });
 });
 
 test("read-only > mutating the exposed tool list cannot make its executor run an action", async () => {
-  cancelTimer();
+  timer.cancel();
   const exposed = readOnly.tools as ToolDefinition[];
   exposed.push(TOOL.set_timer);
   const authorized = admitWithoutGate(
@@ -208,18 +212,18 @@ test("read-only > mutating the exposed tool list cannot make its executor run an
   assert.ok(authorized);
   const receipt = await readOnly.run(authorized);
   assert.equal(receipt.kind, "failed");
-  assert.equal(getTimerStatus().kind, "idle");
+  assert.equal(timer.status().kind, "idle");
   assert.equal(readOnly.tools.length, 3);
 });
 
 test("executor > a plain object shaped like an authorized command is refused, and so is a fake capability set", async () => {
-  cancelTimer();
+  timer.cancel();
   const full = capabilitiesFor("full", NO_ROOM);
   const forged = {
     command: { kind: "set_timer", seconds: 60, label: null },
   } as unknown as Authorized;
   assert.equal((await full.run(forged)).kind, "failed");
-  assert.equal(getTimerStatus().kind, "idle");
+  assert.equal(timer.status().kind, "idle");
   const fake = {
     mode: "full",
     tools: toolDefinitions,

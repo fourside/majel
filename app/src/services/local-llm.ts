@@ -1,4 +1,3 @@
-import { config } from "../config.ts";
 import type { LlmSession, LocalSessionRequest } from "./llm.ts";
 import type { Transcript } from "./conversation.ts";
 import {
@@ -118,7 +117,7 @@ function toMessages(turn: Turn, index: number): Message[] {
 
 export function startLocalSession(
   { system, tools, history, utterance, memory }: LocalSessionRequest,
-  url: string = config.localLlmUrl,
+  url: string,
 ): LlmSession {
   const messages: Message[] = [
     { role: "system", content: system },

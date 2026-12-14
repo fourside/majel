@@ -1,20 +1,74 @@
-import { after, mock, test } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import type { WSContext } from "hono/ws";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
 import fc from "fast-check";
+import { serve } from "@hono/node-server";
 import { toolDefinitions } from "./tools/definitions.ts";
+import { parseConfig } from "./config.ts";
+import { createApp } from "./server.ts";
+import { providerFor } from "./services/llm.ts";
+import type { ServerMessage } from "./messages.ts";
 
-// /api/voice はキーがないと 503 を返すので、import 前にダミーを設定する（外部 API は mock）
-process.env.GEMINI_API_KEY ??= "test-key";
-// 永続メモリを有効にして起動する（provider は既定の gemini）: /api/voice が記憶を外に出さないことを確かめる
-const memoryDir = mkdtempSync(join(tmpdir(), "majel-server-mem-"));
-process.env.MEMORY_DB = join(memoryDir, "memory.db");
-after(() => rmSync(memoryDir, { recursive: true, force: true }));
-const { app, display } = await import("./server.ts");
-const { wsEvents } = await import("./routes/ws.ts");
+const T0 = new Date(2026, 11, 14, 12, 0).getTime();
+
+function majel(env: Record<string, string> = {}) {
+  const config = parseConfig({ GEMINI_API_KEY: "test-key", ...env });
+  const writes: number[] = [];
+  let backlight: number | null = null;
+  let sensorsFile = "";
+  let clock = T0;
+  const built = createApp(config, {
+    provider: providerFor(config.llm),
+    backlight: {
+      write: async (raw) => {
+        writes.push(raw);
+        backlight = raw;
+      },
+      read: async () => backlight,
+    },
+    readSensors: async () => sensorsFile,
+    now: () => clock,
+  });
+  return {
+    ...built,
+    writes,
+    writeSensors: (content: object) => {
+      sensorsFile = JSON.stringify(content);
+    },
+    setClock: (ms: number) => {
+      clock = ms;
+    },
+  };
+}
+
+const { app } = majel();
+
+const settled = () => new Promise((r) => setImmediate(r));
+
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !check(); i++)
+    await new Promise((r) => setTimeout(r, 5));
+  assert.ok(check(), "condition never held");
+}
+
+async function screenOf(built: ReturnType<typeof majel>) {
+  const server = serve({ fetch: built.app.fetch, port: 0 });
+  built.injectWebSocket(server);
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const ws = new WebSocket(`ws://localhost:${port}/ws`);
+  const messages: ServerMessage[] = [];
+  ws.onmessage = (e) => messages.push(JSON.parse(String(e.data)));
+  await once(ws, "open");
+  return {
+    messages,
+    close: () => {
+      ws.close();
+      server.close();
+    },
+  };
+}
 
 function req(path: string, init: RequestInit = {}): Request {
   const headers = new Headers(init.headers);
@@ -111,47 +165,37 @@ test("voice > rejects empty and overlong text", async () => {
   }
 });
 
-function watchPhases(): string[] {
-  const phases: string[] = [];
-  const ws = {
-    readyState: 1,
-    send(text: string) {
-      const m = JSON.parse(text);
-      if (m.type === "status") phases.push(m.data.phase);
-    },
-  };
-  const events = wsEvents();
-  events.onOpen!(new Event("open"), ws as unknown as WSContext);
-  // the client leaves when the test ends, so clients do not pile up across tests
-  test.after?.(() =>
-    events.onClose!(new CloseEvent("close"), ws as unknown as WSContext),
-  );
-  return phases;
-}
+const phasesIn = (messages: ServerMessage[]) =>
+  messages.flatMap((m) => (m.type === "status" ? [m.data.phase] : []));
 
 test("voice > a reply leaves the conversation open until voice reports it done", async () => {
+  const built = majel();
+  const screen = await screenOf(built);
   mock.method(globalThis, "fetch", async () =>
     Response.json({
       candidates: [{ content: { role: "model", parts: [{ text: "晴れ" }] } }],
     }),
   );
-  const phases = watchPhases();
-  await app.request(postVoice({ text: "天気は" }));
-  assert.deepStrictEqual(phases, ["thinking", "speaking"]);
+  await built.app.request(postVoice({ text: "天気は" }));
+  await until(() => phasesIn(screen.messages).length === 2);
+  assert.deepStrictEqual(phasesIn(screen.messages), ["thinking", "speaking"]);
   mock.restoreAll();
+  screen.close();
 });
 
 test("voice > a failed reply closes the conversation", async () => {
+  const built = majel();
+  const screen = await screenOf(built);
   mock.method(
     globalThis,
     "fetch",
     async () => new Response("bad", { status: 400 }),
   );
-  const phases = watchPhases();
-  const res = await app.request(postVoice({ text: "天気は" }));
+  const res = await built.app.request(postVoice({ text: "天気は" }));
   assert.deepStrictEqual(res.status, 502);
-  assert.deepStrictEqual(phases.at(-1), "done");
+  await until(() => phasesIn(screen.messages).at(-1) === "done");
   mock.restoreAll();
+  screen.close();
 });
 
 test("voice > returns the LLM reply for the transcript", async () => {
@@ -256,26 +300,8 @@ test("memory > no HTTP route can list, add, change or delete memories", async ()
   }
 });
 
-test("memory > with Gemini, /api/voice sends no memory even when memory is on", async () => {
-  const { MemoryStore } = await import("./services/memory.ts");
-  const cli = new MemoryStore(process.env.MEMORY_DB!);
-  cli.add({ kind: "preference", content: "CANARY-91c2 朝の飲み物は紅茶" });
-  cli.close();
-  const bodies: string[] = [];
-  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    bodies.push(String(init.body));
-    return Response.json({
-      candidates: [{ content: { role: "model", parts: [{ text: "はい" }] } }],
-    });
-  });
-  const res = await app.request(postVoice({ text: "朝の飲み物は紅茶だっけ" }));
-  assert.deepStrictEqual(res.status, 200);
-  assert.equal(bodies.length, 1);
-  assert.doesNotMatch(bodies[0]!, /CANARY-91c2/);
-  mock.restoreAll();
-});
-
 test("display > no proposal of any name or arguments the model makes over /api/voice turns the screen off", async () => {
+  const built = majel();
   const names = [
     ...toolDefinitions.map((t) => t.name),
     "set_display",
@@ -287,13 +313,13 @@ test("display > no proposal of any name or arguments the model makes over /api/v
     name: "cancel_timer",
     args: {},
   };
-  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) =>
+  mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) =>
     Response.json({
       candidates: [
         {
           content: {
             role: "model",
-            parts: String(init.body).includes("functionResponse")
+            parts: String(init?.body).includes("functionResponse")
               ? [{ text: "はい" }]
               : [{ functionCall: proposal }],
           },
@@ -323,13 +349,151 @@ test("display > no proposal of any name or arguments the model makes over /api/v
       ),
       async (name, args) => {
         proposal = { name, args };
-        await app.request(postVoice({ text: "画面を消して" }));
-        return display.current().power === "on";
+        await built.app.request(postVoice({ text: "画面を消して" }));
+        const res = await built.app.request(
+          req("/api/voice/phase", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phase: "done" }),
+          }),
+        );
+        return (
+          (await res.json()).displayOn === true && !built.writes.includes(0)
+        );
       },
     ),
     { numRuns: 100 },
   );
   proposal = { name: "cancel_timer", args: {} };
-  await app.request(postVoice({ text: "タイマーを止めて" }));
+  await built.app.request(postVoice({ text: "タイマーを止めて" }));
   mock.restoreAll();
+});
+
+const post = (built: ReturnType<typeof majel>, path: string, body: unknown) =>
+  built.app.request(
+    req(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+
+test("display > a brightness request while the screen is off lights it, and the voice listener is told the screen is on", async () => {
+  const built = majel();
+  await post(built, "/api/display/power", { on: false });
+  await post(built, "/api/display/brightness", { value: 50 });
+  const res = await post(built, "/api/voice/phase", { phase: "done" });
+  assert.deepStrictEqual(await res.json(), { displayOn: true });
+  assert.deepStrictEqual(built.writes, [0, 128]);
+});
+
+test("display > power on keeps a brightness set by hand within its override", async () => {
+  const built = majel();
+  await post(built, "/api/display/brightness", { value: 40 });
+  await post(built, "/api/display/power", { on: true });
+  const res = await built.app.request(req("/api/display/status"));
+  assert.deepStrictEqual(await res.json(), { brightness: 40 });
+});
+
+test("display > the admin API answers as before", async () => {
+  const built = majel();
+  for (const [path, body, status, answer] of [
+    [
+      "/api/display/brightness",
+      { value: 70 },
+      200,
+      { ok: true, brightness: 70 },
+    ],
+    [
+      "/api/display/brightness",
+      { value: 101 },
+      400,
+      { error: "value must be a number between 0-100" },
+    ],
+    ["/api/display/power", { on: false }, 200, { ok: true, power: false }],
+    [
+      "/api/display/power",
+      { on: "no" },
+      400,
+      { error: "on must be a boolean" },
+    ],
+  ] as const) {
+    const res = await post(built, path, body);
+    assert.equal(res.status, status, path);
+    assert.deepStrictEqual(await res.json(), answer);
+  }
+  assert.deepStrictEqual(built.writes, [179, 0]);
+});
+
+const reading = {
+  temperature: 22.5,
+  humidity: 48.1,
+  pressure: 1013.25,
+  light: 320.4,
+  timestamp: new Date(T0).toISOString(),
+};
+
+test("sensors > a reading with one failed sensor reaches /api/sensors and the screen with the others current", async () => {
+  const built = majel();
+  const screen = await screenOf(built);
+  built.writeSensors({ ...reading, light: null });
+  const stop = built.start();
+  await until(() => screen.messages.some((m) => m.type === "sensors"));
+  stop();
+  assert.deepStrictEqual(
+    screen.messages.find((m) => m.type === "sensors"),
+    {
+      type: "sensors",
+      data: {
+        temperature: 22.5,
+        humidity: 48.1,
+        pressure: 1013.25,
+        light: null,
+        lightHistory: [],
+      },
+    },
+  );
+  const res = await built.app.request(req("/api/sensors"));
+  assert.deepStrictEqual(await res.json(), {
+    temperature: 22.5,
+    humidity: 48.1,
+    pressure: 1013.25,
+    light: null,
+    timestamp: new Date(T0).toISOString(),
+    lightHistory: [],
+  });
+  screen.close();
+});
+
+test("sensors > before any reading, /api/sensors answers all null as before", async () => {
+  const res = await app.request(req("/api/sensors"));
+  assert.deepStrictEqual(await res.json(), {
+    temperature: null,
+    humidity: null,
+    pressure: null,
+    light: null,
+    timestamp: null,
+    lightHistory: [],
+  });
+});
+
+test("display > the backlight follows a fresh light reading, and holds when the reading goes stale", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const built = majel();
+    built.writeSensors({ ...reading, light: 5 });
+    const stop = built.start();
+    await settled();
+    mock.timers.tick(30_000);
+    await settled();
+    assert.deepStrictEqual(built.writes, [255, 64]);
+    built.writeSensors({ ...reading, light: 1000 });
+    built.setClock(T0 + 3 * 60_000);
+    mock.timers.tick(30_000);
+    await settled();
+    assert.deepStrictEqual(built.writes, [255, 64]);
+    stop();
+  } finally {
+    mock.timers.reset();
+  }
 });

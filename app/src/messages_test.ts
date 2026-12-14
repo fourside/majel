@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import type { WSContext } from "hono/ws";
 import { parseServerMessage, type ServerMessage } from "./messages.ts";
-import { broadcast, wsEvents } from "./routes/ws.ts";
+import { createHub } from "./routes/ws.ts";
 
 const reading = fc.double({ noNaN: true, noDefaultInfinity: true });
 const measurement = fc.option(reading, { nil: null });
@@ -55,14 +55,13 @@ function screen() {
     readyState: 1,
     send: (text: string) => received.push(text),
   } as unknown as WSContext;
-  const events = wsEvents();
-  events.onOpen?.(new Event("open"), ws);
-  const leave = () => events.onClose?.(new CloseEvent("close"), ws);
-  return { received, leave };
+  const hub = createHub();
+  hub.events().onOpen?.(new Event("open"), ws);
+  return { received, broadcast: hub.broadcast };
 }
 
 test("server messages > every message the server broadcasts reaches the screen as the same message", () => {
-  const { received, leave } = screen();
+  const { received, broadcast } = screen();
   fc.assert(
     fc.property(serverMessage, (message) => {
       broadcast(message);
@@ -72,7 +71,6 @@ test("server messages > every message the server broadcasts reaches the screen a
       );
     }),
   );
-  leave();
 });
 
 test("server messages > a malformed message is rejected whole", () => {

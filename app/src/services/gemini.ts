@@ -1,5 +1,4 @@
-import { config } from "../config.ts";
-import type { LlmSession, SessionRequest } from "./llm.ts";
+import type { LlmSession, StartSession } from "./llm.ts";
 import { callOf, toolResultValue } from "./disposition.ts";
 
 const BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
@@ -47,7 +46,15 @@ export interface GenerateResponse {
   usageMetadata?: Record<string, number>;
 }
 
+const MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
+];
+const GENERATION_CONFIG = { thinkingConfig: { thinkingLevel: "low" } };
+
 export async function generateContent(
+  apiKey: string,
   models: string | readonly string[],
   request: GenerateRequest,
 ): Promise<GenerateResponse> {
@@ -58,7 +65,7 @@ export async function generateContent(
   // 全部混雑中なら最後のモデルだけは試す
   for (const model of ready.length > 0 ? ready : list.slice(-1)) {
     try {
-      return await generateWithRetry(model, request);
+      return await generateWithRetry(apiKey, model, request);
     } catch (e) {
       if (!(e instanceof BusyError)) throw e;
       lastError = e;
@@ -76,6 +83,7 @@ export function _resetBusy(): void {
 }
 
 async function generateWithRetry(
+  apiKey: string,
   model: string,
   request: GenerateRequest,
 ): Promise<GenerateResponse> {
@@ -86,7 +94,7 @@ async function generateWithRetry(
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-goog-api-key": config.geminiApiKey,
+          "x-goog-api-key": apiKey,
         },
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -121,68 +129,65 @@ export function textOf(parts: Part[]): string {
     .trim();
 }
 
-export function startGeminiSession({
-  system,
-  tools,
-  history,
-  utterance,
-}: SessionRequest): LlmSession {
-  const contents: Content[] = [
-    ...history.flatMap((e): Content[] => [
-      { role: "user", parts: [{ text: e.utterance }] },
-      { role: "model", parts: [{ text: e.reply }] },
-    ]),
-    { role: "user", parts: [{ text: utterance }] },
-  ];
-  const base = {
-    systemInstruction: { parts: [{ text: system }] },
-    tools: [
-      {
-        functionDeclarations: tools.map((t) => ({
-          name: t.name,
-          description: t.description,
-          parametersJsonSchema: t.parameters,
-        })),
+export function geminiSessions(apiKey: string): StartSession {
+  return ({ system, tools, history, utterance }): LlmSession => {
+    const contents: Content[] = [
+      ...history.flatMap((e): Content[] => [
+        { role: "user", parts: [{ text: e.utterance }] },
+        { role: "model", parts: [{ text: e.reply }] },
+      ]),
+      { role: "user", parts: [{ text: utterance }] },
+    ];
+    const base = {
+      systemInstruction: { parts: [{ text: system }] },
+      tools: [
+        {
+          functionDeclarations: tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            parametersJsonSchema: t.parameters,
+          })),
+        },
+      ],
+      generationConfig: { maxOutputTokens: 1024, ...GENERATION_CONFIG },
+    };
+    return {
+      async next(opts = {}) {
+        const parts = partsOf(
+          await generateContent(apiKey, MODELS, {
+            ...base,
+            contents,
+            ...(opts.toolChoice === "none" && {
+              toolConfig: { functionCallingConfig: { mode: "NONE" } },
+            }),
+            ...(opts.toolChoice === "required" && {
+              toolConfig: { functionCallingConfig: { mode: "ANY" } },
+            }),
+          }),
+        );
+        const calls = parts.filter((p) => p.functionCall);
+        if (calls.length > 0) contents.push({ role: "model", parts });
+        return {
+          text: textOf(parts),
+          calls: calls.map(({ functionCall }) => ({
+            id: functionCall!.id,
+            name: functionCall!.name,
+            args: functionCall!.args ?? {},
+          })),
+        };
       },
-    ],
-    generationConfig: { maxOutputTokens: 1024, ...config.llmGenerationConfig },
-  };
-  return {
-    async next(opts = {}) {
-      const parts = partsOf(
-        await generateContent(config.llmModels, {
-          ...base,
-          contents,
-          ...(opts.toolChoice === "none" && {
-            toolConfig: { functionCallingConfig: { mode: "NONE" } },
-          }),
-          ...(opts.toolChoice === "required" && {
-            toolConfig: { functionCallingConfig: { mode: "ANY" } },
-          }),
-        }),
-      );
-      const calls = parts.filter((p) => p.functionCall);
-      if (calls.length > 0) contents.push({ role: "model", parts });
-      return {
-        text: textOf(parts),
-        calls: calls.map(({ functionCall }) => ({
-          id: functionCall!.id,
-          name: functionCall!.name,
-          args: functionCall!.args ?? {},
-        })),
-      };
-    },
-    addToolResults(dispositions) {
-      contents.push({
-        role: "user",
-        parts: dispositions.map((d) => ({
-          functionResponse: {
-            id: callOf(d).id,
-            name: callOf(d).name,
-            response: { ...toolResultValue(d) },
-          },
-        })),
-      });
-    },
+      addToolResults(dispositions) {
+        contents.push({
+          role: "user",
+          parts: dispositions.map((d) => ({
+            functionResponse: {
+              id: callOf(d).id,
+              name: callOf(d).name,
+              response: { ...toolResultValue(d) },
+            },
+          })),
+        });
+      },
+    };
   };
 }

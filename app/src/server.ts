@@ -2,93 +2,131 @@ import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
-import { createApiRoutes, defaultProvider } from "./routes/api.ts";
-import { readFile } from "node:fs/promises";
-import { broadcast, wsEvents } from "./routes/ws.ts";
-import { createSensorFeed, sensorReport } from "./services/sensors.ts";
-import { capabilitiesFor } from "./tools/executor.ts";
-import { createDisplay, sysfsBacklight } from "./services/display.ts";
-import { configuredChatOptions } from "./services/llm.ts";
-import { getTimerStatus } from "./services/timer.ts";
-import { config } from "./config.ts";
-import { SPRITES_DIR } from "./services/sprites.ts";
+import { createApiRoutes } from "./routes/api.ts";
+import { createHub } from "./routes/ws.ts";
 import {
-  hostOriginGuard,
-  parseAllowedHosts,
-  requireJsonBody,
-} from "./security.ts";
-export const SENSOR_POLL_INTERVAL_MS = Number(
-  process.env.SENSOR_POLL_INTERVAL ?? 30_000,
-);
-const SENSORS_FILE =
-  process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
+  createSensorFeed,
+  freshLux,
+  sensorReport,
+} from "./services/sensors.ts";
+import { capabilitiesFor } from "./tools/executor.ts";
+import {
+  type Backlight,
+  createDisplay,
+  followSchedule,
+} from "./services/display.ts";
+import { chatOptionsFor, type Provider } from "./services/llm.ts";
+import { alarmTimer } from "./services/timer.ts";
+import type { Config } from "./config.ts";
+import { hostOriginGuard, requireJsonBody } from "./security.ts";
 
-export const sensors = createSensorFeed({
-  readText: () => readFile(SENSORS_FILE, "utf8"),
-  pollIntervalMs: SENSOR_POLL_INTERVAL_MS,
-  onReport: (data) => broadcast({ type: "sensors", data }),
-});
+export interface AppDeps {
+  provider: Provider;
+  backlight: Backlight;
+  readSensors: () => Promise<string>;
+  now: () => number;
+}
 
-export const display = createDisplay(sysfsBacklight());
-
-export const app = new Hono();
-
-export const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({
-  app,
-});
-
-app.use("*", logger());
-app.use("*", hostOriginGuard(parseAllowedHosts(config.allowedHosts)));
-app.use("/api/*", requireJsonBody);
-
-app.route(
-  "/api",
-  createApiRoutes({
-    provider: defaultProvider(),
-    chatOptions: configuredChatOptions,
-    broadcast,
-    capabilities: capabilitiesFor(config.assistantMode, {
-      sensors: sensors.current,
-    }),
-    sensors: sensors.current,
-    display,
-    now: Date.now,
-  }),
-);
-
-app.get(
-  "/ws",
-  upgradeWebSocket(() =>
-    wsEvents(() => {
-      const report = sensorReport(sensors.current());
-      return [
-        ...(report ? [{ type: "sensors", data: report } as const] : []),
-        { type: "timer", data: getTimerStatus() },
-      ];
-    }),
-  ),
-);
-
+const SCHEDULE_INTERVAL_MS = 60_000;
+const LUX_INTERVAL_MS = 30_000;
 const REVALIDATE = /(\/|\.html|\.js|\.css)$/;
-app.use("*", async (c, next) => {
-  await next();
-  if (["GET", "HEAD"].includes(c.req.method) && REVALIDATE.test(c.req.path)) {
-    c.res.headers.set("Cache-Control", "no-cache");
-  }
-});
 
-app.use(
-  "/dist/*",
-  serveStatic({
-    root: "./dist",
-    rewriteRequestPath: (p) => p.replace(/^\/dist/, ""),
-  }),
-);
-app.use(
-  "/sprites/*",
-  serveStatic({
-    root: SPRITES_DIR,
-    rewriteRequestPath: (p) => p.replace(/^\/sprites/, ""),
-  }),
-);
-app.use("/*", serveStatic({ root: "./static" }));
+export function createApp(config: Config, deps: AppDeps) {
+  const app = new Hono();
+  const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
+  const hub = createHub();
+  const sensors = createSensorFeed({
+    readText: deps.readSensors,
+    pollIntervalMs: config.sensorPollIntervalMs,
+    onReport: (data) => hub.broadcast({ type: "sensors", data }),
+  });
+  const display = createDisplay(deps.backlight);
+  const timer = alarmTimer((data) => hub.broadcast({ type: "timer", data }));
+
+  app.use("*", logger());
+  app.use("*", hostOriginGuard(config.allowedHosts));
+  app.use("/api/*", requireJsonBody);
+
+  app.route(
+    "/api",
+    createApiRoutes({
+      provider: deps.provider,
+      chatOptions: chatOptionsFor(config),
+      broadcast: hub.broadcast,
+      capabilities: capabilitiesFor(config.assistantMode, {
+        sensors: sensors.current,
+        timer,
+      }),
+      sensors: sensors.current,
+      display,
+      now: deps.now,
+      spritesDir: config.spritesDir,
+    }),
+  );
+
+  app.get(
+    "/ws",
+    upgradeWebSocket(() =>
+      hub.events(() => {
+        const report = sensorReport(sensors.current());
+        return [
+          ...(report ? [{ type: "sensors", data: report } as const] : []),
+          { type: "timer", data: timer.status() },
+        ];
+      }),
+    ),
+  );
+
+  app.use("*", async (c, next) => {
+    await next();
+    if (["GET", "HEAD"].includes(c.req.method) && REVALIDATE.test(c.req.path)) {
+      c.res.headers.set("Cache-Control", "no-cache");
+    }
+  });
+
+  app.use(
+    "/dist/*",
+    serveStatic({
+      root: "./dist",
+      rewriteRequestPath: (p) => p.replace(/^\/dist/, ""),
+    }),
+  );
+  app.use(
+    "/sprites/*",
+    serveStatic({
+      root: config.spritesDir,
+      rewriteRequestPath: (p) => p.replace(/^\/sprites/, ""),
+    }),
+  );
+  app.use("/*", serveStatic({ root: "./static" }));
+
+  const followNight = followSchedule(display, config.displaySchedule);
+  const followLight = () => {
+    const now = deps.now();
+    const lux = freshLux(sensors.current(), now);
+    return lux === null
+      ? Promise.resolve()
+      : display.dispatch({ kind: "lux", lux, at: now });
+  };
+
+  const start = (): (() => void) => {
+    console.log(
+      `Sensor service started (polling every ${config.sensorPollIntervalMs / 1000}s)`,
+    );
+    void sensors.poll();
+    console.log("[display] Scheduler started");
+    void followNight(new Date(deps.now()));
+    console.log("[auto-brightness] Started");
+    const timers = [
+      setInterval(() => void sensors.poll(), config.sensorPollIntervalMs),
+      setInterval(
+        () => void followNight(new Date(deps.now())),
+        SCHEDULE_INTERVAL_MS,
+      ),
+      setInterval(() => void followLight(), LUX_INTERVAL_MS),
+    ];
+    return () => timers.forEach(clearInterval);
+  };
+
+  return { app, injectWebSocket, start };
+}

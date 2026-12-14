@@ -6,7 +6,7 @@ import {
 } from "../services/weather.ts";
 import type { Sensors } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
-import { cancelTimer, setTimer } from "../services/timer.ts";
+import type { Timer } from "../services/timer.ts";
 import { type Mode, timerMessage } from "./definitions.ts";
 import type { EnvironmentReading, Settled } from "./receipt.ts";
 import { type Authorized, isAuthorized } from "../services/gate.ts";
@@ -20,6 +20,7 @@ const done = (changed: boolean, spoken: string): Settled => ({
 
 export interface World {
   sensors(): Sensors;
+  timer: Timer;
 }
 
 async function execute(a: Authorized, world: World): Promise<Settled> {
@@ -112,11 +113,11 @@ async function execute(a: Authorized, world: World): Promise<Settled> {
       return done(false, "再開できる音がありません。");
     }
     case "set_timer": {
-      const { replaced } = setTimer(c.seconds, c.label ?? "タイマー");
+      const { replaced } = world.timer.set(c.seconds, c.label ?? "タイマー");
       return done(true, timerMessage(c.seconds, c.label, replaced));
     }
     case "cancel_timer": {
-      const result = cancelTimer();
+      const result = world.timer.cancel();
       if (!result.ok) return done(false, result.reason);
       return done(true, "タイマーをキャンセルしました。");
     }

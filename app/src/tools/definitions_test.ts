@@ -6,6 +6,7 @@ import { asCommand, parseCall, type Parsed } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
 import { receiptValue, type Settled } from "./receipt.ts";
 import { createSensorFeed } from "../services/sensors.ts";
+import { alarmTimer } from "../services/timer.ts";
 
 let roomFile = "";
 const room = createSensorFeed({
@@ -13,7 +14,11 @@ const room = createSensorFeed({
   pollIntervalMs: 30_000,
   onReport: () => {},
 });
-const full = capabilitiesFor("full", { sensors: room.current });
+const kitchenTimer = alarmTimer(() => {});
+const full = capabilitiesFor("full", {
+  sensors: room.current,
+  timer: kitchenTimer,
+});
 
 async function roomReads(file: object): Promise<string> {
   roomFile = JSON.stringify(file);
