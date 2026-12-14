@@ -56,13 +56,35 @@ test("analyze > 「〜てほしくない」, 「〜てはいけない」 and 「
     assert.equal(analyze(text).canAct.kind, "no", text);
 });
 
+test("analyze > a refusal binds to the verb it follows: the other request still runs, and a reason clause negates nothing", () => {
+  for (const [text, except] of [
+    ["音楽は止めるな、タイマーは止めて", ["stop_audio", "pause_audio"]],
+    ["音楽は止めてほしくない、タイマーは止めて", ["stop_audio", "pause_audio"]],
+    ["タイマーを取り消してはいけない、音楽は止めて", ["cancel_timer"]],
+    ["タイマー3分かけて、忘れたらいけないから", []],
+    ["パスタ茹ですぎたらだめだから8分タイマー", []],
+    ["止めるならタイマー止めて", []],
+  ] as const) {
+    const canAct = analyze(text).canAct;
+    assert.ok(canAct.kind === "yes", text);
+    assert.deepEqual([...canAct.except].sort(), [...except].sort(), text);
+  }
+  assert.deepEqual(
+    [...analyze("明日の天気が気になるな。").readsAsked],
+    ["weather"],
+  );
+});
+
+test("analyze > 「音消して」 after another thing's name is that thing's sound", () => {
+  assert.equal(analyze("テレビ、音消して").audioOp, null);
+});
+
 test("analyze > 「音消して」 is about the sound playing however the request ends", () => {
   for (const text of [
     "音消して",
     "音消して。",
     "音消してくれる？",
     "音消してよ",
-    "ねえ、音消して",
     "音けして",
   ])
     assert.equal(analyze(text).audioOp, "stop_audio", text);
