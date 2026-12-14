@@ -7,35 +7,30 @@ import {
   type Previous,
 } from "./intent.ts";
 import type { MemoryVersion } from "./memory.ts";
-
-export type Outcome =
-  | "answered"
-  | "executed"
-  | "unchanged"
-  | "clarification"
-  | "unsupported"
-  | "denied"
-  | "not_done"
-  | "failed"
-  | "error";
+import {
+  attemptsOf,
+  type Declines,
+  type Outcome,
+  outcomeOf,
+  speak,
+  type TurnResult,
+} from "./turn-result.ts";
 
 declare const heard: unique symbol;
 
 export interface Heard {
   readonly utterance: string;
   readonly analysis: Analysis;
-  readonly at: number;
   readonly previousUtterance: string;
   readonly [heard]: true;
 }
 
-export interface Ending {
+export type Exchange = Omit<Heard, "previousUtterance"> & {
   readonly reply: string;
   readonly outcome: Outcome;
   readonly attempts: readonly Attempt[];
-}
-
-export type Exchange = Omit<Heard, "previousUtterance"> & Ending;
+  readonly completedAt: number;
+};
 
 export type Transcript = Pick<Exchange, "utterance" | "attempts" | "reply">;
 
@@ -84,7 +79,9 @@ function recentExchange(
   at: number,
 ): Exchange | undefined {
   const last = conversation.exchanges.at(-1);
-  return last && at - last.at <= CARRY_OVER_WINDOW_MS ? last : undefined;
+  return last && at - last.completedAt <= CARRY_OVER_WINDOW_MS
+    ? last
+    : undefined;
 }
 
 function previousOf(last: Exchange | undefined): Previous {
@@ -111,14 +108,22 @@ export function hear(
   return {
     utterance,
     analysis: analyze(utterance, previousOf(last)),
-    at,
     previousUtterance: last?.utterance ?? "",
   } as Heard;
 }
 
 export function complete(
-  { utterance, analysis, at }: Heard,
-  ending: Ending,
+  { utterance, analysis }: Heard,
+  result: TurnResult,
+  declines: Declines,
+  completedAt: number,
 ): Exchange {
-  return { utterance, analysis, at, ...ending } as Exchange;
+  return {
+    utterance,
+    analysis,
+    completedAt,
+    reply: speak(result, declines),
+    outcome: outcomeOf(result, declines),
+    attempts: attemptsOf(result),
+  } as Exchange;
 }

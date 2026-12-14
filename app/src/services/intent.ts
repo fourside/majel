@@ -58,8 +58,10 @@ const OPERATION_VERB =
 const CONTINUATION_WORD = /もっと|やっぱり|さっきの|それ|戻して|元に|続き/;
 const REFERS_BACK = /^(それ|あれ|これ)|いつもの|例の/;
 const SCREEN_FOLLOW_UP =
-  /もっと|やっぱり|つけ(て|と)|(消|け)し(て|と)|消したまま|オン|オフ|戻して|元に/;
-const ALARM = /アラーム|目覚まし/;
+  /もっと|やっぱり|つけ(て|と)|(?<!取り?|とり)(消|け)し(て|と)|消したまま|オン|オフ|戻して|元に/;
+const ABOUT_SOUND =
+  /音|BGM|歌|ミュージック|アラーム|目覚まし|めざまし|鳴っ|静か|もう(消|け)して|^(それ|あれ|これ)を?(消|け)し/;
+const UNDOES = /キャンセル|やめ|停止/;
 const ENDS_AS_REQUEST =
   /(て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい|ね|よ|な)?か?$|(といて|とい|ておいて|お願い|おねがい|頼む|たのむ|にして|して|できる|られる)$/;
 const ENDS_AS_CLEAR_REQUEST =
@@ -281,10 +283,11 @@ const hasAction = (domains: readonly Domain[]) =>
 const continuesPrevious = (t: string) =>
   CONTINUATION_WORD.test(t) || OPERATION_VERB.test(t) || REFERS_BACK.test(t);
 
-const canOnlyMeanTheScreen = (t: string) =>
+const canOnlyMeanTheScreen = (t: string, previous: Previous) =>
   SCREEN_FOLLOW_UP.test(t) &&
+  !ABOUT_SOUND.test(t) &&
+  !(previous.actions.size > 0 && UNDOES.test(t)) &&
   !BARE_STOP.test(t) &&
-  !ALARM.test(t) &&
   !MISSING_FEATURE.test(t);
 
 function isPlayRequest(t: string, said: readonly Domain[]): boolean {
@@ -312,7 +315,9 @@ function declinesScreen(
 ): boolean {
   return (
     said.includes("display") ||
-    (!hasAction(said) && previous.declinedScreen && canOnlyMeanTheScreen(t))
+    (!hasAction(said) &&
+      previous.declinedScreen &&
+      canOnlyMeanTheScreen(t, previous))
   );
 }
 

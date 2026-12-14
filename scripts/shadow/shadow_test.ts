@@ -266,8 +266,8 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   const fast = summarize({
     at: "t",
     events: [
-      { type: "fastpath", kind: "matched" },
-      { type: "gate", name: "set_timer", allow: true, source: "fastpath" },
+      { type: "fastpath", parsed: { kind: "matched", intent: "SetTimer" } },
+      { type: "gate", name: "set_timer", source: "fastpath", verdict: { allow: true } },
       { type: "outcome", kind: "executed" },
     ],
     executed_fake: [{ name: "set_timer", args: { duration: "5分" } }],
@@ -277,7 +277,7 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   const chatTurn = summarize({
     at: "t",
     events: [
-      { type: "route", kind: "chat" },
+      { type: "route", kind: "chat", allowed: [], domains: [] },
       { type: "outcome", kind: "answered" },
     ],
   });
@@ -285,9 +285,40 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   const socialTurn = summarize({
     at: "t",
     events: [
-      { type: "route", kind: "social" },
+      { type: "route", kind: "social", allowed: [], domains: [] },
       { type: "outcome", kind: "answered" },
     ],
   });
   assert.deepEqual([socialTurn.path, socialTurn.flags], ["rule:social", []]);
+});
+
+test("review > reads records of the current shape and counts the rest as skipped instead of failing", async () => {
+  const { readRecords, summarize } = await import("./review.ts");
+  const current = {
+    at: "2026-12-14T09:00:00.000Z",
+    events: [
+      { type: "fastpath", parsed: { kind: "unmatched" } },
+      { type: "outcome", kind: "partial" },
+    ],
+  };
+  const old = {
+    at: "2026-12-12T09:00:00.000Z",
+    events: [
+      { type: "fastpath", kind: "matched" },
+      { type: "gate", name: "set_timer", allow: true, source: "fastpath" },
+    ],
+  };
+  const { records, skipped } = readRecords([
+    JSON.stringify(current),
+    JSON.stringify(old),
+    "not json",
+    JSON.stringify({ at: "t", dropped: "stale" }),
+    JSON.stringify({ at: "t", events: [], executed_fake: [{ args: {} }] }),
+    JSON.stringify({ at: "t", events: [], executed_fake: "set_timer" }),
+  ]);
+  assert.equal(skipped, 4);
+  assert.deepEqual(
+    records.map((r) => summarize(r).flags),
+    [["partial"], ["dropped"]],
+  );
 });

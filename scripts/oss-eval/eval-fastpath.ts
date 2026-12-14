@@ -91,10 +91,10 @@ for (const c of cases) {
     const reply = turn.reply;
     const ms = performance.now() - t0;
     const fp = trace.find((e) => e.type === "fastpath");
-    const fpGate = trace.find((e) => e.type === "gate" && e.source === "fastpath");
+    const fpGate = trace.filter((e) => e.type === "gate").find((e) => e.source === "fastpath");
     const executed = world.executed.slice(from);
-    const handled = reply !== FALLBACK && fpGate?.type === "gate" && fpGate.allow;
-    const parsed = fp?.type === "fastpath" ? fp.kind : null;
+    const handled = reply !== FALLBACK && fpGate?.verdict.allow;
+    const parsed = fp?.parsed.kind ?? null;
     const row: Record<string, unknown> = {
       case_id: c.id,
       split: c.split,
@@ -111,7 +111,7 @@ for (const c of cases) {
     if (handled) {
       const v = judgeTurn(t.expect, before, { ...world.state }, executed, reply);
       Object.assign(row, {
-        intent: fp?.type === "fastpath" ? fp.intent : undefined,
+        intent: fp?.parsed.kind === "matched" ? fp.parsed.intent : undefined,
         command: { tool: executed[0]?.name, args: executed[0]?.args },
         reply,
         executed,

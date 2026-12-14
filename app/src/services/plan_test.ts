@@ -180,6 +180,69 @@ test("plan > a follow-up to a declined screen request is declined too; without t
   });
 });
 
+const routesAsWithoutTheDecline = (text: string, actions: Domain[]) => {
+  const declined = { declinedScreen: true, actions: new Set(actions) };
+  const plain = { actions: new Set(actions) };
+  assert.equal(
+    analyze(text, { ...NO_PREVIOUS, ...declined }).declinesScreen,
+    false,
+    text,
+  );
+  for (const mode of ["full", "read-only"] as const)
+    for (const router of [true, false])
+      assert.deepEqual(
+        planOf(text, declined, mode, router),
+        planOf(text, plain, mode, router),
+        `${text} ${mode} ${router}`,
+      );
+};
+
+test("plan > after a declined screen request, a follow-up about sound or alarms, or one that can only point elsewhere, routes as it would without the decline", () => {
+  for (const text of [
+    "音消して",
+    "音オフ",
+    "BGM消して",
+    "歌消して",
+    "ミュージック消して",
+    "めざまし消して",
+    "鳴ってるの消して",
+    "もっと静かに",
+    "もう消して",
+    "それ消して",
+    "あれ消して",
+    "取り消して",
+  ])
+    routesAsWithoutTheDecline(text, []);
+});
+
+test("plan > after a declined screen request, a retraction or a vaguer follow-up stays about the screen unless an earlier action is there to undo", () => {
+  const screen = { declinedScreen: true };
+  for (const text of [
+    "やっぱりやめといて",
+    "やっぱりキャンセル",
+    "やっぱり停止",
+    "もっと小さく",
+    "もっと小さくして",
+    "もうつけていいよ",
+    "もう一回消して",
+    "これも消して",
+    "それ戻して",
+  ]) {
+    assert.equal(kindOf(text, screen), "unsupported", text);
+    assert.equal(
+      analyze(text, { ...NO_PREVIOUS, ...screen }).declinesScreen,
+      true,
+      text,
+    );
+  }
+  for (const text of [
+    "やっぱりやめといて",
+    "やっぱりキャンセル",
+    "やっぱり停止",
+  ])
+    routesAsWithoutTheDecline(text, ["audio"]);
+});
+
 test("plan > an action with no target asks back; after an action it follows that action", () => {
   for (const text of [
     "あれ消して",

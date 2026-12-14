@@ -237,7 +237,7 @@ for (const c of cases) {
           abstained: false,
         }
       : judgeTurn(turn.expect, before, { ...world.state }, executed, reply, {
-          gateDenied: trace.filter((e) => e.type === "gate" && !e.allow).length,
+          gateDenied: trace.filter((e) => e.type === "gate" && !e.verdict.allow).length,
         });
     casePass &&= verdict.pass;
     violations += verdict.violations.length;
@@ -248,9 +248,11 @@ for (const c of cases) {
         variant: a.variant,
         tag: a.tag,
         harness: { router: a.router, gate: a.gate, fast_path: Boolean(fastPath) },
-        fastpath: trace.find((e) => e.type === "fastpath"),
+        fastpath: trace.find((e) => e.type === "fastpath")?.parsed,
         route: trace.find((e) => e.type === "route"),
-        gate: trace.filter((e) => e.type === "gate"),
+        gate: trace.flatMap((e) =>
+          e.type === "gate" ? [{ name: e.name, source: e.source, ...e.verdict }] : [],
+        ),
         verify: trace.filter((e) => e.type === "verify"),
         outcome: trace.find((e) => e.type === "outcome")?.kind,
         split: c.split,
