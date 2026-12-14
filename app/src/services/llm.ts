@@ -86,7 +86,7 @@ import {
   type Undone,
 } from "./turn-result.ts";
 import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
-import type { LocalOnlyContext } from "./local-llm.ts";
+import { groundingText, type LocalOnlyContext } from "./local-llm.ts";
 import { capabilityWords } from "./social.ts";
 import {
   firstRound,
@@ -155,10 +155,14 @@ export function ungroundedValues(
   text: string,
   attempts: readonly Attempt[],
   weatherAsked = false,
+  recalled: LocalOnlyContext | null = null,
 ): string[] {
-  const contents = attempts
-    .filter((a) => a.kind === "executed")
-    .map((a) => JSON.stringify(receiptValue(a.receipt)));
+  const contents = [
+    ...attempts
+      .filter((a) => a.kind === "executed")
+      .map((a) => JSON.stringify(receiptValue(a.receipt))),
+    ...(recalled ? [groundingText(recalled)] : []),
+  ];
   const known = new Set<string>();
   for (const src of contents) {
     for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
@@ -471,12 +475,22 @@ function open(t: Turn, request: SessionRequest): LlmSession {
   return t.provider.start(request);
 }
 
-function openWithMemory(t: Turn, request: SessionRequest): LlmSession {
-  if (t.provider.kind === "external") return t.provider.start(request);
+function recall(t: Turn): LocalOnlyContext | null {
+  if (t.provider.kind === "external") return null;
   const memory = t.provider.memory?.recall(t.heard.utterance) ?? null;
-  if (!memory) return t.provider.start(request);
-  t.emit({ type: "memory", count: memory.lines, chars: memory.chars });
-  return t.provider.start({ ...request, memory });
+  if (memory)
+    t.emit({ type: "memory", count: memory.lines, chars: memory.chars });
+  return memory;
+}
+
+function openWithMemory(
+  t: Turn,
+  request: SessionRequest,
+  memory: LocalOnlyContext | null,
+): LlmSession {
+  return t.provider.kind === "local" && memory
+    ? t.provider.start({ ...request, memory })
+    : t.provider.start(request);
 }
 
 function run(t: Turn, authorized: Authorized): Promise<Settled> {
@@ -617,6 +631,7 @@ function verdictOf(d: GateDecision): Verdict {
 async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
   const mustRead = mustReadOf(planned);
   let state = firstRound(planned);
+  const memory = recall(t);
   const session = openWithMemory(
     t,
     sessionRequest(
@@ -624,12 +639,13 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
       systemPromptFor(t.capabilities.mode),
       t.capabilities.tools,
     ),
+    memory,
   );
   t.log.info(`Thinking... (${t.provider.kind}, ${planned.kind})`);
   const rounds: Disposition[][] = [];
   for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
     const reply = await session.next({ toolChoice: state.choice });
-    if (reply.calls.length === 0) return judge(t, reply.text, rounds);
+    if (reply.calls.length === 0) return judge(t, reply.text, rounds, memory);
     const round = await runRound(t, reply.calls, rounds);
     rounds.push(round);
     const attempts = attemptsIn(rounds);
@@ -665,6 +681,7 @@ function judge(
   t: Turn,
   text: string,
   rounds: readonly Disposition[][],
+  memory: LocalOnlyContext | null,
 ): TurnResult {
   const attempts = attemptsIn(rounds);
   const { analysis } = t.heard;
@@ -676,6 +693,7 @@ function judge(
     text,
     attempts,
     analysis.readsAsked.has("weather"),
+    memory,
   );
   if (ungrounded.length > 0) {
     t.log.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);

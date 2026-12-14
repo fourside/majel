@@ -310,3 +310,33 @@ test("memory store > an existing readable file is tightened to 0600", () => {
   new MemoryStore(path).close();
   assert.equal(statSync(path).mode & 0o777, 0o600);
 });
+
+test("memory grounding > a weekday or number from a memory recalled this turn is spoken; the same answer without that memory is still stopped", async () => {
+  const store = new MemoryStore(":memory:");
+  store.add({
+    kind: "note",
+    content: "燃えるゴミの日は火曜日、資源ゴミは第2水曜",
+  });
+  fakeModels(() => "火曜日です。資源ゴミは第2水曜です。");
+  const withMemory = await chat(
+    NEW_CONVERSATION,
+    "燃えるゴミの日はいつ",
+    noTools,
+    localWith(access(store)),
+    {},
+  );
+  assert.equal(withMemory.reply, "火曜日です。資源ゴミは第2水曜です。");
+
+  const unrelated = new MemoryStore(":memory:");
+  unrelated.add({ kind: "note", content: "燃えるゴミは袋を二重にする" });
+  for (const provider of [localWith(access(unrelated)), localWith()]) {
+    const without = await chat(
+      NEW_CONVERSATION,
+      "燃えるゴミの日はいつ",
+      noTools,
+      provider,
+      {},
+    );
+    assert.notEqual(without.reply, "火曜日です。資源ゴミは第2水曜です。");
+  }
+});

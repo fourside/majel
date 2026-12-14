@@ -8,6 +8,11 @@ import {
 } from "./disposition.ts";
 
 let renderedWith!: (memory: LocalOnlyContext, utterance: string) => string;
+let textOf!: (memory: LocalOnlyContext) => string;
+
+export function groundingText(memory: LocalOnlyContext): string {
+  return textOf(memory);
+}
 
 export class LocalOnlyContext {
   readonly #text: string;
@@ -22,6 +27,7 @@ export class LocalOnlyContext {
 
   static {
     renderedWith = (memory, utterance) => `${memory.#text}\n\n${utterance}`;
+    textOf = (memory) => memory.#text;
   }
 }
 
