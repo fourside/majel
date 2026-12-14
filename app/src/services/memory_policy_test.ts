@@ -2,13 +2,14 @@ import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
 import {
   chat,
@@ -281,10 +282,21 @@ test("memory revision > corrections and deletions survive a restart", () => {
   b.close();
 });
 
-test("memory store > the database file is readable by the app user only", () => {
+test("memory store > the database file and its directory are readable by the app user only, even when the directory was made more open", () => {
   const path = tempDb();
   new MemoryStore(path).close();
   assert.equal(statSync(path).mode & 0o777, 0o600);
+  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+
+  const fresh = join(dirname(path), "new", "memory.db");
+  new MemoryStore(fresh).close();
+  assert.equal(statSync(dirname(fresh)).mode & 0o777, 0o700);
+
+  const opened = join(dirname(path), "opened");
+  mkdirSync(opened, { mode: 0o755 });
+  chmodSync(opened, 0o755);
+  new MemoryStore(join(opened, "memory.db")).close();
+  assert.equal(statSync(opened).mode & 0o777, 0o700);
 });
 
 test("memory revision > an expired memory's answer is dropped from history too", async () => {

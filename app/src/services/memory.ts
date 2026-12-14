@@ -1,4 +1,5 @@
-import { chmodSync, closeSync, openSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LocalOnlyContext } from "./local-llm.ts";
 
@@ -107,6 +108,8 @@ export class MemoryStore {
 
   constructor(path: string, now: () => Date = () => new Date()) {
     if (path !== ":memory:") {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      chmodSync(dirname(path), 0o700);
       closeSync(openSync(path, "a", 0o600));
       chmodSync(path, 0o600);
     }
