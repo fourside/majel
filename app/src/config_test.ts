@@ -114,14 +114,13 @@ function containerEnv(
   return env;
 }
 
-test("config > the production manifests parse to what the app ran with before", () => {
+test("config > the production manifests parse to what the app runs with: the kiosk's loopback hosts only, no LAN names", () => {
   const env = containerEnv(
     k8s("app-deployment.yaml"),
     "app",
     configMapData(k8s("configmap.yaml")),
   );
   assert.deepEqual(Object.keys(env).sort(), [
-    "ALLOWED_HOSTS",
     "FASTPATH_CMD",
     "GEMINI_API_KEY",
     "LLM_GATE",
@@ -150,8 +149,11 @@ test("config > the production manifests parse to what the app ran with before", 
     spritesDir: "/data/sprites",
     displaySchedule: { offTime: "01:00", onTime: "06:00" },
   });
-  for (const host of ["192.168.10.131", "majel", "majel.local", "localhost"])
-    assert.ok(config.allowedHosts.has(host), host);
+  assert.deepEqual([...config.allowedHosts].sort(), [
+    "127.0.0.1",
+    "[::1]",
+    "localhost",
+  ]);
 });
 
 test("config > the router, the gate and the fast path are off unless asked for", () => {
