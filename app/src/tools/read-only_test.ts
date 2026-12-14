@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -117,15 +117,44 @@ function unchangedSince(before: ReturnType<typeof snapshot>) {
   assert.ok(after.remainingMs <= before.remainingMs);
 }
 
-async function withFakeMpv<T>(body: () => Promise<T>): Promise<T> {
+const FAKE_MPV = `#!/usr/bin/env node
+const fs = require("node:fs");
+const net = require("node:net");
+const path = require("node:path");
+const ipc = process.argv.find((a) => a.startsWith("--input-ipc-server=")).slice(19);
+const ready = path.join(__dirname, "ready");
+fs.mkdirSync(path.dirname(ipc), { recursive: true });
+fs.rmSync(ipc, { force: true });
+process.on("exit", () => {
+  fs.rmSync(ipc, { force: true });
+  fs.rmSync(ready, { force: true });
+});
+process.on("SIGTERM", () => process.exit(0));
+net
+  .createServer((c) =>
+    c.on("data", (d) => {
+      c.write('{"error":"success"}\\n');
+      if (String(d).includes('"quit"')) process.exit(0);
+    }),
+  )
+  .listen(ipc, () => fs.writeFileSync(ready, ""));
+setTimeout(() => process.exit(0), 60_000);
+`;
+
+async function withFakeMpv<T>(
+  body: (listening: () => Promise<void>) => Promise<T>,
+): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), "mpv-"));
-  writeFileSync(join(dir, "mpv"), "#!/bin/sh\nexec sleep 60\n", {
-    mode: 0o755,
-  });
+  writeFileSync(join(dir, "mpv"), FAKE_MPV, { mode: 0o755 });
+  const listening = async () => {
+    while (!existsSync(join(dir, "ready"))) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
   const path = process.env.PATH;
   process.env.PATH = `${dir}:${path}`;
   try {
-    return await body();
+    return await body(listening);
   } finally {
     process.env.PATH = path;
   }
@@ -133,7 +162,7 @@ async function withFakeMpv<T>(body: () => Promise<T>): Promise<T> {
 
 test("read-only > its executor changes neither the timer nor the audio, from any state, even for an action authorized in full mode", async () => {
   const full = capabilitiesFor("full");
-  await withFakeMpv(async () => {
+  await withFakeMpv(async (listening) => {
     for (const [timer, audio] of [
       [false, "idle"],
       [true, "idle"],
@@ -143,7 +172,10 @@ test("read-only > its executor changes neither the timer nor the audio, from any
       cancelTimer();
       await stop();
       if (timer) setTimer(600, "x");
-      if (audio !== "idle") await play("/dev/null", "test");
+      if (audio !== "idle") {
+        await play("/dev/null", "test");
+        await listening();
+      }
       if (audio === "paused") await pause();
       assert.equal(getPlaybackState(), audio);
       await fc.assert(

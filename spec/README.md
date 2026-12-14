@@ -1,6 +1,11 @@
 # 形式仕様
 
-`voice.qnt` は、音声の会話でやりとりする 3 者を [Quint](https://quint-lang.org/) で書いたモデルで、TLC で全状態を調べる。
+[Quint](https://quint-lang.org/) で書いたモデルを、TLC で全状態調べる。
+
+- `voice.qnt`: 音声の会話でやりとりする 3 者
+- `audio.qnt`: `audio-player` と、それを呼ぶタイマー・音声コマンド・mpv プロセス
+
+## voice.qnt
 
 | モデルの部分 | 実装 |
 | --- | --- |
@@ -8,7 +13,7 @@
 | `pending`、`history`、`chatSucceeds` / `chatFails` | `app/src/routes/api.ts` の `/api/voice` と `/api/voice/phase`、`app/src/services/llm.ts` の `chat()` |
 | `ui`、`onPhase`、`uiCloses` | `app/ui/voice.ts` の `onVoicePhase` と `app/ui/ws.ts` の `handleWsMessage` |
 
-## 時間
+### 時間
 
 1 単位 = 5 秒。`tick` で時間が進み、期限が来たタイマー（UI の `closeIn == 0`、`voice` の打ち切り）は時間がそれ以上進む前に発火する。
 
@@ -23,13 +28,33 @@ voice が待つのをやめた依頼（打ち切りで接続が閉じ、`c.req.r
 
 WebSocket の broadcast はサーバーの送信順に届き、届くまでの時間は秒の単位より十分短いので、broadcast と同時に UI に反映する。
 
-## 性質
+### 性質
 
 - `answerIsForLatestRequest`: 画面の返事は、最後に頼んだ発話への返事で、表示中の発話と組になっている
 - `waitingIsVisible`: voice が返事を待っている間、画面は会話を表示している
 - `spokenReplyIsShown`: 読み上げている返事は画面にも出ている
 - `historyPairsReplies`: 履歴の返事は、その直前にある自分の発話への返事
 - `dashboardWillClose`: 会話の表示には必ず閉じるタイマーがある
+
+## audio.qnt
+
+| モデルの部分 | 実装 |
+| --- | --- |
+| `procs`、`mpvExits` | mpv プロセス。一時停止していなければ自分で終わる（アラームの再生が終わる）。`quit` を受けたら一時停止中でも終わる |
+| `mpvProcess`、`playback`、`exit` | `app/src/services/audio-player.ts` の `player` と、`play()` が登録する `finished.then` |
+| `threads`、`queue` | `exclusive` の順番待ちと、`await` の途中にある操作。`stop.ipc` → `stop.wait` は `quit()`、`ipc` は `switchTo()`、`ring.wait` はタイマーの `ring()` が再生の終わりを待っているところ |
+| `timer`、`ringGen` | `app/src/services/timer.ts` の `createTimer`（`ringGen` は `state === ringing` の同一性） |
+| `userCommands` | `app/src/tools/executor.ts` の `stop_audio` / `pause_audio` / `resume_audio`（音声コマンドは同時に 1 つ） |
+
+`audio-player` の操作は `exclusive` で 1 つずつ順に動くので、操作の途中に入りうる外のできごとは mpv の終了と SIGTERM のタイマーだけになる。そのため `pause()` / `resume()` は、IPC が返ってきたときに同じ mpv がまだ再生中である場合だけ状態を変える。`stop()` は状態を書き換えず（`finished.then` が idle にする）、SIGTERM は止めようとした mpv にだけ送る。
+
+1 ステップは、JS で途中に別の処理が入りえない区間にあたる。mpv の `close` と `finished.then` は同じステップにする。IPC の宛先は送った時点でソケットを持っている mpv で、返ってくるまでの間に別の処理が入りうる。時間は持たず、タイマーはいつ鳴ってもよい（1 秒のタイマーもある）。
+
+### 性質
+
+- `atMostOneMpv`: mpv は同時に 1 つしか動かない
+- `stateMatchesMpv`: 処理が落ち着いたとき（`await` の途中の呼び出しがタイマーの `ring()` だけのとき）、`getPlaybackState()` は mpv の実際の状態と一致する
+- `alarmOnlyWhileRinging`: 処理が落ち着いたとき、音が鳴っているならタイマーは鳴っている状態
 
 ## 実行
 
