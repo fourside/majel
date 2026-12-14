@@ -2,6 +2,7 @@ import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import fc from "fast-check";
 import { serve } from "@hono/node-server";
 import { toolDefinitions, toolsFor } from "./tools/definitions.ts";
@@ -15,6 +16,7 @@ import {
 import { createWeather } from "./services/weather.ts";
 import type { ServerMessage } from "./messages.ts";
 import { nodePeer } from "./security.ts";
+import { warmLocalSession } from "./services/local-llm.ts";
 
 const T0 = new Date(2026, 11, 14, 12, 0).getTime();
 
@@ -592,8 +594,15 @@ test("server > voice requests come only from inside the Pod; the dashboard API s
   }
 });
 
-test("server > on a real socket the peer is the connecting address, so a request over loopback is let through", async () => {
-  const config = parseConfig({ GEMINI_API_KEY: "test-key" });
+const lanAddress = Object.values(networkInterfaces())
+  .flat()
+  .find((i) => i && i.family === "IPv4" && !i.internal)?.address;
+
+test("server > on a real socket the peer is the connecting address: loopback is let through, a LAN address is not", async () => {
+  const config = parseConfig({
+    GEMINI_API_KEY: "test-key",
+    ALLOWED_HOSTS: lanAddress ?? "",
+  });
   const { app } = createApp(config, {
     provider: providerFor(config.llm),
     backlight: { write: async () => {}, read: async () => null },
@@ -605,16 +614,18 @@ test("server > on a real socket the peer is the connecting address, so a request
     peerOf: nodePeer,
     warmLlm: () => Promise.resolve(),
   });
-  const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+  const server = serve({ fetch: app.fetch, port: 0, hostname: "0.0.0.0" });
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/voice/phase`, {
+  const phase = (host: string) =>
+    fetch(`http://${host}:${port}/api/voice/phase`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phase: "done" }),
     });
-    assert.equal(res.status, 200);
+  try {
+    assert.equal((await phase("127.0.0.1")).status, 200);
+    if (lanAddress) assert.equal((await phase(lanAddress)).status, 403);
   } finally {
     server.close();
   }
@@ -634,4 +645,34 @@ test("server > on start the local model is warmed with the same system prompt an
     );
     assert.deepEqual(request!.history, []);
   }
+});
+
+test("server > the warm-up sends the same system prompt and tools as the first round of a real voice turn", async () => {
+  const built = majel({ LLM_PROVIDER: "local" });
+  built.start()();
+  const bodies: Record<string, unknown>[] = [];
+  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(init.body as string));
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "はい。" } }] }),
+    );
+  });
+  try {
+    const res = await built.app.request(
+      req("/api/voice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "ちょっと聞いてもいい" }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    await warmLocalSession(built.warmed[0]!, "http://127.0.0.1:8081");
+  } finally {
+    mock.restoreAll();
+  }
+  const real = bodies[0] as { messages: unknown[]; tools: unknown };
+  const warm = bodies.at(-1) as { messages: unknown[]; tools: unknown };
+  assert.notEqual(real, warm);
+  assert.deepEqual(warm.messages[0], real.messages[0]);
+  assert.deepEqual(warm.tools, real.tools);
 });

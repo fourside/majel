@@ -195,4 +195,4 @@ spec:
         - name: memory
           hostPath:
             path: /opt/majel/memory
-            type: DirectoryOrCreate
+            type: Directory

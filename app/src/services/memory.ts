@@ -1,4 +1,11 @@
-import { chmodSync, closeSync, mkdirSync, openSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  statSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LocalOnlyContext } from "./local-llm.ts";
@@ -102,14 +109,22 @@ export function searchKanji(text: string): string[] {
   return [...new Set(text.normalize("NFKC").match(/\p{Script=Han}/gu) ?? [])];
 }
 
+function privateDirectory(dir: string): void {
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = statSync(dir);
+  if (st.uid !== process.getuid?.() || (st.mode & 0o077) !== 0)
+    throw new Error(
+      `memory directory ${dir} must belong to uid ${process.getuid?.()} with mode 700 (now uid ${st.uid}, mode ${(st.mode & 0o777).toString(8)})`,
+    );
+}
+
 export class MemoryStore {
   private db: DatabaseSync;
   private now: () => Date;
 
   constructor(path: string, now: () => Date = () => new Date()) {
     if (path !== ":memory:") {
-      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-      chmodSync(dirname(path), 0o700);
+      privateDirectory(dirname(path));
       closeSync(openSync(path, "a", 0o600));
       chmodSync(path, 0o600);
     }

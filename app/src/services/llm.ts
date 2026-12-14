@@ -168,12 +168,11 @@ export function ungroundedValues(
   weatherAsked = false,
   recalled: LocalOnlyContext | null = null,
 ): string[] {
-  const contents = [
-    ...attempts
-      .filter((a) => a.kind === "executed")
-      .map((a) => JSON.stringify(receiptValue(a.receipt))),
-    ...(recalled ? [groundingText(recalled)] : []),
-  ];
+  const contents = attempts
+    .filter((a) => a.kind === "executed")
+    .map((a) => JSON.stringify(receiptValue(a.receipt)));
+  const memory = recalled ? groundingText(recalled).normalize("NFKC") : "";
+  const remembered = new Set([...memory.matchAll(MEASURED)].map((m) => m[0]));
   const known = new Set<string>();
   for (const src of contents) {
     for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
@@ -192,13 +191,14 @@ export function ungroundedValues(
     const nums = [m[1], m[2], m[3], m[4], m[5], m[6]].filter(
       (x): x is string => x !== undefined,
     );
+    if (remembered.has(m[0])) continue;
     const ok = (n: string, i: number) =>
       known.has(n) ||
       known.has(String(Number(n))) ||
       (m[2] !== undefined && i === 0 && known.has(String(Number(n) + 12)));
     if (!nums.every(ok)) bad.push(m[0]);
   }
-  const results = contents.join(" ");
+  const results = [...contents, memory].join(" ");
   for (const m of text.matchAll(/([月火水木金土日])曜/g))
     if (!results.includes(`${m[1]}曜`)) bad.push(m[0]);
   if (

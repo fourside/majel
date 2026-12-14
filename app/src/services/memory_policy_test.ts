@@ -282,7 +282,7 @@ test("memory revision > corrections and deletions survive a restart", () => {
   b.close();
 });
 
-test("memory store > the database file and its directory are readable by the app user only, even when the directory was made more open", () => {
+test("memory store > the database file and a directory it creates are the app user's only; a directory open to others is refused, not changed", () => {
   const path = tempDb();
   new MemoryStore(path).close();
   assert.equal(statSync(path).mode & 0o777, 0o600);
@@ -295,8 +295,11 @@ test("memory store > the database file and its directory are readable by the app
   const opened = join(dirname(path), "opened");
   mkdirSync(opened, { mode: 0o755 });
   chmodSync(opened, 0o755);
-  new MemoryStore(join(opened, "memory.db")).close();
-  assert.equal(statSync(opened).mode & 0o777, 0o700);
+  assert.throws(
+    () => new MemoryStore(join(opened, "memory.db")),
+    /must belong to uid \d+ with mode 700 \(now uid \d+, mode 755\)/,
+  );
+  assert.equal(statSync(opened).mode & 0o777, 0o755);
 });
 
 test("memory revision > an expired memory's answer is dropped from history too", async () => {
@@ -350,5 +353,30 @@ test("memory grounding > a weekday or number from a memory recalled this turn is
       {},
     );
     assert.notEqual(without.reply, "火曜日です。資源ゴミは第2水曜です。");
+  }
+});
+
+test("memory grounding > a number in a memory grounds only the same value with the same unit, never a reading or a time", async () => {
+  const store = new MemoryStore(":memory:");
+  store.add({
+    kind: "note",
+    content: "資源ゴミは第2水曜、毎月15日に薬、エアコンは26度に設定",
+  });
+  for (const [reply, spoken] of [
+    ["エアコンは26度です。", true],
+    ["室温は2度です。", false],
+    ["湿度は15%です。", false],
+    ["今は15時2分です。", false],
+    ["今は3時15分です。", false],
+  ] as const) {
+    fakeModels(() => reply);
+    const r = await chat(
+      NEW_CONVERSATION,
+      "資源ゴミとエアコンと薬",
+      noTools,
+      localWith(access(store)),
+      {},
+    );
+    assert.equal(r.reply === reply, spoken, reply);
   }
 });
