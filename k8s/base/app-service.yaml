@@ -5,6 +5,7 @@ metadata:
   namespace: majel
 spec:
   type: NodePort
+  externalTrafficPolicy: Local
   selector:
     app: majel
   ports:

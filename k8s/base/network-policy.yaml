@@ -18,7 +18,10 @@ spec:
       app: majel
   policyTypes: [Ingress, Egress]
   ingress:
-    - ports:
+    - from:
+        - ipBlock:
+            cidr: 10.42.0.1/32
+      ports:
         - protocol: TCP
           port: 3000
   egress:

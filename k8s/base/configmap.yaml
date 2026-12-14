@@ -6,4 +6,3 @@ metadata:
 data:
   PORT: "3000"
   TZ: "Asia/Tokyo"
-  ALLOWED_HOSTS: "192.168.10.131,majel,majel.local"
