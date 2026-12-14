@@ -26,7 +26,7 @@
 
 voice が待つのをやめた依頼（打ち切りで接続が閉じ、`c.req.raw.signal` が abort される）は、`chat()` が終わっても何も残さない。履歴に入れず、broadcast せず、残りのツールも実行しない（`chat()` の `abandoned`: `kept` は `nothing` になり、`/api/voice` も abort されていたら `record()` しない）。モデルでは `awaited(u)` が偽のときにあたる。履歴は、`chat()` が返した 1 つの `Exchange`（依頼と返事の組）を、`/api/voice` がそのとき持っている会話に `record()` で一度に加える（重なった依頼が互いの組を上書きしない）。
 
-画面は、`speaking` の返事を、待っている依頼（`waiting` の `asked`）があるときだけ表示する。wake word と `done` は `asked` を空にするので、`done` や次の wake word の後に届いた返事は表示されない。
+画面に出る返事が最後の依頼への返事であること（`answerIsForLatestRequest`、`spokenReplyIsShown`）は、このサーバー側の abort による打ち切りに頼っている。モデルから `awaited(u)` の条件を外すと、この 2 つは破れる。画面は `speaking` の返事を、待っている依頼（`waiting` の `asked`）があるときだけ表示する。wake word と `done` は `asked` を空にするので、録音中に古い返事が出ることはない。これは録音中だけに効く二重の守りで、新しい依頼の `thinking` の後に古い依頼の `speaking` が届けば、新しい発話と古い返事が組になって表示される。
 
 WebSocket の broadcast はサーバーの送信順に届き、届くまでの時間は秒の単位より十分短いので、broadcast と同時に UI に反映する。
 
