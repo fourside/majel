@@ -8,7 +8,9 @@ import {
   IDLE,
   PHASE_MAX_MS,
   reduce,
+  type Exchange,
   type Step,
+  type Tail,
   type Voice,
   voiceDriver,
 } from "./voice.ts";
@@ -26,26 +28,57 @@ function run(...statuses: VoiceStatus[]): Step {
   });
 }
 
-const ANSWER: Voice = {
-  view: "answer",
-  transcript: "てんきは？",
-  reply: "はれです。",
-  listening: false,
-};
+const FIRST = { asked: "てんきは？", reply: "はれです。" };
+const talk = (log: Exchange[], tail: Tail): Voice => ({
+  view: "talk",
+  log,
+  tail,
+});
+const ANSWER = talk([FIRST], { kind: "quiet" });
+const WAITING = talk([], { kind: "listening" });
 
-test("voice > the wake word opens the waiting view", () => {
+test("voice > the wake word opens an empty conversation that listens", () => {
   assert.deepEqual(run(LISTENING), {
-    state: { view: "waiting", asked: null },
+    state: WAITING,
     closeAfterMs: PHASE_MAX_MS,
   });
 });
 
-test("voice > the transcript alone keeps waiting; the reply shows the answer", () => {
-  assert.equal(run(LISTENING, ASK).state.view, "waiting");
+test("voice > the transcript shows at once while MAJEL thinks; the reply completes the exchange", () => {
+  assert.deepEqual(
+    run(LISTENING, ASK).state,
+    talk([], { kind: "thinking", asked: "てんきは？" }),
+  );
   assert.deepEqual(run(LISTENING, ASK, REPLY), {
     state: ANSWER,
     closeAfterMs: PHASE_MAX_MS,
   });
+});
+
+test("voice > earlier exchanges stay on screen through every follow-up, the new request below them", () => {
+  const second = { phase: "thinking", transcription: "あしたは？" } as const;
+  const secondReply = { phase: "speaking", response: "くもりです。" } as const;
+  assert.deepEqual(
+    run(LISTENING, ASK, REPLY, FOLLOWUP).state,
+    talk([FIRST], { kind: "listening" }),
+  );
+  assert.deepEqual(
+    run(LISTENING, ASK, REPLY, FOLLOWUP, second).state,
+    talk([FIRST], { kind: "thinking", asked: "あしたは？" }),
+  );
+  assert.deepEqual(
+    run(LISTENING, ASK, REPLY, FOLLOWUP, second, secondReply, DONE),
+    {
+      state: talk([FIRST, { asked: "あしたは？", reply: "くもりです。" }], {
+        kind: "quiet",
+      }),
+      closeAfterMs: DONE_HOLD_MS,
+    },
+  );
+});
+
+test("voice > a new wake word starts a fresh conversation", () => {
+  assert.deepEqual(run(ASK, REPLY, DONE, LISTENING).state, WAITING);
 });
 
 test("voice > done closes the answer after the hold, and a request with no answer quickly", () => {
@@ -63,34 +96,19 @@ test("voice > done with nothing on screen changes nothing", () => {
 
 test("voice > a reply after voice gave up waiting and said done is ignored", () => {
   assert.deepEqual(run(LISTENING, ASK, DONE, REPLY), {
-    state: { view: "waiting", asked: null },
+    state: talk([], { kind: "quiet" }),
     closeAfterMs: null,
   });
   assert.deepEqual(reduce(IDLE, REPLY), { state: IDLE, closeAfterMs: null });
 });
 
 test("voice > a reply with no request heard since the wake word is ignored", () => {
-  assert.deepEqual(run(ASK, REPLY, DONE, LISTENING, REPLY).state, {
-    view: "waiting",
-    asked: null,
-  });
+  assert.deepEqual(run(ASK, REPLY, DONE, LISTENING, REPLY).state, WAITING);
   assert.deepEqual(run(ASK, REPLY, REPLY).closeAfterMs, null);
 });
 
-test("voice > a follow-up keeps the answer and shows that MAJEL listens", () => {
-  assert.deepEqual(run(ASK, REPLY, FOLLOWUP), {
-    state: { ...ANSWER, listening: true },
-    closeAfterMs: PHASE_MAX_MS,
-  });
-  assert.deepEqual(run(ASK, REPLY, FOLLOWUP, DONE).state, ANSWER);
-  assert.deepEqual(run(ASK, REPLY, FOLLOWUP, ASK).state, {
-    view: "waiting",
-    asked: "てんきは？",
-  });
-});
-
-test("voice > a follow-up with no answer on screen waits", () => {
-  assert.deepEqual(run(FOLLOWUP).state, { view: "waiting", asked: null });
+test("voice > a follow-up with nothing on screen listens", () => {
+  assert.deepEqual(run(FOLLOWUP).state, WAITING);
 });
 
 test("voice > a new request after done cancels the close", () => {

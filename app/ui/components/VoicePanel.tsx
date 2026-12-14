@@ -1,18 +1,30 @@
+import { Fragment } from "preact";
 import type { Voice } from "../voice.ts";
-import { ResponseView } from "./Response.tsx";
+import { Asked, Reply, Thread } from "./Response.tsx";
 import styles from "./VoicePanel.module.css";
 
 export function VoicePanel({
-  voice,
+  voice: { log, tail },
 }: {
-  voice: Exclude<Voice, { view: "idle" }>;
+  voice: Extract<Voice, { view: "talk" }>;
 }) {
-  return voice.view === "waiting" ? (
-    <Waiting />
-  ) : (
-    <ResponseView user={voice.transcript} text={voice.reply}>
-      {voice.listening && <FollowUp />}
-    </ResponseView>
+  if (log.length === 0 && tail.kind !== "thinking") return <Waiting />;
+  return (
+    <Thread>
+      {log.map((e, i) => (
+        <Fragment key={i}>
+          <Asked text={e.asked} />
+          <Reply text={e.reply} />
+        </Fragment>
+      ))}
+      {tail.kind === "thinking" && (
+        <>
+          <Asked text={tail.asked} />
+          <Thinking />
+        </>
+      )}
+      {tail.kind === "listening" && <FollowUp />}
+    </Thread>
   );
 }
 
@@ -23,6 +35,16 @@ export function FollowUp() {
       <span class={styles.block} />
       <span class={styles.block} />
       <span class={styles.followupLabel}>つづけてどうぞ</span>
+    </div>
+  );
+}
+
+export function Thinking() {
+  return (
+    <div class={styles.followup} role="status" aria-label="考えています">
+      <span class={styles.block} />
+      <span class={styles.block} />
+      <span class={styles.block} />
     </div>
   );
 }
