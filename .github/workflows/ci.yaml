@@ -22,6 +22,7 @@ jobs:
               - 'app/**'
               - 'scripts/**'
               - 'fastpath/**'
+              - 'k8s/base/**'
 
   app:
     name: App (Node)

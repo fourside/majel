@@ -26,7 +26,7 @@ has_fastpath=false
 
 while IFS= read -r f; do
   case "$f" in
-    app/* | scripts/*.ts | scripts/*/*.ts | scripts/*/*/*.ts) has_app=true ;;
+    app/* | scripts/*.ts | scripts/*/*.ts | scripts/*/*/*.ts | k8s/base/*) has_app=true ;;
     fastpath/*) has_fastpath=true has_app=true ;;
     scripts/check-fastpath.sh | scripts/fastpath-venv.sh) has_fastpath=true ;;
     sensors/*) has_sensors=true ;;
