@@ -24,11 +24,8 @@ function fakeServer(messages: object[], status = 200) {
 const request = {
   system: "SYS",
   tools: toolDefinitions,
-  history: [
-    { role: "user" as const, text: "前の質問" },
-    { role: "assistant" as const, text: "前の答え" },
-    { role: "user" as const, text: "おはよう" },
-  ],
+  history: [{ utterance: "前の質問", attempts: [], reply: "前の答え" }],
+  utterance: "おはよう",
 };
 
 test("local LLM > sends system, history and tools; returns the text", async () => {
@@ -119,20 +116,19 @@ test("local LLM > replays tools from earlier turns as tool_calls + tool messages
       system: "SYS",
       tools: toolDefinitions,
       history: [
-        { role: "user", text: "3分のタイマー" },
         {
-          role: "assistant",
-          text: "セットしました。",
-          tools: [
+          utterance: "3分のタイマー",
+          attempts: [
             {
               kind: "executed",
               command: { kind: "set_timer", seconds: 180, label: null },
               receipt: okReceipt,
             },
           ],
+          reply: "セットしました。",
         },
-        { role: "user", text: "キャンセルして" },
       ],
+      utterance: "キャンセルして",
     },
     "http://llm.test",
   );

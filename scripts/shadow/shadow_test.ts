@@ -28,7 +28,7 @@ test("shadow > keeps the last N days of logs and nothing else is touched", () =>
   assert.deepEqual(readdirSync(dir).sort(), ["2026-12-05.jsonl", "2026-12-12.jsonl", "notes.txt"]);
 });
 
-test("shadow > a proposed action only changes the fake home; the turn is recorded privately", async () => {
+test("shadow > a proposed action only changes the fake home; the turn is recorded privately and nothing of it is printed", async () => {
   let n = 0;
   const server = createServer((req, res) => {
     req.resume();
@@ -52,19 +52,19 @@ test("shadow > a proposed action only changes the fake home; the turn is recorde
     yield "[voice] wake word";
     yield "[voice] heard (1.1s, stt 0.30s): '音楽止めて'";
   }
-  const log = console.log;
-  console.log = () => {};
   try {
-    const { recorded } = await runShadow(lines(), {
-      url: `http://127.0.0.1:${port}`,
-      dir,
-      keepDays: 7,
-      idleMs: 120_000,
-      now: () => new Date("2026-12-12T10:00:00Z"),
-    });
-    assert.equal(recorded, 1);
+    const { result, printed } = await quiet(() =>
+      runShadow(lines(), {
+        url: `http://127.0.0.1:${port}`,
+        dir,
+        keepDays: 7,
+        idleMs: 120_000,
+        now: () => new Date("2026-12-12T10:00:00Z"),
+      }),
+    );
+    assert.equal(result.recorded, 1);
+    assert.doesNotMatch(printed, /音楽|止め|停止/);
   } finally {
-    console.log = log;
     server.close();
   }
   assert.equal(statSync(dir).mode & 0o777, 0o700);
@@ -115,7 +115,7 @@ test("shadow > the runner cannot even load a real executor or a device module", 
     );
   }
   const src = readFileSync(new URL("./shadow.ts", import.meta.url), "utf8");
-  assert.match(src, /chat\(heard\.text, world\.capabilities\("full"\),/);
+  assert.match(src, /chat\(\s*conversation,\s*heard\.text,\s*world\.capabilities\("full"\),/);
 });
 
 test("shadow > the utterance time comes from kubectl's timestamp, not from when it was processed", () => {
@@ -124,15 +124,17 @@ test("shadow > the utterance time comes from kubectl's timestamp, not from when 
   assert.equal(h?.text, "今何時");
 });
 
-const quiet = async <T>(f: () => Promise<T>) => {
-  const log = console.log;
-  console.log = () => {};
+async function quiet<T>(f: () => Promise<T>): Promise<{ result: T; printed: string }> {
+  const printed: string[] = [];
+  const spies = (["log", "info", "warn", "error", "debug"] as const).map((name) =>
+    mock.method(console, name, (...args: unknown[]) => void printed.push(args.map(String).join(" "))),
+  );
   try {
-    return await f();
+    return { result: await f(), printed: printed.join("\n") };
   } finally {
-    console.log = log;
+    for (const spy of spies) spy.mock.restore();
   }
-};
+}
 const records = (dir: string) =>
   readdirSync(dir)
     .filter((f) => f.endsWith(".jsonl"))
@@ -149,7 +151,7 @@ test("shadow > an utterance that waited too long is dropped and counted, without
   async function* lines() {
     yield "2026-12-12T09:58:00.000000000Z [voice] heard (1.0s, stt 0.20s): '音楽止めて'";
   }
-  const counts = await quiet(() =>
+  const { result: counts } = await quiet(() =>
     runShadow(lines(), {
       url: "http://127.0.0.1:9",
       dir,
@@ -180,7 +182,7 @@ test("shadow > a burst beyond the queue drops the oldest waiting utterances; eve
       yield `2026-12-12T10:00:00.000000000Z [voice] heard (1.0s, stt 0.20s): 'こんにちは${i}'`;
   }
   try {
-    const counts = await quiet(() =>
+    const { result: counts } = await quiet(() =>
       runShadow(lines(), {
         url: `http://127.0.0.1:${port}`,
         dir,
@@ -241,7 +243,7 @@ test("shadow > a full day file stops growing; further turns are counted as dropp
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as { port: number }).port;
   try {
-    const counts = await quiet(() =>
+    const { result: counts } = await quiet(() =>
       runShadow(lines(), {
         url: `http://127.0.0.1:${port}`,
         dir,

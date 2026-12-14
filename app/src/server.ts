@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { logger } from "hono/logger";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
-import { apiRoutes } from "./routes/api.ts";
+import { createApiRoutes } from "./routes/api.ts";
 import { wsEvents } from "./routes/ws.ts";
 import { getSensorData } from "./services/sensors.ts";
 import { getTimerStatus } from "./services/timer.ts";
@@ -23,7 +23,7 @@ app.use("*", logger());
 app.use("*", hostOriginGuard(parseAllowedHosts(config.allowedHosts)));
 app.use("/api/*", requireJsonBody);
 
-app.route("/api", apiRoutes);
+app.route("/api", createApiRoutes());
 
 app.get(
   "/ws",

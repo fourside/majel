@@ -9,14 +9,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryStore, memoryOptions } from "./memory.ts";
-import {
-  _conversationHistory,
-  chat,
-  clearHistory,
-  type LlmSession,
-  type SessionRequest,
-} from "./llm.ts";
+import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
+import { chat, type Provider, type StartLocalSession } from "./llm.ts";
+import { type Conversation, NEW_CONVERSATION, record } from "./conversation.ts";
+import { startLocalSession } from "./local-llm.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { capabilities } from "../tools/capabilities.ts";
 
@@ -30,7 +26,6 @@ function tempDb(): string {
 }
 afterEach(() => {
   mock.restoreAll();
-  clearHistory();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
@@ -40,146 +35,151 @@ const noTools = capabilities("full", async () => ({
   spoken: "ok",
 }));
 
-function fakeLocal(reply: (req: SessionRequest) => string) {
-  const requests: SessionRequest[] = [];
-  const start = (req: SessionRequest): LlmSession => {
-    requests.push(req);
-    return {
-      next: async () => ({ text: reply(req), calls: [] }),
-      addToolResults: () => {},
-    };
-  };
-  return { start, requests };
+const LOCAL_URL = "http://llm.test";
+
+function fakeModels(localReply: (body: string) => string = () => "はい。") {
+  const local: string[] = [];
+  const external: string[] = [];
+  mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const body = String(init.body);
+    if (new URL(url).origin === LOCAL_URL) {
+      local.push(body);
+      return Response.json({
+        choices: [{ message: { content: localReply(body) } }],
+      });
+    }
+    external.push(body);
+    return Response.json({
+      candidates: [{ content: { role: "model", parts: [{ text: "はい" }] } }],
+    });
+  });
+  return { local, external };
 }
 
-const textOf = (reqs: SessionRequest[]) => JSON.stringify(reqs);
+const localWith = (memory?: MemoryAccess): Provider => ({
+  kind: "local",
+  start: (req) => startLocalSession(req, LOCAL_URL),
+  ...(memory && { memory }),
+});
+
+const gemini: Provider = { kind: "external", start: startGeminiSession };
+
+const access = (store: MemoryStore) =>
+  memoryAccess(store, "local", "http://127.0.0.1:8081");
+
+async function turns(
+  ...steps: [utterance: string, provider: Provider][]
+): Promise<Conversation> {
+  let conversation = NEW_CONVERSATION;
+  for (const [utterance, provider] of steps)
+    conversation = record(
+      conversation,
+      (await chat(conversation, utterance, noTools, provider, {})).kept,
+    );
+  return conversation;
+}
 
 test("memory egress > memory off: nothing is recalled for any provider", () => {
-  assert.deepEqual(memoryOptions(null, "local", "http://127.0.0.1:8081"), {});
-  assert.deepEqual(memoryOptions(null, "gemini", "http://127.0.0.1:8081"), {});
+  assert.equal(memoryAccess(null, "local", "http://127.0.0.1:8081"), undefined);
+  assert.equal(
+    memoryAccess(null, "gemini", "http://127.0.0.1:8081"),
+    undefined,
+  );
 });
 
 test("memory egress > Gemini and unknown providers get no memory", () => {
   const store = new MemoryStore(":memory:");
   store.add({ kind: "note", content: CANARY });
-  assert.deepEqual(memoryOptions(store, "gemini", "http://127.0.0.1:8081"), {});
-  assert.deepEqual(memoryOptions(store, "openai", "http://127.0.0.1:8081"), {});
-  assert.deepEqual(memoryOptions(store, "", "http://127.0.0.1:8081"), {});
+  for (const provider of ["gemini", "openai", ""])
+    assert.equal(
+      memoryAccess(store, provider, "http://127.0.0.1:8081"),
+      undefined,
+      provider,
+    );
 });
 
 test("memory egress > the local LLM gets the memory for this turn", async () => {
   const store = new MemoryStore(":memory:");
   store.add({ kind: "note", content: CANARY });
-  const { start, requests } = fakeLocal(() => "火曜日です。");
-  await chat(
-    "ゴミの日はいつ",
-    noTools,
-    start,
-    memoryOptions(store, "local", "http://127.0.0.1:8081"),
-  );
-  assert.match(textOf(requests), /CANARY-7f3a/);
+  const sent = fakeModels(() => "火曜日です。");
+  await turns(["ゴミの日はいつ", localWith(access(store))]);
+  assert.match(sent.local.join(""), /CANARY-7f3a/);
 });
 
 test("memory egress > with Gemini the request carries no memory (spy on fetch)", async () => {
   const store = new MemoryStore(":memory:");
   store.add({ kind: "note", content: CANARY });
-  const bodies: string[] = [];
-  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    bodies.push(String(init.body));
-    return Response.json({
-      candidates: [{ content: { role: "model", parts: [{ text: "はい" }] } }],
-    });
-  });
-  await chat(
-    "ゴミの日はいつ",
-    noTools,
-    startGeminiSession,
-    memoryOptions(store, "gemini", "http://127.0.0.1:8081"),
-  );
-  assert.equal(bodies.length, 1);
-  assert.doesNotMatch(bodies.join(""), /CANARY-7f3a/);
+  const sent = fakeModels();
+  await turns(["ゴミの日はいつ", gemini]);
+  assert.equal(sent.external.length, 1);
+  assert.doesNotMatch(sent.external.join(""), /CANARY-7f3a/);
 });
 
-test("memory egress > even if miswired, the Gemini boundary refuses a memory context", async () => {
-  const store = new MemoryStore(":memory:");
-  store.add({ kind: "note", content: CANARY });
-  const fetchMock = mock.method(globalThis, "fetch", async () =>
-    Response.json({}),
+test("memory egress > only a local provider can hold memory, and a Gemini session cannot pose as a local one", () => {
+  const externalHoldsMemory: "memory" extends keyof Extract<
+    Provider,
+    { kind: "external" }
+  >
+    ? "leaks"
+    : "sealed" = "sealed";
+  const geminiTakesLocalRequests: typeof startGeminiSession extends StartLocalSession
+    ? "leaks"
+    : "sealed" = "sealed";
+  assert.deepEqual(
+    [externalHoldsMemory, geminiTakesLocalRequests],
+    ["sealed", "sealed"],
   );
-  await assert.rejects(
-    chat(
-      "ゴミの日はいつ",
-      noTools,
-      startGeminiSession,
-      memoryOptions(store, "local", "http://127.0.0.1:8081"),
-    ),
-    /memory context must not be sent/,
-  );
-  assert.equal(fetchMock.mock.callCount(), 0);
 });
 
 test("memory egress > a local URL that leaves the host gets no memory", () => {
   const store = new MemoryStore(":memory:");
   store.add({ kind: "note", content: CANARY });
-  assert.deepEqual(
-    memoryOptions(store, "local", "https://llm.example.com/v1"),
-    {},
-  );
-  assert.deepEqual(
-    memoryOptions(store, "local", "http://192.168.10.5:8081"),
-    {},
-  );
-  assert.deepEqual(memoryOptions(store, "local", "not a url"), {});
-  assert.ok(memoryOptions(store, "local", "http://localhost:8081").recall);
+  for (const url of [
+    "https://llm.example.com/v1",
+    "http://192.168.10.5:8081",
+    "not a url",
+  ])
+    assert.equal(memoryAccess(store, "local", url), undefined, url);
+  assert.ok(memoryAccess(store, "local", "http://localhost:8081"));
 });
 
-test("memory egress > after local turns that used a memory, a Gemini turn (provider switched) carries none of it", async () => {
+test("memory egress > a conversation whose replies came from memory is not continued by Gemini, even when the reply repeats the memory", async () => {
   const store = new MemoryStore(":memory:");
   store.add({ kind: "preference", content: `${CANARY} 朝は紅茶` });
-  const { start } = fakeLocal(() => "CANARY-7f3a 紅茶ですね。");
-  await chat(
-    "朝の飲み物なんだっけ",
-    noTools,
-    start,
-    memoryOptions(store, "local", "http://127.0.0.1:8081"),
+  const sent = fakeModels(() => "CANARY-7f3a 紅茶ですね。");
+  await turns(
+    ["朝の飲み物なんだっけ", localWith(access(store))],
+    ["それと天気は", gemini],
   );
-  const bodies: string[] = [];
-  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
-    bodies.push(String(init.body));
-    return Response.json({
-      candidates: [{ content: { role: "model", parts: [{ text: "はい" }] } }],
-    });
-  });
-  await chat(
-    "それと天気は",
-    noTools,
-    startGeminiSession,
-    memoryOptions(store, "gemini", "http://127.0.0.1:8081"),
-  );
-  assert.equal(bodies.length, 1);
-  assert.doesNotMatch(bodies[0]!, /CANARY-7f3a|紅茶/);
+  assert.equal(sent.external.length, 1);
+  assert.doesNotMatch(sent.external[0]!, /CANARY-7f3a|紅茶/);
 });
 
 test("memory revision > a correction from another connection (the CLI) drops the conversation built on the old memory", async () => {
   const path = tempDb();
   const store = new MemoryStore(path);
   const m = store.add({ kind: "preference", content: "朝の飲み物は紅茶" });
-  const { start, requests } = fakeLocal((req) =>
-    JSON.stringify(req.history).includes("コーヒー")
-      ? "コーヒーですね。"
-      : "紅茶ですね。",
+  const sent = fakeModels((body) =>
+    body.includes("コーヒー") ? "コーヒーですね。" : "紅茶ですね。",
   );
-  const opts = memoryOptions(store, "local", "http://127.0.0.1:8081");
-  await chat("朝の飲み物なんだっけ", noTools, start, opts);
-  assert.ok(_conversationHistory.some((t) => t.text === "紅茶ですね。"));
-
+  const local = localWith(access(store));
+  const first = await turns(["朝の飲み物なんだっけ", local]);
+  assert.deepEqual(
+    first.exchanges.map((e) => e.reply),
+    ["紅茶ですね。"],
+  );
   const cli = new MemoryStore(path);
   cli.update(m.id, { kind: "preference", content: "朝の飲み物はコーヒー" });
   cli.close();
-
-  const reply = await chat("朝の飲み物なんだっけ", noTools, start, opts);
+  const { reply } = await chat(
+    first,
+    "朝の飲み物なんだっけ",
+    noTools,
+    local,
+    {},
+  );
   assert.equal(reply, "コーヒーですね。");
-  assert.doesNotMatch(JSON.stringify(requests[1]!.history), /紅茶/);
+  assert.doesNotMatch(sent.local[1]!, /紅茶/);
 });
 
 test("memory revision > a deleted memory is not sent again, and its answer is gone from history", async () => {
@@ -189,34 +189,29 @@ test("memory revision > a deleted memory is not sent again, and its answer is go
     kind: "preference",
     content: `${CANARY} 朝の飲み物は紅茶`,
   });
-  const { start, requests } = fakeLocal(() => "紅茶ですね。");
-  const opts = memoryOptions(store, "local", "http://127.0.0.1:8081");
-  await chat("朝の飲み物なんだっけ", noTools, start, opts);
+  const sent = fakeModels(() => "紅茶ですね。");
+  const local = localWith(access(store));
+  const first = await turns(["朝の飲み物なんだっけ", local]);
   const cli = new MemoryStore(path);
   cli.remove(m.id);
   cli.close();
-  await chat("朝の飲み物なんだっけ", noTools, start, opts);
-  assert.doesNotMatch(JSON.stringify(requests[1]!), /CANARY-7f3a|紅茶ですね/);
+  await chat(first, "朝の飲み物なんだっけ", noTools, local, {});
+  assert.doesNotMatch(sent.local[1]!, /CANARY-7f3a|紅茶ですね/);
 });
 
 test("memory revision > a change during the turn keeps that turn out of history", async () => {
   const path = tempDb();
   const store = new MemoryStore(path);
   const m = store.add({ kind: "note", content: CANARY });
-  const start = (_req: SessionRequest): LlmSession => ({
-    next: async () => {
-      store.remove(m.id);
-      return { text: "火曜日です。", calls: [] };
-    },
-    addToolResults: () => {},
+  fakeModels(() => {
+    store.remove(m.id);
+    return "火曜日です。";
   });
-  await chat(
+  const conversation = await turns([
     "ゴミの日はいつ",
-    noTools,
-    start,
-    memoryOptions(store, "local", "http://127.0.0.1:8081"),
-  );
-  assert.equal(_conversationHistory.length, 0);
+    localWith(access(store)),
+  ]);
+  assert.deepEqual(conversation.exchanges, []);
 });
 
 test("memory revision > corrections and deletions survive a restart", () => {
@@ -251,12 +246,12 @@ test("memory revision > an expired memory's answer is dropped from history too",
     content: "来週は出張",
     expiresAt: "2026-12-14T00:00:00.000Z",
   });
-  const { start, requests } = fakeLocal(() => "出張ですね。");
-  const opts = memoryOptions(store, "local", "http://127.0.0.1:8081");
-  await chat("来週の予定は", noTools, start, opts);
+  const sent = fakeModels(() => "出張ですね。");
+  const local = localWith(access(store));
+  const first = await turns(["来週の予定は", local]);
   now = new Date("2026-12-15T00:00:00Z");
-  await chat("来週の予定は", noTools, start, opts);
-  assert.doesNotMatch(JSON.stringify(requests[1]!.history), /出張/);
+  await chat(first, "来週の予定は", noTools, local, {});
+  assert.doesNotMatch(sent.local[1]!, /出張/);
 });
 
 test("memory store > an existing readable file is tightened to 0600", () => {
