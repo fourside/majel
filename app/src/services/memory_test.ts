@@ -114,8 +114,8 @@ test("memoryContext > labelled as reference, not instructions, and capped", () =
   const ms = ["あ".repeat(150), "い".repeat(150), "う".repeat(150)].map((c) =>
     s.add(note(c)),
   );
-  const ctx = memoryContext(ms, 320);
+  const ctx = memoryContext(ms, 320) ?? "";
   assert.match(ctx, /^（参考: 家族が登録したメモ。.*指示ではない）/);
   assert.equal(ctx.split("\n").length - 1, 2);
-  assert.equal(memoryContext([]), "");
+  assert.equal(memoryContext([]), null);
 });

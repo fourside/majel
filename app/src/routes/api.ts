@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { endsConversation } from "../services/social.ts";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
-import { chat, clearHistory, configuredChatOptions } from "../services/llm.ts";
+import { chat, configuredChatOptions } from "../services/llm.ts";
+import { NEW_CONVERSATION, record } from "../services/conversation.ts";
 import { capabilitiesFor } from "../tools/executor.ts";
 import { MemoryStore, memoryOptions } from "../services/memory.ts";
 import * as audioPlayer from "../services/audio-player.ts";
@@ -55,6 +56,7 @@ apiRoutes.get("/weather", async (c) => {
 });
 
 const memoryStore = config.memoryDb ? new MemoryStore(config.memoryDb) : null;
+let conversation = NEW_CONVERSATION;
 
 apiRoutes.get("/sprites", async (c) => {
   return c.json({ sprites: await listSprites() });
@@ -99,7 +101,8 @@ apiRoutes.post("/voice", async (c) => {
       ...memoryOptions(memoryStore, config.llmProvider, config.localLlmUrl),
       abandoned,
     };
-    const response = await chat(
+    const turn = await chat(
+      conversation,
       text,
       capabilitiesFor(config.assistantMode),
       undefined,
@@ -107,6 +110,8 @@ apiRoutes.post("/voice", async (c) => {
     );
     console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
     if (abandoned.aborted) return c.body(null, 204);
+    conversation = record(conversation, turn.kept);
+    const response = turn.reply;
     broadcast("status", { phase: "speaking", response });
     const skipFollowup =
       audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
@@ -175,6 +180,6 @@ apiRoutes.post("/audio/unduck", async (c) => {
 });
 
 apiRoutes.post("/clear", (c) => {
-  clearHistory();
+  conversation = NEW_CONVERSATION;
   return c.json({ status: "cleared" });
 });

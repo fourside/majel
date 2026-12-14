@@ -10,7 +10,7 @@
 | モデルの部分 | 実装 |
 | --- | --- |
 | `voice` | `voice/listener.py`（`post_phase`、`ask_app` の 60 秒の打ち切り、フォローアップ） |
-| `pending`、`history`、`chatSucceeds` / `chatFails` | `app/src/routes/api.ts` の `/api/voice` と `/api/voice/phase`、`app/src/services/llm.ts` の `chat()` |
+| `pending`、`history`、`chatSucceeds` / `chatFails` | `app/src/routes/api.ts` の `/api/voice`（`conversation` と `record()`）と `/api/voice/phase`、`app/src/services/llm.ts` の `chat()`、`app/src/services/conversation.ts` の `record()` |
 | `ui`、`onPhase`、`uiCloses` | `app/ui/voice.ts` の `onVoicePhase` と `app/ui/ws.ts` の `handleWsMessage` |
 
 ### 時間
@@ -24,7 +24,7 @@
 - `SPEAK_MAX`: 返事 1 回の読み上げの上限（仮定）
 - `chat()` の所要時間には上限を置かない（モデル呼び出し 1 回は 15〜30 秒で打ち切られるが、1 ターンに最大 5 ラウンドある）
 
-voice が待つのをやめた依頼（打ち切りで接続が閉じ、`c.req.raw.signal` が abort される）は、`chat()` が終わっても何も残さない。履歴に入れず、broadcast せず、残りのツールも実行しない（`chat()` の `abandoned`）。モデルでは `awaited(u)` が偽のときにあたる。履歴は、依頼と返事を組にして `chat()` の終わりに一度に入れる。
+voice が待つのをやめた依頼（打ち切りで接続が閉じ、`c.req.raw.signal` が abort される）は、`chat()` が終わっても何も残さない。履歴に入れず、broadcast せず、残りのツールも実行しない（`chat()` の `abandoned`: `kept` は `nothing` になり、`/api/voice` も abort されていたら `record()` しない）。モデルでは `awaited(u)` が偽のときにあたる。履歴は、`chat()` が返した 1 つの `Exchange`（依頼と返事の組）を、`/api/voice` がそのとき持っている会話に `record()` で一度に加える（重なった依頼が互いの組を上書きしない）。
 
 WebSocket の broadcast はサーバーの送信順に届き、届くまでの時間は秒の単位より十分短いので、broadcast と同時に UI に反映する。
 

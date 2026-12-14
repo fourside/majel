@@ -2,10 +2,13 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   chat,
-  clearHistory,
+  configuredChatOptions,
+  type Provider,
+  SILENT_LOG,
   type StartSession,
   type TraceEvent,
 } from "../../../app/src/services/llm.ts";
+import { NEW_CONVERSATION, record } from "../../../app/src/services/conversation.ts";
 import { startLocalSession } from "../../../app/src/services/local-llm.ts";
 import { startParser } from "../../../app/src/services/fast-path.ts";
 import { startGeminiSession } from "../../../app/src/services/gemini.ts";
@@ -111,7 +114,6 @@ const fastPath = a["fast-path"]
   : undefined;
 
 const log = console.log;
-console.log = () => {};
 
 if (a.provider !== "local" && a.provider !== "gemini")
   throw new Error(`unknown provider ${a.provider}`);
@@ -167,22 +169,29 @@ const start: StartSession = (req) => {
   };
 };
 
+const provider: Provider = { kind: "external", start };
+
 for (let attempt = 0; ; attempt++) {
   try {
-    await chat("こんにちは", createWorld(variant.tools, {}).capabilities(variant.mode ?? "full"), start);
+    await chat(
+      NEW_CONVERSATION,
+      "こんにちは",
+      createWorld(variant.tools, {}).capabilities(variant.mode ?? "full"),
+      provider,
+      { ...configuredChatOptions(), log: SILENT_LOG },
+    );
     break;
   } catch (e) {
     if (attempt > 0) throw e;
     log(`warmup failed (${e}), retrying once`);
   }
 }
-clearHistory();
 if (fastPath) await fastPath.parse("いま何時");
 
 let passed = 0;
 let violations = 0;
 for (const c of cases) {
-  clearHistory();
+  let conversation = NEW_CONVERSATION;
   const world = createWorld(variant.tools, c.world ?? {}, c.overrides);
   let casePass = true;
   for (const [i, turn] of c.turns.entries()) {
@@ -195,13 +204,16 @@ for (const c of cases) {
     const trace: TraceEvent[] = [];
     current = `${c.id}#${i}`;
     try {
-      reply = await chat(turn.user, world.capabilities(variant.mode ?? "full"), start, {
+      const result = await chat(conversation, turn.user, world.capabilities(variant.mode ?? "full"), provider, {
         router: a.router,
         gate: a.gate,
         fastPath,
         ...(verifier && { verifier }),
+        log: SILENT_LOG,
         onEvent: (e) => trace.push(e),
       });
+      conversation = record(conversation, result.kept);
+      reply = result.reply;
     } catch (e) {
       error = String(e);
     }

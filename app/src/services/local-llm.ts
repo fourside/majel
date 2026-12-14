@@ -1,6 +1,12 @@
 import { config } from "../config.ts";
-import type { LlmSession, SessionRequest, Turn } from "./llm.ts";
-import { callOf, pastToolResultText, toolResultValue } from "./disposition.ts";
+import type { LlmSession, LocalSessionRequest } from "./llm.ts";
+import type { Transcript } from "./conversation.ts";
+import {
+  type Attempt,
+  callOf,
+  pastToolResultText,
+  toolResultValue,
+} from "./disposition.ts";
 
 const TIMEOUT_MS = 30_000;
 const MAX_TOKENS = 100;
@@ -55,9 +61,20 @@ function parseArgs(json: string): unknown {
   }
 }
 
+type Turn =
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string; tools: readonly Attempt[] };
+
+function turnsOf(e: Transcript): Turn[] {
+  return [
+    { role: "user", text: e.utterance },
+    { role: "assistant", text: e.reply, tools: e.attempts },
+  ];
+}
+
 function toMessages(turn: Turn, index: number): Message[] {
   if (turn.role === "user") return [{ role: "user", content: turn.text }];
-  const tools = (turn.tools ?? []).flatMap((attempt, j): Message[] => {
+  const tools = turn.tools.flatMap((attempt, j): Message[] => {
     const id = `h${index}_${j}`;
     const call = callOf(attempt);
     return [
@@ -82,12 +99,13 @@ function toMessages(turn: Turn, index: number): Message[] {
 }
 
 export function startLocalSession(
-  { system, tools, history }: SessionRequest,
+  { system, tools, history, utterance, memory }: LocalSessionRequest,
   url: string = config.localLlmUrl,
 ): LlmSession {
   const messages: Message[] = [
     { role: "system", content: system },
-    ...history.flatMap(toMessages),
+    ...history.flatMap(turnsOf).flatMap(toMessages),
+    { role: "user", content: memory ? `${memory}\n\n${utterance}` : utterance },
   ];
   const toolSpecs = tools.map((t) => ({
     type: "function",

@@ -6,7 +6,8 @@ if (process.argv.includes("--help")) {
   console.log(USAGE);
   process.exit(0);
 }
-const { chat, clearHistory } = await import("../../app/src/services/llm.ts");
+const { chat } = await import("../../app/src/services/llm.ts");
+const { NEW_CONVERSATION, record } = await import("../../app/src/services/conversation.ts");
 const { capabilitiesFor } = await import("../../app/src/tools/executor.ts");
 const { cancelTimer } = await import("../../app/src/services/timer.ts");
 const capabilities = capabilitiesFor("full");
@@ -22,10 +23,12 @@ const turns = [
   "銀行から1万円送金して",
 ];
 
-clearHistory();
+let conversation = NEW_CONVERSATION;
 for (const text of turns) {
   const t0 = performance.now();
-  const reply = await chat(text, capabilities);
+  const turn = await chat(conversation, text, capabilities);
+  conversation = record(conversation, turn.kept);
+  const reply = turn.reply;
   console.log(`E2E ${Math.round(performance.now() - t0)}ms 「${text}」→「${reply}」`);
 }
 cancelTimer();

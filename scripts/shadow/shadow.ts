@@ -3,7 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
-import { chat, clearHistory, type TraceEvent } from "../../app/src/services/llm.ts";
+import { chat, SILENT_LOG, type TraceEvent } from "../../app/src/services/llm.ts";
+import { NEW_CONVERSATION, record as recordTurn } from "../../app/src/services/conversation.ts";
 import { startLocalSession } from "../../app/src/services/local-llm.ts";
 import { startParser } from "../../app/src/services/fast-path.ts";
 import { toolDefinitions } from "../../app/src/tools/definitions.ts";
@@ -104,6 +105,7 @@ export async function runShadow(
       ])
     : undefined;
   let world = createWorld(toolDefinitions, {});
+  let conversation = NEW_CONVERSATION;
   let lastTurn = 0;
   const counts: ShadowCounts = { recorded: 0, dropped: 0 };
   prune(o.dir, o.keepDays, now());
@@ -154,7 +156,7 @@ export async function runShadow(
       continue;
     }
     if (at.getTime() - lastTurn > o.idleMs) {
-      clearHistory();
+      conversation = NEW_CONVERSATION;
       world = createWorld(toolDefinitions, {});
     }
     lastTurn = at.getTime();
@@ -165,12 +167,21 @@ export async function runShadow(
     let reply = "";
     let error: string | undefined;
     try {
-      reply = await chat(heard.text, world.capabilities("full"), (req) => startLocalSession(req, o.url), {
-        router: true,
-        gate: true,
-        ...(parser && { fastPath: parser }),
-        onEvent: (e) => events.push({ ...e, ms: Math.round(performance.now() - t0) }),
-      });
+      const turn = await chat(
+        conversation,
+        heard.text,
+        world.capabilities("full"),
+        { kind: "local", start: (req) => startLocalSession(req, o.url) },
+        {
+          router: true,
+          gate: true,
+          ...(parser && { fastPath: parser }),
+          log: SILENT_LOG,
+          onEvent: (e) => events.push({ ...e, ms: Math.round(performance.now() - t0) }),
+        },
+      );
+      conversation = recordTurn(conversation, turn.kept);
+      reply = turn.reply;
     } catch (e) {
       error = String(e);
     }
@@ -218,8 +229,6 @@ if (import.meta.main) {
     process.exit(0);
   }
   const log = console.log;
-  console.log = () => {};
-  console.warn = () => {};
   const n = await runShadow(createInterface({ input: process.stdin }), {
     url: a.url!,
     dir: a.dir!,

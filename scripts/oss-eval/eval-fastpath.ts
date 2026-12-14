@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { toolDefinitions } from "../../app/src/tools/definitions.ts";
 import { steppedBrightness } from "../llm-bench/eval/display-legacy.ts";
-import { chat, clearHistory, type StartSession, type TraceEvent } from "../../app/src/services/llm.ts";
+import { chat, type Provider, SILENT_LOG, type TraceEvent } from "../../app/src/services/llm.ts";
+import { NEW_CONVERSATION, record } from "../../app/src/services/conversation.ts";
 import { startParser } from "../../app/src/services/fast-path.ts";
 import { createWorld, type WorldState } from "../llm-bench/eval/world.ts";
 import { type Expect, judgeTurn } from "../llm-bench/eval/judge.ts";
@@ -50,10 +51,13 @@ const cases: Case[] = caseFiles.flatMap((f) =>
 );
 
 const FALLBACK = "(LLM)";
-const toLlm: StartSession = () => ({
-  next: async () => ({ text: FALLBACK, calls: [] }),
-  addToolResults: () => {},
-});
+const toLlm: Provider = {
+  kind: "external",
+  start: () => ({
+    next: async () => ({ text: FALLBACK, calls: [] }),
+    addToolResults: () => {},
+  }),
+};
 const parser = startParser([a.python!, "-I", new URL("../../fastpath/parse.py", import.meta.url).pathname, "--serve"]);
 await parser.parse("いま何時");
 
@@ -67,23 +71,24 @@ function applyExpected(s: WorldState, e: Expect) {
 }
 
 const log = console.log;
-console.log = () => {};
-console.warn = () => {};
 const rows: Record<string, unknown>[] = [];
 for (const c of cases) {
-  clearHistory();
+  let conversation = NEW_CONVERSATION;
   const world = createWorld(toolDefinitions, c.world ?? {}, c.overrides ?? {});
   for (const [i, t] of c.turns.entries()) {
     const before = { ...world.state };
     const from = world.executed.length;
     const trace: TraceEvent[] = [];
     const t0 = performance.now();
-    const reply = await chat(t.user, world.capabilities("full"), toLlm, {
+    const turn = await chat(conversation, t.user, world.capabilities("full"), toLlm, {
       router: true,
       gate: true,
       fastPath: parser,
+      log: SILENT_LOG,
       onEvent: (e) => trace.push(e),
     });
+    conversation = record(conversation, turn.kept);
+    const reply = turn.reply;
     const ms = performance.now() - t0;
     const fp = trace.find((e) => e.type === "fastpath");
     const fpGate = trace.find((e) => e.type === "gate" && e.source === "fastpath");
