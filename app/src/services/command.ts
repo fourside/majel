@@ -1,96 +1,112 @@
 import { parseDuration } from "../tools/duration.ts";
-import { toolDefinitions, validateArgs } from "../tools/definitions.ts";
+import {
+  type ActionName,
+  formatDuration,
+  isActionName,
+  type ReadName,
+  type ToolDefinition,
+  type ToolName,
+  validateArgs,
+} from "../tools/definitions.ts";
 
-/**
- * 型付きのコマンド。高速パス（hassil の Intent）はこれを経てツール呼び出しになり、LLM の提案と同じ
- * Gate（gate.ts の authorize）を通って実行される。Intent やツール呼び出しそのものを実行の根拠にしない
- */
 export type EnvironmentField =
   | "temperature"
   | "humidity"
   | "pressure"
   | "light";
 
+export type EnvFields =
+  | "default"
+  | readonly [EnvironmentField, ...EnvironmentField[]];
+
 export type Command =
-  | { kind: "read_time" }
-  | { kind: "read_environment"; fields: EnvironmentField[] }
-  | { kind: "read_weather"; args: Record<string, unknown> }
+  | { kind: "get_current_time" }
+  | { kind: "get_environment"; fields: EnvFields }
+  | { kind: "get_weather"; place: string | null }
+  | { kind: "set_timer"; seconds: number; label: string | null }
+  | { kind: "cancel_timer" }
   | { kind: "stop_audio" }
   | { kind: "pause_audio" }
-  | { kind: "resume_audio" }
-  | { kind: "set_timer"; seconds: number; label?: string }
-  | { kind: "cancel_timer" };
+  | { kind: "resume_audio" };
 
-/** 実行するツール呼び出し（executor はツール単位で、ここが唯一の入口） */
-export function toToolCall(c: Command): {
-  name: string;
-  args: Record<string, unknown>;
-} {
+export type ReadCommand = Extract<Command, { kind: ReadName }>;
+export type ActionCommand = Extract<Command, { kind: ActionName }>;
+
+export function envFields(fields: readonly EnvironmentField[]): EnvFields {
+  const [first, ...rest] = fields;
+  return first === undefined ? "default" : [first, ...rest];
+}
+
+export function toolOf(c: Command): ToolName {
+  return c.kind;
+}
+
+export function isAction(c: Command): c is ActionCommand {
+  return isActionName(toolOf(c));
+}
+
+export function argsOf(c: Command): Record<string, unknown> {
   switch (c.kind) {
-    case "read_time":
-      return { name: "get_current_time", args: {} };
-    case "read_environment":
-      return { name: "get_environment", args: {} };
-    case "read_weather":
-      return { name: "get_weather", args: c.args };
+    case "get_weather":
+      return c.place === null ? {} : { location_name: c.place };
     case "set_timer":
       return {
-        name: "set_timer",
-        args: {
-          duration: `${c.seconds}秒`,
-          ...(c.label !== undefined && { label: c.label }),
-        },
+        duration: formatDuration(c.seconds),
+        ...(c.label !== null && { label: c.label }),
       };
-    case "stop_audio":
-    case "pause_audio":
-    case "resume_audio":
-    case "cancel_timer":
-      return { name: c.kind, args: {} };
+    default:
+      return {};
   }
 }
 
-export type FromToolCall =
-  | { ok: true; command: Command }
-  | { ok: false; error: string; retry: boolean };
+export type Parsed =
+  | { kind: "command"; command: Command }
+  | { kind: "invalid"; tool: ToolName; hint: string }
+  | { kind: "unavailable" };
 
-export function fromToolCall(name: string, raw: unknown): FromToolCall {
-  const def = toolDefinitions.find((t) => t.name === name);
-  if (!def) return { ok: false, error: `Unknown tool: ${name}`, retry: false };
-  const v = validateArgs(def, raw);
-  if (!v.ok) return { ok: false, error: v.error, retry: true };
+const command = (c: Command): Parsed => ({ kind: "command", command: c });
+
+export function parseCall(
+  call: { name: string; args: unknown },
+  tools: readonly ToolDefinition[],
+): Parsed {
+  const def = tools.find((t) => t.name === call.name);
+  if (!def) return { kind: "unavailable" };
+  const v = validateArgs(def, call.args);
+  if (!v.ok) return { kind: "invalid", tool: def.name, hint: v.error };
   const a = v.args;
-  switch (name) {
+  switch (def.name) {
     case "get_current_time":
-      return { ok: true, command: { kind: "read_time" } };
+      return command({ kind: "get_current_time" });
     case "get_environment":
-      return { ok: true, command: { kind: "read_environment", fields: [] } };
+      return command({ kind: "get_environment", fields: "default" });
     case "get_weather":
-      return { ok: true, command: { kind: "read_weather", args: a } };
+      return command({
+        kind: "get_weather",
+        place: typeof a.location_name === "string" ? a.location_name : null,
+      });
     case "set_timer": {
-      const seconds = parseDuration(a.duration as string);
+      const said = String(a.duration);
+      const seconds = parseDuration(said);
       if (seconds === null) {
         return {
-          ok: false,
-          error: `「${a.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
-          retry: true,
+          kind: "invalid",
+          tool: def.name,
+          hint: `「${said}」を時間として解釈できませんでした。何分か聞き返してください。`,
         };
       }
-      return {
-        ok: true,
-        command: {
-          kind: "set_timer",
-          seconds,
-          ...(a.label !== undefined && { label: a.label as string }),
-        },
-      };
+      return command({
+        kind: "set_timer",
+        seconds,
+        label: typeof a.label === "string" ? a.label : null,
+      });
     }
+    case "cancel_timer":
     case "stop_audio":
     case "pause_audio":
     case "resume_audio":
-    case "cancel_timer":
-      return { ok: true, command: { kind: name } };
+      return command({ kind: def.name });
   }
-  return { ok: false, error: `Unknown tool: ${name}`, retry: false };
 }
 
 export function commandKey(c: Command): string {
@@ -103,10 +119,4 @@ export function commandKey(c: Command): string {
         )
       : v;
   return JSON.stringify(sorted(c));
-}
-
-const KIND_OF = new Map(toolDefinitions.map((t) => [t.name, t.kind]));
-
-export function isAction(c: Command): boolean {
-  return KIND_OF.get(toToolCall(c).name) === "action";
 }

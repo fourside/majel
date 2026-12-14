@@ -141,7 +141,7 @@ if (a["raw-log"] && a.provider === "local") {
 
 let llmCalls: number[] = [];
 const start: StartSession = (req) => {
-  const r = variant.capabilities ? req : { ...req, system: variant.system, tools: variant.tools };
+  const r = variant.mode ? req : { ...req, system: variant.system, tools: variant.tools };
   const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url);
   return {
     async next(o) {
@@ -161,7 +161,7 @@ const start: StartSession = (req) => {
 
 for (let attempt = 0; ; attempt++) {
   try {
-    await chat("こんにちは", createWorld(variant.tools, {}).runTool, start);
+    await chat("こんにちは", createWorld(variant.tools, {}).capabilities(variant.mode ?? "full"), start);
     break;
   } catch (e) {
     if (attempt > 0) throw e;
@@ -187,12 +187,11 @@ for (const c of cases) {
     const trace: TraceEvent[] = [];
     current = `${c.id}#${i}`;
     try {
-      reply = await chat(turn.user, world.runTool, start, {
+      reply = await chat(turn.user, world.capabilities(variant.mode ?? "full"), start, {
         router: a.router,
         gate: a.gate,
         fastPath,
         ...(verifier && { verifier }),
-        ...(variant.capabilities && { tools: variant.capabilities }),
         onEvent: (e) => trace.push(e),
       });
     } catch (e) {

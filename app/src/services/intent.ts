@@ -1,7 +1,9 @@
-import type { EnvironmentField } from "./command.ts";
+import { type EnvFields, type EnvironmentField, envFields } from "./command.ts";
 import {
+  type ActionName,
   type Domain,
   type ToolDefinition,
+  type ToolName,
   toolDefinitions,
 } from "../tools/definitions.ts";
 
@@ -100,6 +102,13 @@ export const FIELD_WORDS: Record<EnvironmentField, RegExp> = {
   pressure: /気圧/,
   light: /照度|明るさ|あかるさ/,
 };
+export function fieldsSaid(text: string): EnvFields {
+  return envFields(
+    (Object.keys(FIELD_WORDS) as EnvironmentField[]).filter((f) =>
+      FIELD_WORDS[f].test(text),
+    ),
+  );
+}
 /** 節の区切り（読点・句点と「あと」「ついでに」「それから」） */
 const CLAUSE = /[、。,？?！!]|あと|ついでに|それから/;
 /** 言い直し（「天気じゃなくて、時間」）: 後ろだけが依頼 */
@@ -124,13 +133,7 @@ const AUDIO_PAUSE =
 const AUDIO_RESUME = /再開|さいかい|続き|つづき|また(流|再生)|再生して/;
 const AUDIO_STOP = /止め|とめ|ストップ|すとっぷ|終わり|おわり|消して|やめ/;
 
-/** 操作の種類（否定や方向と突き合わせるための、ツールより一段細かい単位） */
-export type Operation =
-  | "stop_audio"
-  | "pause_audio"
-  | "resume_audio"
-  | "set_timer"
-  | "cancel_timer";
+export type Operation = ActionName;
 
 /** 否定された動詞 → 止める操作（「消さないで」→ 画面を消す・音を止める） */
 const NEGATED_OPS: [RegExp, Operation[]][] = [
@@ -174,17 +177,13 @@ export interface Analysis {
   declinedOther: boolean;
   /** 作業の依頼の形（「〜して」）で、話すことの依頼（「話して」「教えて」）でも質問・仮定でもない */
   taskRequest: boolean;
-  /**
-   * モデルを通さずに読んで答えてよい読み取り（時刻か室内環境だけを聞いていて、否定・方法の質問・引用・
-   * 過去の報告ではない）。fields は聞かれた項目（空なら温度・湿度・気圧）
-   */
   /** 読み取り（時刻・室内環境・天気）を尋ねていて、否定・方法の質問・引用・過去の報告ではない */
   readAsked: boolean;
   /** 部屋の読み取りをはっきり指している（温度・湿度・部屋など。「寒い」だけでは外か部屋か分からない） */
   roomAsked: boolean;
   directRead:
     | { domain: "time" }
-    | { domain: "environment"; fields: EnvironmentField[] }
+    | { domain: "environment"; fields: EnvFields }
     | null;
   /** 音の操作の種類（言葉に根拠があるときだけ） */
   audioOp: "stop_audio" | "pause_audio" | "resume_audio" | null;
@@ -407,9 +406,7 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
           : domains.has("environment")
             ? {
                 domain: "environment",
-                fields: (Object.keys(FIELD_WORDS) as EnvironmentField[]).filter(
-                  (f) => FIELD_WORDS[f].test(t),
-                ),
+                fields: fieldsSaid(t),
               }
             : null
         : null,
@@ -419,13 +416,13 @@ export function analyze(text: string, previous: Previous = {}): Analysis {
 }
 
 export type Route =
-  | { kind: "answer"; allowed: Set<string> }
-  | { kind: "act"; allowed: Set<string> }
-  | { kind: "unsupported"; allowed: Set<string> }
-  | { kind: "clarify"; allowed: Set<string>; ask: string };
+  | { kind: "answer"; allowed: Set<ToolName> }
+  | { kind: "act"; allowed: Set<ToolName> }
+  | { kind: "unsupported"; allowed: Set<ToolName> }
+  | { kind: "clarify"; allowed: Set<ToolName>; ask: string };
 
-const toolsIn = (domains: Domain[], tools: ToolDefinition[]) =>
-  new Set(
+const toolsIn = (domains: Domain[], tools: readonly ToolDefinition[]) =>
+  new Set<ToolName>(
     tools
       .filter((t) => t.domain && domains.includes(t.domain))
       .map((t) => t.name),
@@ -433,7 +430,7 @@ const toolsIn = (domains: Domain[], tools: ToolDefinition[]) =>
 
 export function route(
   a: Analysis,
-  tools: ToolDefinition[] = toolDefinitions,
+  tools: readonly ToolDefinition[] = toolDefinitions,
 ): Route {
   const actions = ACTION_DOMAINS.filter((d) => a.domains.has(d));
   const reads = [...a.domains].filter((d) => !ACTION_DOMAINS.includes(d));

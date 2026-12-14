@@ -65,7 +65,12 @@ test("local LLM > returns tool calls and sends tool results back in OpenAI form"
     { id: "call_1", name: "set_timer", args: { duration: "3分" } },
   ]);
   session.addToolResults([
-    { kind: "executed", call: first.calls[0]!, receipt: okReceipt },
+    {
+      kind: "executed",
+      id: "call_1",
+      command: { kind: "set_timer", seconds: 180, label: null },
+      receipt: okReceipt,
+    },
   ]);
   const second = await session.next();
 
@@ -121,7 +126,7 @@ test("local LLM > replays tools from earlier turns as tool_calls + tool messages
           tools: [
             {
               kind: "executed",
-              call: { name: "set_timer", args: { duration: "3分" } },
+              command: { kind: "set_timer", seconds: 180, label: null },
               receipt: okReceipt,
             },
           ],
@@ -173,7 +178,8 @@ test("local LLM > a no-tool request asks for words on the last utterance only, n
   s.addToolResults([
     {
       kind: "executed",
-      call: { id: "c1", name: "get_current_time", args: {} },
+      id: "c1",
+      command: { kind: "get_current_time" },
       receipt: { kind: "read", of: "time", data: { datetime: "" } },
     },
   ]);

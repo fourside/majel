@@ -1,9 +1,17 @@
 import {
-  type ToolDefinition,
+  type Mode,
+  type ToolSpec,
   timerMessage,
   validateArgs,
 } from "../../../app/src/tools/definitions.ts";
-import { type Read, type Receipt, receiptValue } from "../../../app/src/tools/receipt.ts";
+import {
+  type Read,
+  type Receipt,
+  receiptValue,
+  type Settled,
+} from "../../../app/src/tools/receipt.ts";
+import { type Capabilities, capabilities } from "../../../app/src/tools/capabilities.ts";
+import { argsOf, type Command } from "../../../app/src/services/command.ts";
 import {
   brightnessLimitMessage,
   DISPLAY_OFF_MESSAGE,
@@ -28,7 +36,7 @@ export const DEFAULT_WORLD: WorldState = {
   timer_label: null,
 };
 
-const READS: Record<string, Read> = {
+const READS: Record<"get_current_time" | "get_environment" | "get_weather", Read> = {
   get_current_time: { kind: "read", of: "time", data: { datetime: "2026年12月11日木曜日 14:05" } },
   get_environment: {
     kind: "read",
@@ -64,7 +72,7 @@ const STATE_KEYS: (keyof WorldState)[] = [
   "timer_label",
 ];
 
-const done = (changed: boolean, spoken: string): Receipt => ({ kind: "done", changed, spoken });
+const done = (changed: boolean, spoken: string): Settled => ({ kind: "done", changed, spoken });
 
 const numberOrNull = (v: unknown) => (typeof v === "number" ? v : null);
 const stringOrAbsent = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -74,13 +82,13 @@ function renamed(r: Record<string, unknown>, from: string, to: string): Record<s
   return Object.fromEntries(Object.entries(r).map(([k, v]) => [k === from ? to : k, v]));
 }
 
-export function fixtureReceipt(name: string, fixture: unknown): Receipt {
+export function fixtureReceipt(name: string, fixture: unknown): Settled {
   const r = typeof fixture === "object" && fixture !== null ? (fixture as Record<string, unknown>) : {};
   if (typeof r.error === "string") {
     if (typeof r.ask === "string") return { kind: "ask", question: r.ask };
-    return r.retry === true ? { kind: "invalid", hint: r.error } : { kind: "failed", reason: r.error };
+    return { kind: "failed", reason: r.error };
   }
-  const malformed: Receipt = { kind: "failed", reason: `malformed fixture for ${name}` };
+  const malformed: Settled = { kind: "failed", reason: `malformed fixture for ${name}` };
   switch (name) {
     case "get_current_time":
       return typeof r.datetime === "string"
@@ -120,7 +128,7 @@ export function fixtureReceipt(name: string, fixture: unknown): Receipt {
 }
 
 export function createWorld(
-  tools: ToolDefinition[],
+  tools: readonly ToolSpec[],
   initial: Partial<WorldState>,
   overrides: Record<string, unknown> = {},
 ) {
@@ -128,36 +136,13 @@ export function createWorld(
   const explicitResume = tools.some((t) => t.name === "resume_audio");
   const executed: Executed[] = [];
 
-  function apply(name: string, a: Record<string, unknown>): Receipt {
-    if (name in overrides) return fixtureReceipt(name, overrides[name]);
-    const read = READS[name];
-    if (read) return read;
-    switch (name) {
-      case "set_display": {
-        if (a.power === undefined && a.brightness === undefined && a.brightness_change === undefined) {
-          return { kind: "invalid", hint: "power か brightness か brightness_change を指定してください。" };
-        }
-        if (a.power === undefined && !state.power) return done(false, DISPLAY_OFF_MESSAGE);
-        if (a.brightness_change !== undefined) {
-          const change = a.brightness_change as "up" | "down";
-          const next = targetBrightness(state.brightness, a.brightness as number | undefined, change)!;
-          if (next === state.brightness && a.power === undefined) {
-            return done(false, brightnessLimitMessage(change));
-          }
-          a = { ...a, brightness: next };
-        }
-        if (a.power !== undefined) state.power = a.power as boolean;
-        if (a.brightness !== undefined && a.power !== false) {
-          state.brightness = a.brightness as number;
-        }
-        return done(true, displayMessage(a.power as boolean | undefined, a.brightness as number | undefined));
-      }
-      case "set_display_power":
-        state.power = a.on as boolean;
-        return done(true, displayMessage(a.on as boolean));
-      case "set_display_brightness":
-        state.brightness = a.value as number;
-        return done(true, displayMessage(undefined, a.value as number));
+  function act(c: Command): Settled {
+    if (c.kind in overrides) return fixtureReceipt(c.kind, overrides[c.kind]);
+    switch (c.kind) {
+      case "get_current_time":
+      case "get_environment":
+      case "get_weather":
+        return READS[c.kind];
       case "stop_audio":
         if (state.audio === "idle") return done(false, "現在、何も再生していません。");
         state.audio = "idle";
@@ -184,6 +169,61 @@ export function createWorld(
         if (state.audio === "playing") return done(false, "すでに再生しています。");
         return done(false, "再開できる音がありません。");
       case "set_timer": {
+        const replaced = state.timer_sec !== null;
+        state.timer_sec = c.seconds;
+        state.timer_label = c.label ?? "タイマー";
+        return done(true, timerMessage(c.seconds, c.label, replaced));
+      }
+      case "cancel_timer":
+        if (state.timer_sec === null) return done(false, "セットされているタイマーはありません。");
+        state.timer_sec = null;
+        state.timer_label = null;
+        return done(true, "タイマーをキャンセルしました。");
+    }
+  }
+
+  function applyLegacy(name: string, a: Record<string, unknown>): Receipt {
+    switch (name) {
+      case "get_current_time":
+        return act({ kind: "get_current_time" });
+      case "get_environment":
+        return act({ kind: "get_environment", fields: "default" });
+      case "stop_audio":
+        return act({ kind: "stop_audio" });
+      case "pause_audio":
+        return act({ kind: "pause_audio" });
+      case "resume_audio":
+        return act({ kind: "resume_audio" });
+      case "cancel_timer":
+        return act({ kind: "cancel_timer" });
+      case "get_weather":
+        return act({ kind: "get_weather", place: null });
+      case "set_display": {
+        if (a.power === undefined && a.brightness === undefined && a.brightness_change === undefined) {
+          return { kind: "invalid", hint: "power か brightness か brightness_change を指定してください。" };
+        }
+        if (a.power === undefined && !state.power) return done(false, DISPLAY_OFF_MESSAGE);
+        if (a.brightness_change !== undefined) {
+          const change = a.brightness_change as "up" | "down";
+          const next = targetBrightness(state.brightness, a.brightness as number | undefined, change)!;
+          if (next === state.brightness && a.power === undefined) {
+            return done(false, brightnessLimitMessage(change));
+          }
+          a = { ...a, brightness: next };
+        }
+        if (a.power !== undefined) state.power = a.power as boolean;
+        if (a.brightness !== undefined && a.power !== false) {
+          state.brightness = a.brightness as number;
+        }
+        return done(true, displayMessage(a.power as boolean | undefined, a.brightness as number | undefined));
+      }
+      case "set_display_power":
+        state.power = a.on as boolean;
+        return done(true, displayMessage(a.on as boolean));
+      case "set_display_brightness":
+        state.brightness = a.value as number;
+        return done(true, displayMessage(undefined, a.value as number));
+      case "set_timer": {
         const sec = a.duration !== undefined ? parseDuration(a.duration as string) : (a.duration_sec as number);
         if (sec === null) {
           return {
@@ -194,39 +234,39 @@ export function createWorld(
         if (a.duration === undefined && state.timer_sec !== null) {
           return done(false, "すでにタイマーがセットされています。先にキャンセルしてください。");
         }
-        const replaced = state.timer_sec !== null;
-        state.timer_sec = sec;
-        state.timer_label = (a.label as string | undefined) ?? "タイマー";
-        return done(true, timerMessage(sec, a.label as string | undefined, replaced));
+        return act({ kind: "set_timer", seconds: sec, label: (a.label as string | undefined) ?? null });
       }
-      case "cancel_timer":
-        if (state.timer_sec === null) return done(false, "セットされているタイマーはありません。");
-        state.timer_sec = null;
-        state.timer_label = null;
-        return done(true, "タイマーをキャンセルしました。");
       default:
-        return { kind: "unknown", tool: name };
+        return { kind: "failed", reason: `Unknown tool: ${name}` };
     }
   }
 
-  async function runTool(name: string, raw: unknown): Promise<Receipt> {
-    const def = tools.find((t) => t.name === name);
+  function record<R extends Receipt>(name: string, args: unknown, run: () => R): R {
     const before = { ...state };
-    let receipt: Receipt;
-    if (!def) receipt = { kind: "unknown", tool: name };
-    else {
-      const v = validateArgs(def, raw);
-      receipt = v.ok ? apply(name, v.args) : { kind: "invalid", hint: v.error };
-    }
+    const receipt = run();
     const effect: Executed["effect"] = {};
     for (const k of STATE_KEYS) {
       if (before[k] !== state[k]) effect[k] = [before[k], state[k]];
     }
     const failed = receipt.kind !== "done" && receipt.kind !== "read";
     const status = failed ? "failed" : Object.keys(effect).length ? "changed" : "noop";
-    executed.push({ name, args: raw, result: JSON.stringify(receiptValue(receipt)), effect, status });
+    executed.push({ name, args, result: JSON.stringify(receiptValue(receipt)), effect, status });
     return receipt;
   }
 
-  return { state, executed, runTool };
+  async function replay(name: string, raw: unknown): Promise<Receipt> {
+    return record(name, raw, (): Receipt => {
+      const def = tools.find((t) => t.name === name);
+      if (!def) return { kind: "failed", reason: `Unknown tool: ${name}` };
+      const v = validateArgs(def, raw);
+      if (!v.ok) return { kind: "invalid", hint: v.error };
+      return name in overrides ? fixtureReceipt(name, overrides[name]) : applyLegacy(name, v.args);
+    });
+  }
+
+  function capabilitiesOf(mode: Mode): Capabilities {
+    return capabilities(mode, async ({ command }) => record(command.kind, argsOf(command), () => act(command)));
+  }
+
+  return { state, executed, capabilities: capabilitiesOf, replay };
 }

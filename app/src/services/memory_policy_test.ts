@@ -18,7 +18,7 @@ import {
   type SessionRequest,
 } from "./llm.ts";
 import { startGeminiSession } from "./gemini.ts";
-import type { Receipt } from "../tools/receipt.ts";
+import { capabilities } from "../tools/capabilities.ts";
 
 const CANARY = "CANARY-7f3a-ゴミの日は火曜日";
 
@@ -34,11 +34,11 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const noTools = async (): Promise<Receipt> => ({
+const noTools = capabilities("full", async () => ({
   kind: "done",
   changed: true,
   spoken: "ok",
-});
+}));
 
 function fakeLocal(reply: (req: SessionRequest) => string) {
   const requests: SessionRequest[] = [];

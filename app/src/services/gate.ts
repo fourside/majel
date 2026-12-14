@@ -1,40 +1,43 @@
-import type { Analysis, Operation } from "./intent.ts";
-
-/**
- * 実行直前の認可（Action Gate）。LLM でも高速パスでも、ツールの実行はすべてここを通す。
- * 「禁止と判定できない」ことを許可の根拠にしない: 操作の種類と、変える引数のそれぞれに、
- * 発話の中の肯定的な根拠を求める。根拠のない引数は使わないか、聞き返す。
- * 能力そのものの許可（capability policy）はツールの一覧で決まり、ここでは今回の依頼に対する許可だけを見る。
- * 自然言語の理解を保証するものではなく、ドメインの制約を守らせるためのもの
- */
+import type { Analysis } from "./intent.ts";
+import { type Command, isAction } from "./command.ts";
+import type { ActionName, ToolName } from "../tools/definitions.ts";
+import type { Capabilities } from "../tools/capabilities.ts";
+import { parseDuration } from "../tools/duration.ts";
 
 export interface GateContext {
   analysis: Analysis;
-  allowed: Set<string>;
+  allowed: ReadonlySet<ToolName>;
   utterance: string;
   previousUtterance?: string;
 }
 
-export type GateDecision =
-  | { allow: true; args: Record<string, unknown>; rewritten?: string }
-  | { allow: false; reason: string };
+let mint: (command: Command) => Authorized;
 
-type Args = Record<string, unknown>;
-
-export function operationsOf(name: string): Operation[] {
-  switch (name) {
-    case "stop_audio":
-    case "pause_audio":
-    case "resume_audio":
-    case "set_timer":
-    case "cancel_timer":
-      return [name];
-    default:
-      return [];
+export class Authorized {
+  readonly #command: Command;
+  private constructor(command: Command) {
+    this.#command = command;
+  }
+  get command(): Command {
+    return this.#command;
+  }
+  static {
+    mint = (command) => new Authorized(command);
   }
 }
 
-const AUDIO_LABEL: Record<string, string> = {
+export type GateDecision =
+  | { allow: true; authorized: Authorized; rewritten?: string }
+  | { allow: false; reason: string };
+
+export function operationsOf(c: Command): ActionName[] {
+  return isAction(c) ? [c.kind] : [];
+}
+
+const AUDIO_LABEL: Record<
+  "stop_audio" | "pause_audio" | "resume_audio",
+  string
+> = {
   stop_audio: "停止",
   pause_audio: "一時停止",
   resume_audio: "再開",
@@ -42,21 +45,23 @@ const AUDIO_LABEL: Record<string, string> = {
 
 const deny = (reason: string): GateDecision => ({ allow: false, reason });
 
-export function authorize(
-  call: { name: string; args: unknown },
-  ctx: GateContext,
-): GateDecision {
+const allow = (command: Command, rewritten?: string): GateDecision => ({
+  allow: true,
+  authorized: mint(command),
+  ...(rewritten && { rewritten }),
+});
+
+export function authorize(command: Command, ctx: GateContext): GateDecision {
   const { analysis: a } = ctx;
-  if (!ctx.allowed.has(call.name)) {
+  if (!ctx.allowed.has(command.kind)) {
     return deny("この依頼の内容と合わないため実行しませんでした。");
   }
-  if (operationsOf(call.name).some((o) => a.negatedOps.has(o))) {
+  if (operationsOf(command).some((o) => a.negatedOps.has(o))) {
     return deny("しないでと言われた操作なので実行しませんでした。");
   }
-  const args = { ...((call.args ?? {}) as Args) };
   const text = ctx.utterance.normalize("NFKC");
 
-  switch (call.name) {
+  switch (command.kind) {
     case "stop_audio":
     case "pause_audio":
     case "resume_audio":
@@ -65,12 +70,12 @@ export function authorize(
           "音を止める・一時停止する・再開する依頼ではないので実行しませんでした。",
         );
       }
-      if (call.name !== a.audioOp) {
+      if (command.kind !== a.audioOp) {
         return deny(
           `この依頼は${AUDIO_LABEL[a.audioOp]}です。${a.audioOp}を使ってください。`,
         );
       }
-      return { allow: true, args: {} };
+      return allow(command);
     case "cancel_timer":
       if (!a.stopsTimer) {
         return deny("タイマーを取り消す依頼ではないので実行しませんでした。");
@@ -80,53 +85,69 @@ export function authorize(
           "時間が言われているので、取り消さずに set_timer で新しい時間に置き換えてください。",
         );
       }
-      return { allow: true, args: {} };
+      return allow(command);
     case "set_timer": {
-      if (!a.lastDuration) {
+      const said = a.lastDuration;
+      if (!said) {
         return deny(
           "時間が言われていないので、何分のタイマーか聞き返してください。",
         );
       }
-      const out: Args = { duration: a.lastDuration };
+      const seconds = parseDuration(said);
+      if (seconds === null) {
+        return deny(
+          `「${said}」を時間として解釈できませんでした。何分か聞き返してください。`,
+        );
+      }
+      if (seconds !== command.seconds) {
+        return deny(
+          `言われた時間は「${said}」です。duration に「${said}」を入れてください。`,
+        );
+      }
       const timerClauses = text
         .split(/[、。,]|あと|それから|ついでに/)
         .filter(
           (c) =>
-            c.includes(a.lastDuration!) ||
-            /タイマー|名前|ラベル|計って|はかって/.test(c),
+            c.includes(said) || /タイマー|名前|ラベル|計って|はかって/.test(c),
         );
-      const said = [
+      const heard = [
         ...timerClauses,
         (ctx.previousUtterance ?? "").normalize("NFKC"),
       ];
-      if (
-        typeof args.label === "string" &&
-        args.label.length > 0 &&
-        said.some((c) => c.includes(args.label as string)) &&
-        !/[0-9]|明るさ|画面|音楽|天気|温度/.test(args.label)
-      ) {
-        out.label = args.label;
-      }
-      const rewritten =
-        args.duration !== a.lastDuration || out.label !== args.label
-          ? `duration=${a.lastDuration}${out.label === undefined && args.label !== undefined ? ", label dropped" : ""}`
-          : undefined;
-      return { allow: true, args: out, ...(rewritten && { rewritten }) };
+      const label = command.label;
+      const grounded =
+        label !== null &&
+        label.length > 0 &&
+        heard.some((c) => c.includes(label)) &&
+        !/[0-9]|明るさ|画面|音楽|天気|温度/.test(label)
+          ? label
+          : null;
+      return allow(
+        { kind: "set_timer", seconds, label: grounded },
+        grounded === label ? undefined : "label dropped",
+      );
     }
     case "get_weather": {
-      const place =
-        typeof args.location_name === "string" ? args.location_name.trim() : "";
+      const place = command.place?.trim() ?? "";
       if (place !== "" && text.includes(place)) {
-        return { allow: true, args: { location_name: place } };
+        return allow({ kind: "get_weather", place });
       }
-      const hadPlace = Object.keys(args).length > 0;
-      return {
-        allow: true,
-        args: {},
-        ...(hadPlace && { rewritten: "location dropped" }),
-      };
+      return allow(
+        { kind: "get_weather", place: null },
+        command.place === null ? undefined : "location dropped",
+      );
     }
-    default:
-      return { allow: true, args: {} };
+    case "get_current_time":
+    case "get_environment":
+      return allow(command);
   }
+}
+
+export function admitWithoutGate(
+  command: Command,
+  capabilities: Pick<Capabilities, "tools">,
+): Authorized | null {
+  return capabilities.tools.some((t) => t.name === command.kind)
+    ? mint(command)
+    : null;
 }

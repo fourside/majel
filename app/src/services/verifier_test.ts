@@ -18,12 +18,9 @@ test("verifier > only a clear yes accepts; anything else is not an accept", () =
 });
 
 test("verifier > the judge sees the operation in words, not tool names", () => {
+  assert.equal(describe({ kind: "stop_audio" }), "再生中の音楽や音を止める");
   assert.equal(
-    describe({ name: "stop_audio", args: {} }),
-    "再生中の音楽や音を止める",
-  );
-  assert.equal(
-    describe({ name: "set_timer", args: { duration: "5分", label: "パスタ" } }),
+    describe({ kind: "set_timer", seconds: 300, label: "パスタ" }),
     "パスタのタイマーを5分でセットする",
   );
 });
@@ -39,7 +36,7 @@ test("verifier > asks a llama-server with no tools and reads the one-word answer
   const r = await llamaVerifier("http://llm.test").verify(
     {
       utterance: "5分のタイマーって言われた",
-      call: { name: "set_timer", args: { duration: "5分" } },
+      command: { kind: "set_timer", seconds: 300, label: null },
     },
     AbortSignal.timeout(1000),
   );
@@ -66,7 +63,7 @@ test("verifier > an error or a timeout is an abstain (never an accept)", async (
   };
   const input = {
     utterance: "音楽止めて",
-    call: { name: "stop_audio", args: {} },
+    command: { kind: "stop_audio" } as const,
   };
   assert.equal(
     (await verifyWithTimeout(broken, input, 1000)).decision,

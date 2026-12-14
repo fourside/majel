@@ -78,7 +78,7 @@ for (const c of cases) {
     const from = world.executed.length;
     const trace: TraceEvent[] = [];
     const t0 = performance.now();
-    const reply = await chat(t.user, world.runTool, toLlm, {
+    const reply = await chat(t.user, world.capabilities("full"), toLlm, {
       router: true,
       gate: true,
       fastPath: parser,

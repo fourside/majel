@@ -1,12 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { Command, EnvironmentField } from "./command.ts";
+import { type Command, type EnvironmentField, envFields } from "./command.ts";
+import { TIMER_MAX_SEC, TIMER_MIN_SEC } from "../tools/duration.ts";
 
-/**
- * 決定的な高速パス: hassil の照合器（fastpath/parse.py --serve、別プロセス）に発話を渡し、
- * 発話「全体」が文法に一致したときだけ型付きのコマンドを返す。
- * ここで返すのは提案だけで、実行するかは llm.ts が共通の Gate（gate.ts の authorize）で決める。
- * 照合器の停止・遅延・壊れた応答は "error" として返し、呼び出し側は通常の経路（LLM）に進む
- */
 export type ParseResult =
   | { kind: "matched"; intent: string; command: Command }
   | { kind: "ambiguous" }
@@ -40,19 +35,21 @@ export function intentToCommand(
       : null;
   switch (intent) {
     case "GetTime":
-      return { kind: "read_time" };
+      return { kind: "get_current_time" };
     case "GetEnvironment": {
       const f = s.fields;
       if (
         !Array.isArray(f) ||
-        !f.every((x) => FIELDS.has(x as EnvironmentField))
+        !f.every((x): x is EnvironmentField => FIELDS.has(x))
       )
         return null;
-      return { kind: "read_environment", fields: f as EnvironmentField[] };
+      return { kind: "get_environment", fields: envFields(f) };
     }
     case "SetTimer": {
-      const seconds = int(s.seconds, 1, 24 * 3600 - 1);
-      return seconds === null ? null : { kind: "set_timer", seconds };
+      const seconds = int(s.seconds, TIMER_MIN_SEC, TIMER_MAX_SEC);
+      return seconds === null
+        ? null
+        : { kind: "set_timer", seconds, label: null };
     }
     case "CancelTimer":
       return { kind: "cancel_timer" };

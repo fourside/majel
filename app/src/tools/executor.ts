@@ -1,8 +1,3 @@
-/**
- * ツールの実行部（唯一の入口は executeTool）。機器・外部 API を読み込むのはこのモジュールだけで、
- * 本番の API（routes/api.ts）だけがこれを chat() に渡す。Shadow や評価は偽の家を渡すので、
- * ここに届かない（scripts/shadow/shadow_test.ts で import をたどって確かめる）
- */
 import {
   forecastSummary,
   getForecast,
@@ -12,39 +7,22 @@ import {
 import { getSensorData } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
-import { parseDuration } from "./duration.ts";
-import {
-  type ToolDefinition,
-  timerMessage,
-  toolDefinitions,
-  validateArgs,
-  type Args,
-} from "./definitions.ts";
-import type { EnvironmentReading, Receipt } from "./receipt.ts";
+import { type Mode, timerMessage } from "./definitions.ts";
+import type { EnvironmentReading, Settled } from "./receipt.ts";
+import type { Authorized } from "../services/gate.ts";
+import { type Capabilities, capabilities } from "./capabilities.ts";
 
-export async function executeTool(
-  name: string,
-  rawArgs: unknown,
-): Promise<Receipt> {
-  const def = toolDefinitions.find((t) => t.name === name);
-  if (!def) return { kind: "unknown", tool: name };
-  const v = validateArgs(def, rawArgs);
-  if (!v.ok) return { kind: "invalid", hint: v.error };
-  return runTool(name, v.args);
-}
-
-const done = (changed: boolean, spoken: string): Receipt => ({
+const done = (changed: boolean, spoken: string): Settled => ({
   kind: "done",
   changed,
   spoken,
 });
 
-async function runTool(name: string, args: Args): Promise<Receipt> {
-  switch (name) {
+async function execute(a: Authorized): Promise<Settled> {
+  const c = a.command;
+  switch (c.kind) {
     case "get_weather": {
-      const resolved = await resolvePlace(
-        args.location_name as string | undefined,
-      );
+      const resolved = await resolvePlace(c.place ?? undefined);
       if (!resolved.ok) return { kind: "ask", question: resolved.ask };
       const now = await getWeather(resolved.place);
       const days = await getForecast(resolved.place).catch(() => []);
@@ -123,33 +101,17 @@ async function runTool(name: string, args: Args): Promise<Receipt> {
       return done(false, "再開できる音がありません。");
     }
     case "set_timer": {
-      const durationSec = parseDuration(args.duration as string);
-      if (durationSec === null) {
-        return {
-          kind: "invalid",
-          hint: `「${args.duration}」を時間として解釈できませんでした。何分か聞き返してください。`,
-        };
-      }
-      const label = args.label as string | undefined;
-      const { replaced } = setTimer(durationSec, label ?? "タイマー");
-      return done(true, timerMessage(durationSec, label, replaced));
+      const { replaced } = setTimer(c.seconds, c.label ?? "タイマー");
+      return done(true, timerMessage(c.seconds, c.label, replaced));
     }
     case "cancel_timer": {
       const result = cancelTimer();
       if (!result.ok) return done(false, result.reason);
       return done(true, "タイマーをキャンセルしました。");
     }
-    default:
-      return { kind: "unknown", tool: name };
   }
 }
 
-export function executorFor(
-  tools: ToolDefinition[],
-): (name: string, rawArgs: unknown) => Promise<Receipt> {
-  const allowed = new Set(tools.map((t) => t.name));
-  return async (name, rawArgs) =>
-    allowed.has(name)
-      ? executeTool(name, rawArgs)
-      : { kind: "unknown", tool: name };
+export function capabilitiesFor(mode: Mode): Capabilities {
+  return capabilities(mode, execute);
 }

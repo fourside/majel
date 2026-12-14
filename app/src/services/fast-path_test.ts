@@ -6,6 +6,11 @@ test("intentToCommand > builds typed commands and refuses unexpected shapes", ()
   assert.deepEqual(intentToCommand("SetTimer", { seconds: 5400 }), {
     kind: "set_timer",
     seconds: 5400,
+    label: null,
+  });
+  assert.deepEqual(intentToCommand("GetEnvironment", { fields: [] }), {
+    kind: "get_environment",
+    fields: "default",
   });
   assert.equal(intentToCommand("SetTimer", { seconds: 0 }), null);
   assert.equal(intentToCommand("SetTimer", { seconds: 90000 }), null);
@@ -114,7 +119,7 @@ test(
       assert.deepEqual(await p.parse("1時間半のタイマーお願い"), {
         kind: "matched",
         intent: "SetTimer",
-        command: { kind: "set_timer", seconds: 5400 },
+        command: { kind: "set_timer", seconds: 5400, label: null },
       });
       assert.deepEqual(await p.parse("画面を消さないで"), {
         kind: "unmatched",

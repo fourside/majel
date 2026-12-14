@@ -7,7 +7,7 @@ import { JEV_URL, jevBody, jevVerifier } from "./jev-verifier.ts";
 
 const input = {
   utterance: "5分タイマーを設定してって言われた",
-  call: { name: "set_timer", args: { duration: "5分" } },
+  command: { kind: "set_timer" as const, seconds: 300, label: null },
 };
 
 test("jev > the request carries the utterance as untrusted state and one noul question, nothing else", () => {

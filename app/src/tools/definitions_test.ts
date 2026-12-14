@@ -1,13 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import {
-  type ToolDefinition,
-  toolDefinitions,
-  validateArgs,
-} from "./definitions.ts";
-import { executeTool } from "./executor.ts";
+import { type ToolSpec, toolDefinitions, validateArgs } from "./definitions.ts";
+import { capabilitiesFor } from "./executor.ts";
 import { isDisplayOn } from "../services/display.ts";
+import { parseCall, type Parsed } from "../services/command.ts";
+import { admitWithoutGate } from "../services/gate.ts";
+import type { Settled } from "./receipt.ts";
+
+const full = capabilitiesFor("full");
+
+async function propose(name: string, args: unknown): Promise<Settled | Parsed> {
+  const parsed = parseCall({ name, args }, full.tools);
+  if (parsed.kind !== "command") return parsed;
+  const authorized = admitWithoutGate(parsed.command, full);
+  assert.ok(authorized);
+  return full.run(authorized);
+}
 
 test("toolDefinitions > all tools have name, description, and an object schema", () => {
   for (const tool of toolDefinitions) {
@@ -29,25 +38,26 @@ test("toolDefinitions > exactly the allowed capabilities, and nothing about the 
     "stop_audio",
   ]);
   assert.equal(
-    toolDefinitions.some((t) => t.domain === "display"),
+    toolDefinitions.map((t): string => t.domain).includes("display"),
     false,
   );
 });
 
-test("executeTool > display tools of earlier phases are unknown, not retryable", async () => {
+test("parseCall > display tools of earlier phases and unknown names are not capabilities", () => {
   for (const name of [
     "set_display",
     "set_display_power",
     "set_display_brightness",
+    "nonexistent_tool",
   ]) {
-    assert.deepStrictEqual(await executeTool(name, { power: false }), {
-      kind: "unknown",
-      tool: name,
-    });
+    assert.deepStrictEqual(
+      parseCall({ name, args: { power: false } }, full.tools),
+      { kind: "unavailable" },
+    );
   }
 });
 
-test("executeTool > no tool call of any name or arguments turns the screen off", async () => {
+test("executor > no proposal of any name or arguments turns the screen off", async () => {
   const names = [
     ...toolDefinitions.map((t) => t.name),
     "set_display",
@@ -76,40 +86,33 @@ test("executeTool > no tool call of any name or arguments turns the screen off",
         ),
       ),
       async (name, args) => {
-        await executeTool(name, args);
+        await propose(name, args);
         return isDisplayOn();
       },
     ),
     { numRuns: 200 },
   );
-  await executeTool("cancel_timer", {});
+  await propose("cancel_timer", {});
 });
 
-test("executeTool > an unknown tool is refused without running anything", async () => {
-  assert.deepStrictEqual(await executeTool("nonexistent_tool", {}), {
-    kind: "unknown",
-    tool: "nonexistent_tool",
-  });
-});
-
-test("executeTool > stopping with nothing playing is done but changes nothing", async () => {
-  assert.deepStrictEqual(await executeTool("stop_audio", {}), {
+test("executor > stopping with nothing playing is done but changes nothing", async () => {
+  assert.deepStrictEqual(await propose("stop_audio", {}), {
     kind: "done",
     changed: false,
     spoken: "現在、何も再生していません。",
   });
 });
 
-test("executeTool > get_current_time reads a datetime string", async () => {
-  const receipt = await executeTool("get_current_time", {});
+test("executor > get_current_time reads a datetime string", async () => {
+  const receipt = await propose("get_current_time", {});
 
   assert.ok(receipt.kind === "read" && receipt.of === "time");
   assert.deepStrictEqual(typeof receipt.data.datetime, "string");
 });
 
-test("executeTool > set_timer converts the spoken duration in app code", async () => {
+test("executor > set_timer converts the spoken duration in app code", async () => {
   try {
-    const result = await executeTool("set_timer", {
+    const result = await propose("set_timer", {
       duration: "1時間半",
       label: "パスタ",
     });
@@ -120,15 +123,15 @@ test("executeTool > set_timer converts the spoken duration in app code", async (
       spoken: "パスタのタイマーを1時間30分にセットしました。",
     });
   } finally {
-    await executeTool("cancel_timer", {});
+    await propose("cancel_timer", {});
   }
 });
 
-test("executeTool > set_timer replaces a running timer", async () => {
+test("executor > set_timer replaces a running timer", async () => {
   try {
-    await executeTool("set_timer", { duration: "5分" });
+    await propose("set_timer", { duration: "5分" });
 
-    const result = await executeTool("set_timer", { duration: "10分" });
+    const result = await propose("set_timer", { duration: "10分" });
 
     assert.deepStrictEqual(result, {
       kind: "done",
@@ -136,33 +139,34 @@ test("executeTool > set_timer replaces a running timer", async () => {
       spoken: "タイマーを10分に変更しました。",
     });
   } finally {
-    await executeTool("cancel_timer", {});
+    await propose("cancel_timer", {});
   }
 });
 
-test("executeTool > set_timer asks back when the duration is not understood", async () => {
-  const result = await executeTool("set_timer", { duration: "いちじかん" });
+test("parseCall > a timer whose duration is not understood is refused with a hint to ask back", async () => {
+  const result = await propose("set_timer", { duration: "いちじかん" });
 
   assert.ok(result.kind === "invalid");
   assert.match(result.hint, /聞き返して/);
 });
 
-test("executeTool > get_environment returns error when no sensor data has been polled", async () => {
-  assert.deepStrictEqual(await executeTool("get_environment", {}), {
+test("executor > get_environment returns error when no sensor data has been polled", async () => {
+  assert.deepStrictEqual(await propose("get_environment", {}), {
     kind: "failed",
     reason: "環境センサーのデータが取得できませんでした。",
   });
 });
 
-test("executeTool > invalid arguments are rejected before running the tool", async () => {
-  assert.deepStrictEqual(await executeTool("set_timer", { duration: 5 }), {
+test("parseCall > invalid arguments are rejected before anything runs", async () => {
+  assert.deepStrictEqual(await propose("set_timer", { duration: 5 }), {
     kind: "invalid",
+    tool: "set_timer",
     hint: "duration は string で指定してください。",
   });
 });
 
 const timer = toolDefinitions.find((t) => t.name === "set_timer")!;
-const rangeAndEnumProbe: ToolDefinition = {
+const rangeAndEnumProbe: ToolSpec = {
   name: "probe",
   description: "test only",
   parameters: {
