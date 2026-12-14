@@ -46,6 +46,7 @@ import {
 } from "./read-frame.ts";
 import {
   type Domain,
+  isActionName,
   type Mode,
   type ReadDomain,
   TOOL,
@@ -688,9 +689,10 @@ function judge(
   const undone = undoneOnly(attempts);
   if (!undone) {
     const ran = new Set(
-      attempts.flatMap((a) =>
-        a.receipt.kind === "done" ? [TOOL[toolOf(a)].domain] : [],
-      ),
+      attempts.flatMap((a) => {
+        const tool = toolOf(a);
+        return a.receipt.kind === "done" && isActionName(tool) ? [tool] : [];
+      }),
     );
     const rest = withoutFailureClaims(
       withoutActionClaims(text, analysis.taskRequest),

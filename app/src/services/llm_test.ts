@@ -2372,7 +2372,39 @@ test("turn result > every action that ran is spoken, and the outcome says whethe
   );
 });
 
-test("turn result > a model sentence saying an action that ran could not be done is dropped", async () => {
+test("turn result > a model sentence saying the very action that ran could not be done is dropped; other failures are kept", async () => {
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      { set_timer: done(TIMER_SET) },
+      [
+        call("set_timer", { duration: "3分" }),
+        say(
+          "タイマーはセットできませんでした。カップ麺のタイマーは見つからずキャンセルできませんでした。",
+        ),
+      ],
+      RG,
+    ),
+    {
+      reply: `${TIMER_SET}カップ麺のタイマーは見つからずキャンセルできませんでした。`,
+      outcome: "executed",
+    },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "音楽止めて、あと天気",
+      { stop_audio: done("再生を停止しました。") },
+      [
+        call("stop_audio"),
+        say("音楽を停止できませんでした。ジャズの再生はできませんでした。"),
+      ],
+      RG,
+    ),
+    {
+      reply: "再生を停止しました。ジャズの再生はできませんでした。",
+      outcome: "executed",
+    },
+  );
   assert.deepEqual(
     await turnOf(
       "タイマー3分と天気",

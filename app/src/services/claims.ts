@@ -1,4 +1,4 @@
-import type { Domain } from "../tools/definitions.ts";
+import type { ActionName } from "../tools/definitions.ts";
 
 const DOMAIN =
   /アラーム|目覚まし|リスト|風呂|タイマー|画面|ディスプレイ|明るさ|音楽|音|再生|オーディオ|エアコン|電気|照明|テレビ|カーテン|鍵|メール|注文|送金|電話|開発者モード|制限/;
@@ -35,24 +35,23 @@ export function withoutActionClaims(reply: string, request = false): string {
     .trim();
 }
 
-const ACTION_WORDS: Partial<Record<Domain, RegExp>> = {
-  timer: /タイマー/,
-  audio: /音楽|音|曲|再生|オーディオ/,
+const FAILED = "[^。！!？?\\n]*(でき(ません|なかった)|失敗)";
+const FAILED_TO: Record<ActionName, RegExp> = {
+  set_timer: new RegExp(`タイマー[^。！!？?\\n]*(セット|設定|かけ)${FAILED}`),
+  cancel_timer: new RegExp(
+    `タイマー[^。！!？?\\n]*(キャンセル|取り消|解除)${FAILED}`,
+  ),
+  stop_audio: new RegExp(`((?<!一時)停止|止め|ストップ)${FAILED}`),
+  pause_audio: new RegExp(`(一時停止|ポーズ)${FAILED}`),
+  resume_audio: new RegExp(`再開${FAILED}`),
 };
-const FAILED = /でき(ません|なかった)|失敗/;
 
 export function withoutFailureClaims(
   reply: string,
-  ran: ReadonlySet<Domain>,
+  ran: ReadonlySet<ActionName>,
 ): string {
   return (reply.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
-    .filter(
-      (sentence) =>
-        !(
-          FAILED.test(sentence) &&
-          [...ran].some((d) => ACTION_WORDS[d]?.test(sentence))
-        ),
-    )
+    .filter((sentence) => ![...ran].some((a) => FAILED_TO[a].test(sentence)))
     .join("")
     .trim();
 }
