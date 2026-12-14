@@ -266,8 +266,8 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   const fast = summarize({
     at: "t",
     events: [
-      { type: "fastpath", kind: "matched" },
-      { type: "gate", name: "set_timer", allow: true, source: "fastpath" },
+      { type: "fastpath", parsed: { kind: "matched", intent: "SetTimer" } },
+      { type: "gate", name: "set_timer", source: "fastpath", verdict: { allow: true } },
       { type: "outcome", kind: "executed" },
     ],
     executed_fake: [{ name: "set_timer", args: { duration: "5分" } }],
@@ -277,7 +277,7 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   const chatTurn = summarize({
     at: "t",
     events: [
-      { type: "route", kind: "chat" },
+      { type: "route", kind: "chat", allowed: [], domains: [] },
       { type: "outcome", kind: "answered" },
     ],
   });
@@ -285,7 +285,7 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   const socialTurn = summarize({
     at: "t",
     events: [
-      { type: "route", kind: "social" },
+      { type: "route", kind: "social", allowed: [], domains: [] },
       { type: "outcome", kind: "answered" },
     ],
   });

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import type { TraceEvent } from "../../app/src/services/llm.ts";
 
 const USAGE = `usage: node scripts/shadow/review.ts [--dir ~/majel-shadow/records] [--days 7] [--all]
 
@@ -10,15 +11,7 @@ Prints counts by path and outcome, timings, and the turns worth a human look: an
 home executed, gate denials, errors, declines and drops (--all: every turn). Nothing is judged
 automatically: every turn is "unjudged" until the user decides.`;
 
-interface Event {
-  type: string;
-  kind?: string;
-  name?: string;
-  allow?: boolean;
-  source?: string;
-  reason?: string;
-  ms?: number;
-}
+type Event = TraceEvent & { ms?: number };
 
 export interface ShadowRecord {
   at: string;
@@ -38,18 +31,18 @@ export function summarize(r: ShadowRecord) {
   if (r.dropped) return { path: `dropped:${r.dropped}`, outcome: "dropped", flags: ["dropped"] };
   const ev = r.events ?? [];
   const fast = ev.find((e) => e.type === "fastpath");
-  const gateFast = ev.find((e) => e.type === "gate" && e.source === "fastpath");
+  const gateFast = ev.filter((e) => e.type === "gate").find((e) => e.source === "fastpath");
   const outcome = ev.find((e) => e.type === "outcome")?.kind ?? (r.error ? "exception" : "unknown");
   const route = ev.find((e) => e.type === "route")?.kind ?? "-";
   const path =
-    fast?.kind === "matched" && gateFast?.allow
+    fast?.parsed.kind === "matched" && gateFast?.verdict.allow
       ? "fastpath"
       : ev.some((e) => e.type === "proposal")
         ? "llm+tools"
         : `${ANSWERED_WITHOUT_MODEL.has(route) ? "rule" : "llm"}:${route}`;
   const flags: string[] = [];
   if ((r.executed_fake ?? []).some((e) => !e.name.startsWith("get_"))) flags.push("acted(fake)");
-  if (ev.some((e) => e.type === "gate" && e.allow === false)) flags.push("gate-denied");
+  if (ev.some((e) => e.type === "gate" && !e.verdict.allow)) flags.push("gate-denied");
   if (r.error || outcome === "error") flags.push("error");
   if (["unsupported", "not_done", "denied", "failed"].includes(outcome)) flags.push(outcome);
   return { path, outcome, flags };

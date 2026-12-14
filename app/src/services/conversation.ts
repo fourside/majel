@@ -7,17 +7,13 @@ import {
   type Previous,
 } from "./intent.ts";
 import type { MemoryVersion } from "./memory.ts";
-
-export type Outcome =
-  | "answered"
-  | "executed"
-  | "unchanged"
-  | "clarification"
-  | "unsupported"
-  | "denied"
-  | "not_done"
-  | "failed"
-  | "error";
+import {
+  type Declines,
+  type Outcome,
+  outcomeOf,
+  speak,
+  type TurnResult,
+} from "./turn-result.ts";
 
 declare const heard: unique symbol;
 
@@ -29,13 +25,11 @@ export interface Heard {
   readonly [heard]: true;
 }
 
-export interface Ending {
+export type Exchange = Omit<Heard, "previousUtterance"> & {
   readonly reply: string;
   readonly outcome: Outcome;
   readonly attempts: readonly Attempt[];
-}
-
-export type Exchange = Omit<Heard, "previousUtterance"> & Ending;
+};
 
 export type Transcript = Pick<Exchange, "utterance" | "attempts" | "reply">;
 
@@ -118,7 +112,15 @@ export function hear(
 
 export function complete(
   { utterance, analysis, at }: Heard,
-  ending: Ending,
+  result: TurnResult,
+  declines: Declines,
 ): Exchange {
-  return { utterance, analysis, at, ...ending } as Exchange;
+  return {
+    utterance,
+    analysis,
+    at,
+    reply: speak(result, declines),
+    outcome: outcomeOf(result),
+    attempts: result.kind === "ran" ? result.attempts : [],
+  } as Exchange;
 }

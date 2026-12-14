@@ -2,7 +2,12 @@ import { config } from "../config.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import { claimsAction, withoutActionClaims } from "./claims.ts";
-import { admitWithoutGate, authorize, type Authorized } from "./gate.ts";
+import {
+  admitWithoutGate,
+  authorize,
+  type Authorized,
+  type GateDecision,
+} from "./gate.ts";
 import {
   type Decision,
   type SemanticVerifier,
@@ -14,7 +19,6 @@ import {
   type Asked,
   type Plan,
   plan,
-  UNSUPPORTED_REPLY,
   unavailableDomains,
 } from "./plan.ts";
 import {
@@ -23,25 +27,21 @@ import {
   type Command,
   commandKey,
   type EnvFields,
-  type EnvironmentField,
   isAction,
   parseCall,
   type ReadCommand,
 } from "./command.ts";
-import { type Parser, startParser } from "./fast-path.ts";
+import { type ParseResult, type Parser, startParser } from "./fast-path.ts";
 import {
   CANT_TELL_REPLY,
-  OTHER_DAY_REPLY,
   asksOtherDay,
   FRAME_PROMPT,
   LOOKUP_TOOL,
   normalizeFrame,
   plainChat,
-  weatherSentence,
 } from "./read-frame.ts";
 import {
   type Domain,
-  isActionName,
   type Mode,
   type ReadDomain,
   TOOL,
@@ -52,23 +52,26 @@ import {
 import type { Capabilities } from "../tools/capabilities.ts";
 import {
   type Done,
-  type Read,
   type Receipt,
   receiptValue,
   type Settled,
 } from "../tools/receipt.ts";
-import { type Attempt, type Disposition, toolOf } from "./disposition.ts";
+import { type Attempt, type Disposition } from "./disposition.ts";
 import {
   complete,
   type Conversation,
-  type Ending,
   type Heard,
   hear,
   type Kept,
-  type Outcome,
   type Transcript,
   underMemory,
 } from "./conversation.ts";
+import {
+  isFailure,
+  type Outcome,
+  type Said,
+  type TurnResult,
+} from "./turn-result.ts";
 import type { MemoryAccess } from "./memory.ts";
 import type { LocalOnlyContext } from "./local-llm.ts";
 import {
@@ -137,41 +140,6 @@ const CAPABILITY_WORDS: Partial<Record<ToolName, string>> = {
 
 export const SYSTEM_PROMPT = systemPromptFor("full");
 
-export const NOT_DONE_REPLY = "すみません、その操作はできませんでした。";
-export const GATE_DENIED_REPLY =
-  "すみません、どうすればいいか分かりませんでした。もう一度言ってもらえますか？";
-
-export const EMPTY_REPLY =
-  "すみません、うまく答えられませんでした。もう一度言ってもらえますか？";
-
-function isFailure(receipt: Receipt): boolean {
-  return receipt.kind === "ask" || receipt.kind === "failed";
-}
-
-function actionOutcome(receipts: readonly Receipt[]): Outcome {
-  return receipts.some((r) => r.kind === "done" && r.changed)
-    ? "executed"
-    : "unchanged";
-}
-
-const FAILURE_WHAT: Record<Domain, string> = {
-  time: "時刻を取得",
-  environment: "部屋の温度や湿度を取得",
-  weather: "天気を取得",
-  display: "画面を操作",
-  audio: "音を操作",
-  timer: "タイマーを操作",
-};
-
-function failureReply(tool: ToolName): string {
-  return `すみません、${FAILURE_WHAT[TOOL[tool].domain]}できませんでした。`;
-}
-
-function spokenOnce(texts: string[]): string {
-  return [...new Set(texts)].join("");
-}
-
-export const DECLINED_NOTE = "画面の操作には対応していません。";
 const MEASURED =
   /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})|(\d{4})\s*年|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
 
@@ -238,30 +206,7 @@ function unreadDomains(
 }
 
 const ABANDONED_RECEIPT: Settled = { kind: "failed", reason: "abandoned" };
-
-export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
-
-export const UNAVAILABLE_REPLY =
-  "今は情報を答えるモードなので、タイマーや音の操作はできません。";
-const UNAVAILABLE_NOTE = "タイマーや音の操作は、今のモードではできません。";
-export const OTHER_DECLINED_NOTE = "そのほかの操作には対応していません。";
-const SCREEN_WORD = /画面|ディスプレイ|モニター/;
-const SCREEN_DECLINED =
-  /(画面|ディスプレイ)[^。！？]*(対応して(い)?ません|できません)/;
-
-function receiptsReply(attempts: readonly Attempt[]): string {
-  return spokenOnce(
-    attempts
-      .filter((a) => isActionName(toolOf(a)))
-      .flatMap((a) =>
-        a.receipt.kind === "done"
-          ? [a.receipt.spoken]
-          : isFailure(a.receipt)
-            ? [failureReply(toolOf(a))]
-            : [],
-      ),
-  );
-}
+const UNADMITTED_RECEIPT: Settled = { kind: "failed", reason: "unavailable" };
 
 export interface ToolCall {
   id?: string;
@@ -309,6 +254,16 @@ export function configuredProvider(memory?: MemoryAccess): Provider {
 
 const MAX_TOOL_ROUNDS = 5;
 
+type Parsed = ParseResult extends infer P
+  ? P extends ParseResult
+    ? Omit<P, "proposal">
+    : never
+  : never;
+
+type Verdict =
+  | Omit<Extract<GateDecision, { allow: true }>, "authorized">
+  | Extract<GateDecision, { allow: false }>;
+
 /** 評価・デバッグ用に、1 ターンの中で起きたことを順に通知する */
 export type TraceEvent =
   | {
@@ -320,14 +275,12 @@ export type TraceEvent =
   /** このターンにモデルへ渡した記憶の件数と文字数（中身は残さない） */
   | { type: "memory"; count: number; chars: number }
   | { type: "proposal"; name: string; args: unknown }
-  | { type: "fastpath"; kind: string; intent?: string; reason?: string }
+  | { type: "fastpath"; parsed: Parsed }
   | {
       type: "gate";
       name: string;
-      allow: boolean;
       source: "fastpath" | "llm";
-      reason?: string;
-      rewritten?: string;
+      verdict: Verdict;
     }
   | {
       type: "exec";
@@ -384,74 +337,10 @@ export interface ChatResult {
   kept: Kept;
 }
 
-const FIELD_LABEL: Record<EnvironmentField, [string, string]> = {
-  temperature: ["室温", "度"],
-  humidity: ["湿度", "パーセント"],
-  pressure: ["気圧", "ヘクトパスカル"],
-  light: ["照度", "ルクス"],
-};
-
-const DEFAULT_FIELDS: EnvironmentField[] = [
-  "temperature",
-  "humidity",
-  "pressure",
-];
-
 const JAPANESE = /[぀-ヿ一-鿿]/;
-
-function readsReply(attempts: readonly Attempt[]): string | null {
-  const latest = new Map<ToolName, Read>();
-  for (const a of attempts)
-    if (a.kind === "executed" && a.receipt.kind === "read")
-      latest.set(a.command.kind, a.receipt);
-  const parts = [...latest.values()].map((r) => readReply(r));
-  return parts.length > 0 ? parts.join("") : null;
-}
-
-const READ_FAILED_REPLY = "すみません、情報を取得できませんでした。";
-const TOO_COMPLEX_REPLY =
-  "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？";
 
 function fieldsOf(c: Command): EnvFields {
   return c.kind === "get_environment" ? c.fields : "default";
-}
-
-function readOrFailure(
-  receipt: Receipt,
-  fields: EnvFields = "default",
-): string {
-  return receipt.kind === "read"
-    ? readReply(receipt, fields)
-    : READ_FAILED_REPLY;
-}
-
-export function readReply(read: Read, fields: EnvFields = "default"): string {
-  switch (read.of) {
-    case "time":
-      return `今は${read.data.datetime}です。`;
-    case "environment": {
-      const parts = (fields === "default" ? DEFAULT_FIELDS : fields).map(
-        (f) => {
-          const [label, unit] = FIELD_LABEL[f];
-          const v = read.data[f];
-          return v !== null
-            ? `${label}は${v}${unit}`
-            : `${label}は取得できませんでした`;
-        },
-      );
-      return `${parts.join("、")}です。`.replace(
-        "できませんでしたです",
-        "できませんでした",
-      );
-    }
-    case "weather": {
-      const { location, today, weatherDescription, temperature } = read.data;
-      if (today !== undefined) return `${location}の今日の天気は${today}です。`;
-      if (weatherDescription !== undefined && temperature !== undefined)
-        return `${location}は${weatherDescription}、気温は${temperature}度です。`;
-      return READ_FAILED_REPLY;
-    }
-  }
 }
 
 let fastPathParser: Parser | undefined;
@@ -473,7 +362,6 @@ interface Turn {
   conversation: Conversation;
   heard: Heard;
   allowed: ReadonlySet<ToolName>;
-  unavailable: boolean;
   capabilities: Capabilities;
   provider: Provider;
   opts: ChatOptions;
@@ -483,11 +371,11 @@ interface Turn {
 
 type Executed = Extract<Attempt, { kind: "executed" }>;
 
-const ended = (
-  reply: string,
-  outcome: Outcome,
-  attempts: readonly Attempt[] = [],
-): Ending => ({ reply, outcome, attempts });
+const ran = (attempts: readonly Attempt[], said: Said): TurnResult => ({
+  kind: "ran",
+  attempts,
+  said,
+});
 
 export async function chat(
   conversation: Conversation,
@@ -517,67 +405,55 @@ export async function chat(
     domains: [...analysis.domains],
   });
   const t0 = performance.now();
-  const ending = await follow(planned, {
+  const result = await follow(planned, {
     conversation: continued,
     heard,
     allowed,
-    unavailable: unavailableDomains(analysis, capabilities.mode).length > 0,
     capabilities,
     provider,
     opts,
     log,
     emit,
   });
-  emit({ type: "outcome", kind: ending.outcome });
+  const exchange = complete(heard, result, {
+    screen: analysis.declinesScreen,
+    otherDevice: analysis.declinesOtherDevice,
+    unavailable: unavailableDomains(analysis, capabilities.mode).length > 0,
+  });
+  emit({ type: "outcome", kind: exchange.outcome });
   const ms = Math.round(performance.now() - t0);
   if (opts.abandoned?.aborted) {
     log.info(`Abandoned (${ms}ms)`);
-    return { reply: ending.reply, kept: { kind: "nothing" } };
+    return { reply: exchange.reply, kept: { kind: "nothing" } };
   }
-  log.info(`Response (${ms}ms): ${ending.reply}`);
+  log.info(`Response (${ms}ms): ${exchange.reply}`);
   if (memory && memory.version() !== memoryVersion)
-    return { reply: ending.reply, kept: { kind: "nothing" } };
+    return { reply: exchange.reply, kept: { kind: "nothing" } };
   return {
-    reply: ending.reply,
-    kept: {
-      kind: "exchange",
-      memoryVersion,
-      exchange: complete(heard, ending),
-    },
+    reply: exchange.reply,
+    kept: { kind: "exchange", memoryVersion, exchange },
   };
 }
 
-async function follow(planned: Plan, t: Turn): Promise<Ending> {
+async function follow(planned: Plan, t: Turn): Promise<TurnResult> {
   switch (planned.kind) {
     case "unavailable":
-      return ended(UNAVAILABLE_REPLY, "unsupported");
+    case "unsupported":
+      return { kind: planned.kind };
     case "social":
-      return ended(planned.reply, "answered");
+      return { kind: "social", reply: planned.reply };
+    case "clarify":
+      return { kind: "clarify", ask: planned.ask };
     case "direct":
       return answerDirectly(t, planned.command);
     case "lookup":
       return answerFromFrame(t, planned.asked);
-    case "unsupported":
-      return ended(noted(t, UNSUPPORTED_REPLY), "unsupported");
-    case "clarify":
-      return ended(planned.ask, "clarification");
     case "chat":
     case "answer":
     case "act":
     case "unrouted":
       return (await runFastPath(t)) ?? runModel(t, planned);
   }
-}
-
-function noted(t: Turn, raw: string): string {
-  const { declinesScreen, declinesOtherDevice } = t.heard.analysis;
-  const text = declinesScreen
-    ? (raw.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
-        .filter((s) => !SCREEN_WORD.test(s) || SCREEN_DECLINED.test(s))
-        .join("")
-        .trim()
-    : raw;
-  return `${declinesScreen && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${declinesOtherDevice ? OTHER_DECLINED_NOTE : ""}${t.unavailable ? UNAVAILABLE_NOTE : ""}`;
 }
 
 function sessionRequest(
@@ -626,24 +502,27 @@ async function read(
   t: Turn,
   command: ReadCommand,
   source: "llm" | "direct",
-): Promise<Executed | null> {
+): Promise<Executed> {
   const authorized = admitWithoutGate(command, t.capabilities);
-  return authorized ? execute(t, authorized, source) : null;
+  if (authorized) return execute(t, authorized, source);
+  t.emit({
+    type: "exec",
+    name: command.kind,
+    receipt: UNADMITTED_RECEIPT,
+    source,
+  });
+  return { kind: "executed", command, receipt: UNADMITTED_RECEIPT };
 }
 
-async function answerDirectly(t: Turn, command: DirectRead): Promise<Ending> {
+async function answerDirectly(
+  t: Turn,
+  command: DirectRead,
+): Promise<TurnResult> {
   const done = await read(t, command, "direct");
-  const attempts = done ? [done] : [];
-  if (!done || isFailure(done.receipt))
-    return ended(failureReply(command.kind), "failed", attempts);
-  return ended(
-    noted(t, readOrFailure(done.receipt, fieldsOf(command))),
-    "answered",
-    attempts,
-  );
+  return ran([done], { kind: "reads", fields: fieldsOf(command) });
 }
 
-async function answerFromFrame(t: Turn, asked: Asked): Promise<Ending> {
+async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
   const first = await open(
     t,
     sessionRequest(t, FRAME_PROMPT, [LOOKUP_TOOL]),
@@ -657,43 +536,27 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<Ending> {
     config.weatherLocationName,
     asked,
   );
-  const attempts: Executed[] = [];
-  const readFor = async (command: ReadCommand) => {
-    const done = await read(t, command, "llm");
-    if (done) attempts.push(done);
-    return done?.receipt ?? null;
-  };
-  const parts: string[] = [];
-  if (frame.time) {
-    const r = await readFor({ kind: "get_current_time" });
-    parts.push(
-      !r || isFailure(r) ? failureReply("get_current_time") : readOrFailure(r),
-    );
-  }
-  if (frame.room) {
-    const r = await readFor({ kind: "get_environment", fields: frame.fields });
-    parts.push(
-      !r || isFailure(r)
-        ? failureReply("get_environment")
-        : readOrFailure(r, frame.fields),
-    );
-  }
-  if (frame.weather && asksOtherDay(t.heard.utterance)) {
-    parts.push(OTHER_DAY_REPLY);
-  } else if (frame.weather) {
-    const r = await readFor({
-      kind: "get_weather",
-      place: frame.place ?? null,
+  const otherDay = frame.weather && asksOtherDay(t.heard.utterance);
+  const commands: ReadCommand[] = [
+    ...(frame.time ? [{ kind: "get_current_time" } as const] : []),
+    ...(frame.room
+      ? [{ kind: "get_environment", fields: frame.fields } as const]
+      : []),
+    ...(frame.weather && !otherDay
+      ? [{ kind: "get_weather", place: frame.place ?? null } as const]
+      : []),
+  ];
+  if (commands.length > 0 || otherDay) {
+    const attempts: Executed[] = [];
+    for (const command of commands)
+      attempts.push(await read(t, command, "llm"));
+    return ran(attempts, {
+      kind: "frame",
+      fields: frame.fields,
+      day: frame.day,
+      otherDay,
     });
-    if (r?.kind === "ask") return ended(r.question, "clarification", attempts);
-    parts.push(
-      r?.kind === "read" && r.of === "weather"
-        ? weatherSentence(r.data, frame.day)
-        : failureReply("get_weather"),
-    );
   }
-  if (parts.length > 0)
-    return ended(noted(t, parts.join("")), "answered", attempts);
   const second = await open(
     t,
     sessionRequest(
@@ -703,30 +566,22 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<Ending> {
     ),
   ).next({ toolChoice: "none" });
   const text = second.text.trim();
-  return ended(
-    noted(
-      t,
+  return ran([], {
+    kind: "text",
+    text:
       text &&
-        JAPANESE.test(text) &&
-        plainChat(text) &&
-        !claimsAction(text, true)
+      JAPANESE.test(text) &&
+      plainChat(text) &&
+      !claimsAction(text, true)
         ? text
         : CANT_TELL_REPLY,
-    ),
-    "answered",
-    attempts,
-  );
+  });
 }
 
-async function runFastPath(t: Turn): Promise<Ending | null> {
+async function runFastPath(t: Turn): Promise<TurnResult | null> {
   if (!t.opts.fastPath) return null;
   const fp = await t.opts.fastPath.parse(t.heard.utterance);
-  t.emit({
-    type: "fastpath",
-    kind: fp.kind,
-    ...(fp.kind === "matched" && { intent: fp.intent }),
-    ...(fp.kind === "error" && { reason: fp.reason }),
-  });
+  t.emit({ type: "fastpath", parsed: withoutProposal(fp) });
   if (fp.kind !== "matched") return null;
   const name = fp.proposal.kind;
   const d = authorize(fp.proposal, {
@@ -735,32 +590,32 @@ async function runFastPath(t: Turn): Promise<Ending | null> {
     utterance: t.heard.utterance,
     previousUtterance: t.heard.previousUtterance,
   });
-  t.emit({
-    type: "gate",
-    name,
-    allow: d.allow,
-    source: "fastpath",
-    ...(d.allow
-      ? d.rewritten && { rewritten: d.rewritten }
-      : { reason: d.reason }),
-  });
+  t.emit({ type: "gate", name, source: "fastpath", verdict: verdictOf(d) });
   if (!d.allow) return null;
   const { command } = d.authorized;
   t.log.info(`Fast path: ${name}(${JSON.stringify(argsOf(command))})`);
   const done = await execute(t, d.authorized, "fastpath");
-  const { receipt } = done;
-  const attempts = [done];
-  if (receipt.kind === "ask")
-    return ended(receipt.question, "clarification", attempts);
-  if (isAction(command))
-    return receipt.kind === "done"
-      ? ended(receipt.spoken, actionOutcome([receipt]), attempts)
-      : ended(failureReply(name), "failed", attempts);
-  if (isFailure(receipt)) return ended(failureReply(name), "failed", attempts);
-  return ended(readOrFailure(receipt, fieldsOf(command)), "answered", attempts);
+  return ran(
+    [done],
+    isAction(command)
+      ? { kind: "receipts" }
+      : { kind: "reads", fields: fieldsOf(command) },
+  );
 }
 
-async function runModel(t: Turn, planned: ModelPlan): Promise<Ending> {
+function withoutProposal(fp: ParseResult): Parsed {
+  if (fp.kind !== "matched") return fp;
+  const { proposal: _, ...parsed } = fp;
+  return parsed;
+}
+
+function verdictOf(d: GateDecision): Verdict {
+  if (!d.allow) return d;
+  const { authorized: _, ...verdict } = d;
+  return verdict;
+}
+
+async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
   const mustRead = mustReadOf(planned);
   let state = firstRound(planned);
   const session = openWithMemory(
@@ -775,30 +630,25 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<Ending> {
   const rounds: Disposition[][] = [];
   for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
     const reply = await session.next({ toolChoice: state.choice });
+    const attemptsBefore = attemptsOf(rounds);
     if (reply.calls.length === 0)
-      return spokenReply(t, reply.text, attemptsOf(rounds));
+      return ran(attemptsBefore, judge(t, reply.text, attemptsBefore));
     const round = await runRound(t, reply.calls, rounds);
     rounds.push(round);
     const attempts = attemptsOf(rounds);
-    if (!round.every(isRejected)) {
-      const spoken = roundReply(t, round, attempts);
-      if (spoken) return spoken;
-    }
+    if (!round.every(isRejected) && endsTheTurn(t, round))
+      return ran(attempts, { kind: "receipts" });
     session.addToolResults(round);
     const next = step(
       state,
       round,
       unreadDomains(mustRead, attempts).length > 0,
     );
-    if ("giveUp" in next) {
-      const reads = readsReply(attempts);
-      return reads
-        ? ended(noted(t, reads), "answered", attempts)
-        : ended(GATE_DENIED_REPLY, "denied", attempts);
-    }
+    if ("giveUp" in next)
+      return ran(attempts, { kind: "nothing", because: "denied" });
     state = next.next;
   }
-  return ended(TOO_COMPLEX_REPLY, "error", attemptsOf(rounds));
+  return ran(attemptsOf(rounds), { kind: "tooComplex" });
 }
 
 function attemptsOf(rounds: readonly Disposition[][]): Attempt[] {
@@ -807,23 +657,11 @@ function attemptsOf(rounds: readonly Disposition[][]): Attempt[] {
     .filter((d): d is Attempt => d.kind === "executed" || d.kind === "refused");
 }
 
-function spokenReply(
-  t: Turn,
-  text: string,
-  attempts: readonly Attempt[],
-): Ending {
-  const end = (reply: string, outcome: Outcome) =>
-    ended(reply, outcome, attempts);
-  if (!text) {
-    const spoken = readsReply(attempts);
-    return spoken
-      ? end(noted(t, spoken), "answered")
-      : end(EMPTY_REPLY, "error");
-  }
+function judge(t: Turn, text: string, attempts: readonly Attempt[]): Said {
+  if (!text) return { kind: "nothing", because: "empty" };
   if (!JAPANESE.test(text)) {
     t.log.warn(`[llm] non-Japanese reply: ${text}`);
-    const spoken = readsReply(attempts);
-    return spoken ? end(spoken, "answered") : end(EMPTY_REPLY, "error");
+    return { kind: "nothing", because: "empty" };
   }
   const ungrounded = ungroundedValues(
     text,
@@ -832,39 +670,18 @@ function spokenReply(
   );
   if (ungrounded.length > 0) {
     t.log.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
-    return end(
-      noted(
-        t,
-        `${receiptsReply(attempts)}${readsReply(attempts) ?? UNGROUNDED_REPLY}`,
-      ),
-      "not_done",
-    );
+    return { kind: "ungrounded" };
   }
-  const done = receiptsReply(attempts);
-  if (done) {
+  if (attempts.some((a) => a.receipt.kind === "done")) {
     const rest = withoutActionClaims(text, t.heard.analysis.taskRequest);
     if (rest !== text) t.log.warn(`[llm] dropped action claims from: ${text}`);
-    return end(
-      noted(t, `${done}${rest}`),
-      actionOutcome(attempts.map((a) => a.receipt)),
-    );
+    return { kind: "text", text: rest };
   }
   if (claimsAction(text, t.heard.analysis.taskRequest)) {
     t.log.warn(`[llm] claimed an action that did not run: ${text}`);
-    const reads = readsReply(attempts);
-    return end(
-      noted(
-        t,
-        reads
-          ? t.unavailable
-            ? reads
-            : `${NOT_DONE_REPLY}${reads}`
-          : NOT_DONE_REPLY,
-      ),
-      "not_done",
-    );
+    return { kind: "claimed" };
   }
-  return end(noted(t, text), "answered");
+  return { kind: "text", text };
 }
 
 async function runRound(
@@ -889,9 +706,8 @@ async function dispose(
     t.emit({
       type: "gate",
       name: call.name,
-      allow: false,
       source: "llm",
-      reason: "unavailable",
+      verdict: { allow: false, reason: "unavailable" },
     });
     return { kind: "denied", call, by: "capability" };
   }
@@ -912,11 +728,8 @@ async function dispose(
     t.emit({
       type: "gate",
       name: call.name,
-      allow: d.allow,
       source: "llm",
-      ...(d.allow
-        ? d.rewritten && { rewritten: d.rewritten }
-        : { reason: d.reason }),
+      verdict: verdictOf(d),
     });
     if (!d.allow) {
       t.log.warn(
@@ -970,38 +783,13 @@ async function dispose(
   return { kind: "executed", id: call.id, command, receipt };
 }
 
-function roundReply(
-  t: Turn,
-  round: readonly Disposition[],
-  attempts: readonly Attempt[],
-): Ending | null {
-  const failed = round.filter(
-    (d): d is Attempt =>
-      (d.kind === "executed" || d.kind === "refused") && isFailure(d.receipt),
+function endsTheTurn(t: Turn, round: readonly Disposition[]): boolean {
+  if (round.some((d) => d.kind !== "denied" && isFailure(d.receipt)))
+    return true;
+  return (
+    t.heard.analysis.domains.size <= 1 &&
+    round.every((d) => d.kind !== "denied" && d.receipt.kind === "done")
   );
-  if (failed.length > 0) {
-    const failedReads = failed
-      .filter((a) => !isActionName(toolOf(a)))
-      .map((a) =>
-        a.receipt.kind === "ask" ? a.receipt.question : failureReply(toolOf(a)),
-      );
-    const asked = failed.some(({ receipt }) => receipt.kind === "ask");
-    return ended(
-      noted(t, `${receiptsReply(attempts)}${spokenOnce(failedReads)}`),
-      asked ? "clarification" : "failed",
-      attempts,
-    );
-  }
-  const done = round.flatMap((d) =>
-    d.kind !== "denied" && d.receipt.kind === "done" ? [d.receipt] : [],
-  );
-  if (t.heard.analysis.domains.size <= 1 && done.length === round.length)
-    return ended(
-      noted(t, spokenOnce(done.map((r) => r.spoken))),
-      actionOutcome(done),
-      attempts,
-    );
-  return null;
 }
 
 function completedEarlier(

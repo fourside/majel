@@ -7,12 +7,6 @@ import assert from "node:assert/strict";
 import {
   chat,
   type ChatOptions,
-  DECLINED_NOTE,
-  EMPTY_REPLY,
-  GATE_DENIED_REPLY,
-  NOT_DONE_REPLY,
-  UNAVAILABLE_REPLY,
-  UNGROUNDED_REPLY,
   ungroundedValues,
   SYSTEM_PROMPT,
   systemPromptFor,
@@ -25,6 +19,16 @@ import {
   type StartSession,
   type ToolCall,
 } from "./llm.ts";
+import {
+  DECLINED_NOTE,
+  EMPTY_REPLY,
+  GATE_DENIED_REPLY,
+  NOT_DONE_REPLY,
+  OTHER_DECLINED_NOTE,
+  UNAVAILABLE_NOTE,
+  UNAVAILABLE_REPLY,
+  UNGROUNDED_REPLY,
+} from "./turn-result.ts";
 import { MemoryStore, memoryContext } from "./memory.ts";
 import { type Conversation, NEW_CONVERSATION, record } from "./conversation.ts";
 import { CLARIFY_REPLY, UNSUPPORTED_REPLY } from "./plan.ts";
@@ -559,9 +563,11 @@ test("chat > gate: an action proposed for small talk does not run; the model ans
       {
         type: "gate",
         name: "stop_audio",
-        allow: false,
         source: "llm",
-        reason: "この依頼の内容と合わないため実行しませんでした。",
+        verdict: {
+          allow: false,
+          reason: "この依頼の内容と合わないため実行しませんでした。",
+        },
       },
     ],
   );
@@ -667,7 +673,9 @@ test("chat > fast path: a clear command runs through the gate without the model 
   assert.equal(reply, "再生を停止しました。");
   assert.deepEqual(ran, [["stop_audio", {}]]);
   assert.deepEqual(
-    events.filter((e) => e.type === "gate").map((e) => [e.source, e.allow]),
+    events
+      .filter((e) => e.type === "gate")
+      .map((e) => [e.source, e.verdict.allow]),
     [["fastpath", true]],
   );
   assert.equal(events.find((e) => e.type === "outcome")?.kind, "executed");
@@ -707,8 +715,7 @@ test("chat > fast path: a parser failure falls back to the normal path", async (
     events.find((e) => e.type === "fastpath"),
     {
       type: "fastpath",
-      kind: "error",
-      reason: "timeout",
+      parsed: { kind: "error", reason: "timeout" },
     },
   );
 });
@@ -1883,7 +1890,9 @@ test("chat > fast path: a timer whose parsed seconds differ from what the user s
   );
   assert.deepEqual(ran, []);
   assert.deepEqual(
-    events.flatMap((e) => (e.type === "gate" ? [[e.source, e.allow]] : [])),
+    events.flatMap((e) =>
+      e.type === "gate" ? [[e.source, e.verdict.allow]] : [],
+    ),
     [["fastpath", false]],
   );
 });
@@ -2178,4 +2187,215 @@ test("chat > gate: a gate denial and an invalid proposal share the one retry", a
   );
   assert.equal(reply, GATE_DENIED_REPLY);
   assert.equal(seen.toolChoices.length, 2);
+});
+
+const RG: ChatOptions = { router: true, gate: true };
+const call = (name: string, args: Record<string, unknown> = {}) => ({
+  text: "",
+  calls: [{ id: name, name, args }],
+});
+const say = (text: string): ModelReply => ({ text, calls: [] });
+const SUNNY = weather({ location: "川崎", today: "晴れ" });
+const SUNNY_REPLY = "川崎の今日の天気は晴れです。";
+const TIMER_SET = "タイマーを3分にセットしました。";
+
+async function turnOf(
+  utterance: string,
+  receipts: Partial<Record<ToolName, Settled>>,
+  replies: ModelReply[],
+  opts: ChatOptions = {},
+  mode: Mode = "full",
+) {
+  const events: TraceEvent[] = [];
+  const { start } = fakeProvider(replies);
+  const reply = await conversing().chat(
+    utterance,
+    home(async (name) => {
+      const receipt = receipts[name];
+      if (!receipt) throw new Error(`${name} should not run`);
+      return receipt;
+    }, mode),
+    start,
+    { ...opts, onEvent: (e) => events.push(e) },
+  );
+  const outcome = events.find((e) => e.type === "outcome")?.kind;
+  return { reply, outcome };
+}
+
+test("turn result > every action that ran is spoken and the outcome says it ran, however the turn ends", async () => {
+  const timerAndWeather = { set_timer: done(TIMER_SET), get_weather: SUNNY };
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      timerAndWeather,
+      [call("set_timer", { duration: "3分" }), call("get_weather"), say("")],
+      RG,
+    ),
+    { reply: `${TIMER_SET}${SUNNY_REPLY}`, outcome: "executed" },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      timerAndWeather,
+      [
+        call("set_timer", { duration: "3分" }),
+        call("get_weather"),
+        say("気温は99度です。"),
+      ],
+      RG,
+    ),
+    { reply: `${TIMER_SET}${SUNNY_REPLY}`, outcome: "executed" },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "タイマーは止めないで、音楽は一時停止して",
+      { pause_audio: done("一時停止しました。") },
+      [
+        {
+          text: "",
+          calls: [...call("cancel_timer").calls, ...call("pause_audio").calls],
+        },
+        say("ok"),
+      ],
+      RG,
+    ),
+    { reply: "一時停止しました。", outcome: "executed" },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      timerAndWeather,
+      [
+        call("set_timer", { duration: "3分" }),
+        call("pause_audio"),
+        call("pause_audio"),
+      ],
+      RG,
+    ),
+    { reply: `${TIMER_SET}${GATE_DENIED_REPLY}`, outcome: "executed" },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "音楽止めて",
+      {
+        stop_audio: done("再生を停止しました。"),
+        cancel_timer: done("セットされているタイマーはありません。", false),
+      },
+      [
+        {
+          text: "",
+          calls: [
+            ...call("stop_audio").calls,
+            ...call("set_timer", { minutes: 3 }).calls,
+          ],
+        },
+        call("cancel_timer"),
+      ],
+    ),
+    {
+      reply: "再生を停止しました。セットされているタイマーはありません。",
+      outcome: "executed",
+    },
+  );
+  const tooMany = await turnOf(
+    "タイマー3分と天気",
+    { ...timerAndWeather, get_current_time: time("14:05") },
+    [
+      call("set_timer", { duration: "3分" }),
+      call("get_weather"),
+      call("get_current_time"),
+      call("get_weather", { location_name: "札幌" }),
+      call("get_current_time"),
+    ],
+  );
+  assert.ok(tooMany.reply.startsWith(TIMER_SET), tooMany.reply);
+  assert.equal(tooMany.outcome, "executed");
+});
+
+test("turn result > a read that failed makes the outcome failed, whichever stage read it", async () => {
+  const failed: Settled = { kind: "failed", reason: "network unreachable" };
+  assert.deepEqual(
+    await turnOf(
+      "東京の天気は？",
+      { get_weather: failed },
+      [lookup({ read: "天気", place: "東京" })],
+      RG,
+      "read-only",
+    ),
+    { reply: "すみません、天気を取得できませんでした。", outcome: "failed" },
+  );
+  assert.deepEqual(
+    await turnOf("今何時？", { get_current_time: failed }, [], RG),
+    { reply: "すみません、時刻を取得できませんでした。", outcome: "failed" },
+  );
+});
+
+test("turn result > a lookup that has to ask where still says what it read", async () => {
+  assert.deepEqual(
+    await turnOf(
+      "部屋の湿度とほげ町の天気",
+      {
+        get_environment: environment({ temperature: 22, humidity: 45 }),
+        get_weather: { kind: "ask", question: "どこの天気ですか？" },
+      },
+      [lookup({ read: "部屋と天気", place: "ほげ町" })],
+      RG,
+      "read-only",
+    ),
+    {
+      reply: "湿度は45パーセントです。どこの天気ですか？",
+      outcome: "clarification",
+    },
+  );
+});
+
+test("turn result > the decline notes follow every reply to the request, however the turn ends", async () => {
+  assert.deepEqual(
+    await turnOf(
+      "エアコンつけて、今何時？",
+      { get_current_time: { kind: "failed", reason: "clock" } },
+      [],
+      RG,
+    ),
+    {
+      reply: `すみません、時刻を取得できませんでした。${OTHER_DECLINED_NOTE}`,
+      outcome: "failed",
+    },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "天気を教えて、あと音楽止めて",
+      { get_weather: SUNNY },
+      [call("get_weather"), say("It is sunny.")],
+      { gate: true },
+      "read-only",
+    ),
+    { reply: `${SUNNY_REPLY}${UNAVAILABLE_NOTE}`, outcome: "answered" },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "ほげ町の天気、あと音楽止めて",
+      { get_weather: { kind: "ask", question: "どこの天気ですか？" } },
+      [lookup({ read: "天気", place: "ほげ町" })],
+      RG,
+      "read-only",
+    ),
+    {
+      reply: `どこの天気ですか？${UNAVAILABLE_NOTE}`,
+      outcome: "clarification",
+    },
+  );
+  assert.deepEqual(await turnOf("画面消して、タイマー3分", {}, [say("")], RG), {
+    reply: `${EMPTY_REPLY}${DECLINED_NOTE}`,
+    outcome: "error",
+  });
+  assert.deepEqual(
+    await turnOf(
+      "画面消して、タイマー3分",
+      {},
+      [call("pause_audio"), call("pause_audio")],
+      RG,
+    ),
+    { reply: `${GATE_DENIED_REPLY}${DECLINED_NOTE}`, outcome: "denied" },
+  );
 });
