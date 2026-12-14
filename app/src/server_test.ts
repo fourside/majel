@@ -2,14 +2,21 @@ import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import fc from "fast-check";
 import { serve } from "@hono/node-server";
-import { toolDefinitions } from "./tools/definitions.ts";
+import { toolDefinitions, toolsFor } from "./tools/definitions.ts";
 import { parseConfig } from "./config.ts";
 import { createApp } from "./server.ts";
-import { providerFor } from "./services/llm.ts";
+import {
+  type LocalSessionRequest,
+  providerFor,
+  systemPromptFor,
+} from "./services/llm.ts";
 import { createWeather } from "./services/weather.ts";
 import type { ServerMessage } from "./messages.ts";
+import { nodePeer } from "./security.ts";
+import { warmLocalSession } from "./services/local-llm.ts";
 
 const T0 = new Date(2026, 11, 14, 12, 0).getTime();
 
@@ -20,6 +27,8 @@ function majel(env: Record<string, string> = {}) {
   let sensorsFile = "";
   let clock = T0;
   let broken = false;
+  let peer: string | undefined = "127.0.0.1";
+  const warmed: LocalSessionRequest[] = [];
   const built = createApp(config, {
     provider: providerFor(config.llm),
     backlight: {
@@ -35,9 +44,17 @@ function majel(env: Record<string, string> = {}) {
     weather: createWeather({
       fetch: () => Promise.reject(new Error("offline")),
     }),
+    peerOf: () => peer,
+    warmLlm: async (request) => {
+      warmed.push(request);
+    },
   });
   return {
     ...built,
+    warmed,
+    from: (address: string | undefined) => {
+      peer = address;
+    },
     writes,
     writeSensors: (content: object) => {
       sensorsFile = JSON.stringify(content);
@@ -546,4 +563,116 @@ test("server > a failing backlight write in the background loops is logged, neve
     logged.mock.restore();
     process.off("unhandledRejection", onUnhandled);
   }
+});
+
+test("server > voice requests come only from inside the Pod; the dashboard API stays open to the LAN", async () => {
+  const built = majel();
+  for (const peer of ["10.42.0.1", "192.168.1.20", undefined]) {
+    built.from(peer);
+    for (const path of ["/api/voice", "/api/voice/phase"]) {
+      const res = await built.app.request(
+        req(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "ゴミの日は？", phase: "done" }),
+        }),
+      );
+      assert.equal(res.status, 403, `${path} from ${peer}`);
+    }
+    assert.equal((await built.app.request(req("/api/sensors"))).status, 200);
+  }
+  for (const peer of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+    built.from(peer);
+    const res = await built.app.request(
+      req("/api/voice/phase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phase: "done" }),
+      }),
+    );
+    assert.equal(res.status, 200, String(peer));
+  }
+});
+
+const lanAddress = Object.values(networkInterfaces())
+  .flat()
+  .find((i) => i && i.family === "IPv4" && !i.internal)?.address;
+
+test("server > on a real socket the peer is the connecting address: loopback is let through, a LAN address is not", async () => {
+  const config = parseConfig({
+    GEMINI_API_KEY: "test-key",
+    ALLOWED_HOSTS: lanAddress ?? "",
+  });
+  const { app } = createApp(config, {
+    provider: providerFor(config.llm),
+    backlight: { write: async () => {}, read: async () => null },
+    readSensors: async () => "",
+    now: () => T0,
+    weather: createWeather({
+      fetch: () => Promise.reject(new Error("offline")),
+    }),
+    peerOf: nodePeer,
+    warmLlm: () => Promise.resolve(),
+  });
+  const server = serve({ fetch: app.fetch, port: 0, hostname: "0.0.0.0" });
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const phase = (host: string) =>
+    fetch(`http://${host}:${port}/api/voice/phase`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phase: "done" }),
+    });
+  try {
+    assert.equal((await phase("127.0.0.1")).status, 200);
+    if (lanAddress) assert.equal((await phase(lanAddress)).status, 403);
+  } finally {
+    server.close();
+  }
+});
+
+test("server > on start the local model is warmed with the same system prompt and tools a real turn sends, and no history", () => {
+  for (const mode of ["full", "read-only"] as const) {
+    const built = majel({ ASSISTANT_MODE: mode });
+    const stop = built.start();
+    stop();
+    assert.equal(built.warmed.length, 1);
+    const [request] = built.warmed;
+    assert.equal(request!.system, systemPromptFor(mode));
+    assert.deepEqual(
+      request!.tools.map((t) => t.name),
+      toolsFor(mode).map((t) => t.name),
+    );
+    assert.deepEqual(request!.history, []);
+  }
+});
+
+test("server > the warm-up sends the same system prompt and tools as the first round of a real voice turn", async () => {
+  const built = majel({ LLM_PROVIDER: "local" });
+  built.start()();
+  const bodies: Record<string, unknown>[] = [];
+  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(init.body as string));
+    return new Response(
+      JSON.stringify({ choices: [{ message: { content: "はい。" } }] }),
+    );
+  });
+  try {
+    const res = await built.app.request(
+      req("/api/voice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "ちょっと聞いてもいい" }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    await warmLocalSession(built.warmed[0]!, "http://127.0.0.1:8081");
+  } finally {
+    mock.restoreAll();
+  }
+  const real = bodies[0] as { messages: unknown[]; tools: unknown };
+  const warm = bodies.at(-1) as { messages: unknown[]; tools: unknown };
+  assert.notEqual(real, warm);
+  assert.deepEqual(warm.messages[0], real.messages[0]);
+  assert.deepEqual(warm.tools, real.tools);
 });

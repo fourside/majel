@@ -86,7 +86,7 @@ import {
   type Undone,
 } from "./turn-result.ts";
 import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
-import type { LocalOnlyContext } from "./local-llm.ts";
+import { groundingText, type LocalOnlyContext } from "./local-llm.ts";
 import { capabilityWords } from "./social.ts";
 import {
   firstRound,
@@ -148,6 +148,17 @@ export function systemPromptFor(mode: Mode): string {
 
 export const SYSTEM_PROMPT = systemPromptFor("full");
 
+export const WARM_UTTERANCE = "こんにちは";
+
+export function warmRequest(capabilities: Capabilities): LocalSessionRequest {
+  return {
+    system: systemPromptFor(capabilities.mode),
+    tools: capabilities.tools,
+    history: [],
+    utterance: WARM_UTTERANCE,
+  };
+}
+
 const MEASURED =
   /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})|(\d{4})\s*年|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
 
@@ -155,10 +166,13 @@ export function ungroundedValues(
   text: string,
   attempts: readonly Attempt[],
   weatherAsked = false,
+  recalled: LocalOnlyContext | null = null,
 ): string[] {
   const contents = attempts
     .filter((a) => a.kind === "executed")
     .map((a) => JSON.stringify(receiptValue(a.receipt)));
+  const memory = recalled ? groundingText(recalled).normalize("NFKC") : "";
+  const remembered = new Set([...memory.matchAll(MEASURED)].map((m) => m[0]));
   const known = new Set<string>();
   for (const src of contents) {
     for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
@@ -177,13 +191,14 @@ export function ungroundedValues(
     const nums = [m[1], m[2], m[3], m[4], m[5], m[6]].filter(
       (x): x is string => x !== undefined,
     );
+    if (remembered.has(m[0])) continue;
     const ok = (n: string, i: number) =>
       known.has(n) ||
       known.has(String(Number(n))) ||
       (m[2] !== undefined && i === 0 && known.has(String(Number(n) + 12)));
     if (!nums.every(ok)) bad.push(m[0]);
   }
-  const results = contents.join(" ");
+  const results = [...contents, memory].join(" ");
   for (const m of text.matchAll(/([月火水木金土日])曜/g))
     if (!results.includes(`${m[1]}曜`)) bad.push(m[0]);
   if (
@@ -471,12 +486,22 @@ function open(t: Turn, request: SessionRequest): LlmSession {
   return t.provider.start(request);
 }
 
-function openWithMemory(t: Turn, request: SessionRequest): LlmSession {
-  if (t.provider.kind === "external") return t.provider.start(request);
+function recall(t: Turn): LocalOnlyContext | null {
+  if (t.provider.kind === "external") return null;
   const memory = t.provider.memory?.recall(t.heard.utterance) ?? null;
-  if (!memory) return t.provider.start(request);
-  t.emit({ type: "memory", count: memory.lines, chars: memory.chars });
-  return t.provider.start({ ...request, memory });
+  if (memory)
+    t.emit({ type: "memory", count: memory.lines, chars: memory.chars });
+  return memory;
+}
+
+function openWithMemory(
+  t: Turn,
+  request: SessionRequest,
+  memory: LocalOnlyContext | null,
+): LlmSession {
+  return t.provider.kind === "local" && memory
+    ? t.provider.start({ ...request, memory })
+    : t.provider.start(request);
 }
 
 function run(t: Turn, authorized: Authorized): Promise<Settled> {
@@ -617,6 +642,7 @@ function verdictOf(d: GateDecision): Verdict {
 async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
   const mustRead = mustReadOf(planned);
   let state = firstRound(planned);
+  const memory = recall(t);
   const session = openWithMemory(
     t,
     sessionRequest(
@@ -624,12 +650,13 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
       systemPromptFor(t.capabilities.mode),
       t.capabilities.tools,
     ),
+    memory,
   );
   t.log.info(`Thinking... (${t.provider.kind}, ${planned.kind})`);
   const rounds: Disposition[][] = [];
   for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
     const reply = await session.next({ toolChoice: state.choice });
-    if (reply.calls.length === 0) return judge(t, reply.text, rounds);
+    if (reply.calls.length === 0) return judge(t, reply.text, rounds, memory);
     const round = await runRound(t, reply.calls, rounds);
     rounds.push(round);
     const attempts = attemptsIn(rounds);
@@ -665,6 +692,7 @@ function judge(
   t: Turn,
   text: string,
   rounds: readonly Disposition[][],
+  memory: LocalOnlyContext | null,
 ): TurnResult {
   const attempts = attemptsIn(rounds);
   const { analysis } = t.heard;
@@ -676,6 +704,7 @@ function judge(
     text,
     attempts,
     analysis.readsAsked.has("weather"),
+    memory,
   );
   if (ungrounded.length > 0) {
     t.log.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);

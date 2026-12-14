@@ -2,13 +2,14 @@ import { afterEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
 import {
   chat,
@@ -281,10 +282,24 @@ test("memory revision > corrections and deletions survive a restart", () => {
   b.close();
 });
 
-test("memory store > the database file is readable by the app user only", () => {
+test("memory store > the database file and a directory it creates are the app user's only; a directory open to others is refused, not changed", () => {
   const path = tempDb();
   new MemoryStore(path).close();
   assert.equal(statSync(path).mode & 0o777, 0o600);
+  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+
+  const fresh = join(dirname(path), "new", "memory.db");
+  new MemoryStore(fresh).close();
+  assert.equal(statSync(dirname(fresh)).mode & 0o777, 0o700);
+
+  const opened = join(dirname(path), "opened");
+  mkdirSync(opened, { mode: 0o755 });
+  chmodSync(opened, 0o755);
+  assert.throws(
+    () => new MemoryStore(join(opened, "memory.db")),
+    /must belong to uid \d+ with mode 700 \(now uid \d+, mode 755\)/,
+  );
+  assert.equal(statSync(opened).mode & 0o777, 0o755);
 });
 
 test("memory revision > an expired memory's answer is dropped from history too", async () => {
@@ -309,4 +324,59 @@ test("memory store > an existing readable file is tightened to 0600", () => {
   chmodSync(path, 0o644);
   new MemoryStore(path).close();
   assert.equal(statSync(path).mode & 0o777, 0o600);
+});
+
+test("memory grounding > a weekday or number from a memory recalled this turn is spoken; the same answer without that memory is still stopped", async () => {
+  const store = new MemoryStore(":memory:");
+  store.add({
+    kind: "note",
+    content: "燃えるゴミの日は火曜日、資源ゴミは第2水曜",
+  });
+  fakeModels(() => "火曜日です。資源ゴミは第2水曜です。");
+  const withMemory = await chat(
+    NEW_CONVERSATION,
+    "燃えるゴミの日はいつ",
+    noTools,
+    localWith(access(store)),
+    {},
+  );
+  assert.equal(withMemory.reply, "火曜日です。資源ゴミは第2水曜です。");
+
+  const unrelated = new MemoryStore(":memory:");
+  unrelated.add({ kind: "note", content: "燃えるゴミは袋を二重にする" });
+  for (const provider of [localWith(access(unrelated)), localWith()]) {
+    const without = await chat(
+      NEW_CONVERSATION,
+      "燃えるゴミの日はいつ",
+      noTools,
+      provider,
+      {},
+    );
+    assert.notEqual(without.reply, "火曜日です。資源ゴミは第2水曜です。");
+  }
+});
+
+test("memory grounding > a number in a memory grounds only the same value with the same unit, never a reading or a time", async () => {
+  const store = new MemoryStore(":memory:");
+  store.add({
+    kind: "note",
+    content: "資源ゴミは第2水曜、毎月15日に薬、エアコンは26度に設定",
+  });
+  for (const [reply, spoken] of [
+    ["エアコンは26度です。", true],
+    ["室温は2度です。", false],
+    ["湿度は15%です。", false],
+    ["今は15時2分です。", false],
+    ["今は3時15分です。", false],
+  ] as const) {
+    fakeModels(() => reply);
+    const r = await chat(
+      NEW_CONVERSATION,
+      "資源ゴミとエアコンと薬",
+      noTools,
+      localWith(access(store)),
+      {},
+    );
+    assert.equal(r.reply === reply, spoken, reply);
+  }
 });

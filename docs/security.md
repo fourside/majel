@@ -6,7 +6,7 @@
 
 - 名前空間の既定は全拒否（`default-deny`）。以下で各 Pod に必要なものだけを開ける
 - **app Pod**（app・llm・sensors・voice）
-  - 受信: ダッシュボードと API の 3000（キオスクは NodePort 30000 から、LAN のブラウザ）
+  - 受信: ダッシュボードと API の 3000（キオスクは NodePort 30000 から、LAN のブラウザ）。`/api/voice` と `/api/voice/phase` は loopback（同じ Pod の voice）からだけ
   - 送信: DNS と、インターネットへの HTTPS（443）だけ（Gemini、Open-Meteo）。プライベートアドレスの範囲を除いているので、app が乗っ取られても LAN の他の機械には届かない
 - **OpenTelemetry collector**
   - 受信: なし

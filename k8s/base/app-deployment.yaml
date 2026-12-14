@@ -56,6 +56,8 @@ spec:
             - name: sprites
               mountPath: /data/sprites
               readOnly: true
+            - name: memory
+              mountPath: /data/memory
           resources:
             requests:
               memory: "128Mi"
@@ -190,3 +192,7 @@ spec:
           hostPath:
             path: /home/fourside/majel/data/sprites
             type: DirectoryOrCreate
+        - name: memory
+          hostPath:
+            path: /opt/majel/memory
+            type: Directory

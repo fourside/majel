@@ -16,11 +16,21 @@ import {
   createDisplay,
   followSchedule,
 } from "./services/display.ts";
-import { chatOptionsFor, type Provider } from "./services/llm.ts";
+import {
+  chatOptionsFor,
+  type LocalSessionRequest,
+  type Provider,
+  warmRequest,
+} from "./services/llm.ts";
 import { alarmTimer } from "./services/timer.ts";
 import type { Config } from "./config.ts";
 import type { Weather } from "./services/weather.ts";
-import { hostOriginGuard, requireJsonBody } from "./security.ts";
+import {
+  hostOriginGuard,
+  type PeerOf,
+  podOnly,
+  requireJsonBody,
+} from "./security.ts";
 
 export interface AppDeps {
   provider: Provider;
@@ -28,6 +38,8 @@ export interface AppDeps {
   readSensors: () => Promise<string>;
   now: () => number;
   weather: Weather;
+  peerOf: PeerOf;
+  warmLlm: (request: LocalSessionRequest) => Promise<void>;
 }
 
 const SCHEDULE_INTERVAL_MS = 60_000;
@@ -45,10 +57,16 @@ export function createApp(config: Config, deps: AppDeps) {
   });
   const display = createDisplay(deps.backlight);
   const timer = alarmTimer((data) => hub.broadcast({ type: "timer", data }));
+  const capabilities = capabilitiesFor(config.assistantMode, {
+    room: () => roomAt(sensors.current(), deps.now()),
+    timer,
+    weather: deps.weather,
+  });
 
   app.use("*", logger());
   app.use("*", hostOriginGuard(config.allowedHosts));
   app.use("/api/*", requireJsonBody);
+  app.use("/api/voice/*", podOnly(deps.peerOf));
 
   app.route(
     "/api",
@@ -56,11 +74,7 @@ export function createApp(config: Config, deps: AppDeps) {
       provider: deps.provider,
       chatOptions: chatOptionsFor(config),
       broadcast: hub.broadcast,
-      capabilities: capabilitiesFor(config.assistantMode, {
-        room: () => roomAt(sensors.current(), deps.now()),
-        timer,
-        weather: deps.weather,
-      }),
+      capabilities,
       sensors: sensors.current,
       display,
       now: deps.now,
@@ -131,6 +145,9 @@ export function createApp(config: Config, deps: AppDeps) {
     console.log("[display] Scheduler started");
     nightTick();
     console.log("[auto-brightness] Started");
+    inBackground("llm warm-up", () =>
+      deps.warmLlm(warmRequest(capabilities)),
+    )();
     const timers = [
       setInterval(pollSensors, config.sensorPollIntervalMs),
       setInterval(nightTick, SCHEDULE_INTERVAL_MS),

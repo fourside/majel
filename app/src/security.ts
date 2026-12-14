@@ -1,4 +1,5 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { getConnInfo } from "@hono/node-server/conninfo";
 
 const DEFAULT_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -74,3 +75,18 @@ export const requireJsonBody: MiddlewareHandler = async (c, next) => {
   }
   await next();
 };
+
+export type PeerOf = (c: Context) => string | undefined;
+
+export const nodePeer: PeerOf = (c) => getConnInfo(c).remote.address;
+
+const LOOPBACK = /^(?:127\.|::1$|::ffff:127\.)/;
+
+export function podOnly(peerOf: PeerOf): MiddlewareHandler {
+  return async (c, next) => {
+    const peer = peerOf(c);
+    if (peer === undefined || !LOOPBACK.test(peer))
+      return c.text("Forbidden: only from inside the Pod", 403);
+    await next();
+  };
+}
