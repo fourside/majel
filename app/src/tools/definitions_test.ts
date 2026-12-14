@@ -215,6 +215,10 @@ test("executor > a reading more than five minutes away from the clock is reporte
     await roomReads(file, LAST_READING_MS + READING_MAX_AGE_MS + 1),
     notUpdated,
   );
+  assert.match(
+    await roomReads(file, LAST_READING_MS - READING_MAX_AGE_MS),
+    /"temperature":22.5/,
+  );
   assert.equal(
     await roomReads(file, LAST_READING_MS - READING_MAX_AGE_MS - 1),
     notUpdated,

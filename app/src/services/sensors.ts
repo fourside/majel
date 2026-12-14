@@ -81,7 +81,9 @@ export function sensorReport({
 
 export function freshLux({ reading }: Sensors, now: number): number | null {
   if (reading === null || reading.light === null) return null;
-  return now - msOf(reading.at) <= LUX_MAX_AGE_MS ? reading.light : null;
+  return Math.abs(now - msOf(reading.at)) <= LUX_MAX_AGE_MS
+    ? reading.light
+    : null;
 }
 
 export type Room =
