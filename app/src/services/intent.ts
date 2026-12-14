@@ -149,8 +149,7 @@ export type DirectRead = Extract<
 export interface Analysis {
   domains: ReadonlySet<Domain>;
   canAct: CanAct;
-  unsupported: boolean;
-  vagueAction: boolean;
+  scope: "known" | "unsupported" | "vague";
   lastDuration: string | null;
   stopsTimer: boolean;
   audioOp: AudioActionName | null;
@@ -404,12 +403,13 @@ export function analyze(
       negation.whole || asksOrReports
         ? { kind: "no" }
         : { kind: "yes", except: negation.operations },
-    unsupported,
-    vagueAction:
-      domains.size === 0 &&
-      !unsupported &&
-      (OPERATION_VERB.test(t) ||
-        (REFERS_BACK.test(t) && ENDS_AS_REQUEST.test(end))),
+    scope: unsupported
+      ? "unsupported"
+      : domains.size === 0 &&
+          (OPERATION_VERB.test(t) ||
+            (REFERS_BACK.test(t) && ENDS_AS_REQUEST.test(end)))
+        ? "vague"
+        : "known",
     lastDuration: durations.at(-1) ?? null,
     stopsTimer: CANCEL_WORD.test(affirmative),
     audioOp: domains.has("audio") ? audioOperation(affirmative) : null,

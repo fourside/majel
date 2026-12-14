@@ -7,6 +7,7 @@ import { admitWithoutGate } from "../services/gate.ts";
 import { receiptValue, type Settled } from "./receipt.ts";
 import { createSensorFeed } from "../services/sensors.ts";
 import { alarmTimer } from "../services/timer.ts";
+import { createWeather } from "../services/weather.ts";
 
 let roomFile = "";
 const room = createSensorFeed({
@@ -18,6 +19,7 @@ const kitchenTimer = alarmTimer(() => {});
 const full = capabilitiesFor("full", {
   sensors: room.current,
   timer: kitchenTimer,
+  weather: createWeather({ fetch: () => Promise.reject(new Error("offline")) }),
 });
 
 async function roomReads(file: object): Promise<string> {

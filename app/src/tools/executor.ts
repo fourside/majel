@@ -1,9 +1,4 @@
-import {
-  forecastSummary,
-  getForecast,
-  getWeather,
-  resolvePlace,
-} from "../services/weather.ts";
+import { forecastSummary, type Weather } from "../services/weather.ts";
 import type { Sensors } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import type { Timer } from "../services/timer.ts";
@@ -21,6 +16,7 @@ const done = (changed: boolean, spoken: string): Settled => ({
 export interface World {
   sensors(): Sensors;
   timer: Timer;
+  weather: Weather;
 }
 
 async function execute(a: Authorized, world: World): Promise<Settled> {
@@ -30,10 +26,12 @@ async function execute(a: Authorized, world: World): Promise<Settled> {
   const c = a.command;
   switch (c.kind) {
     case "get_weather": {
-      const resolved = await resolvePlace(c.place ?? undefined);
+      const resolved = await world.weather.resolvePlace(c.place ?? undefined);
       if (!resolved.ok) return { kind: "ask", question: resolved.ask };
-      const now = await getWeather(resolved.place);
-      const days = await getForecast(resolved.place).catch(() => []);
+      const now = await world.weather.getWeather(resolved.place);
+      const days = await world.weather
+        .getForecast(resolved.place)
+        .catch(() => []);
       return {
         kind: "read",
         of: "weather",

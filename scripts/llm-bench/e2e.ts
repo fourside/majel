@@ -11,6 +11,7 @@ const { parseConfig } = await import("../../app/src/config.ts");
 const { NEW_CONVERSATION, record } = await import("../../app/src/services/conversation.ts");
 const { capabilitiesFor } = await import("../../app/src/tools/executor.ts");
 const { alarmTimer } = await import("../../app/src/services/timer.ts");
+const { createWeather } = await import("../../app/src/services/weather.ts");
 const config = parseConfig(process.env);
 const provider = providerFor(config.llm);
 const chatOptions = chatOptionsFor(config);
@@ -18,6 +19,7 @@ const timer = alarmTimer(() => {});
 const capabilities = capabilitiesFor("full", {
   sensors: () => ({ reading: null, lightHistory: [] }),
   timer,
+  weather: createWeather(),
 });
 
 const turns = [

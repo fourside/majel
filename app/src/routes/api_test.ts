@@ -4,6 +4,7 @@ import { createApiRoutes } from "./api.ts";
 import { capabilitiesFor } from "../tools/executor.ts";
 import { createDisplay } from "../services/display.ts";
 import { alarmTimer } from "../services/timer.ts";
+import { createWeather } from "../services/weather.ts";
 import {
   type LlmSession,
   type LocalSessionRequest,
@@ -15,15 +16,20 @@ function voiceRoutes(answer: (req: LocalSessionRequest) => Promise<string>) {
   const requests: LocalSessionRequest[] = [];
   const phases: string[] = [];
   const room = () => ({ reading: null, lightHistory: [] });
+  const weather = createWeather({
+    fetch: () => Promise.reject(new Error("offline")),
+  });
   const routes = createApiRoutes({
     capabilities: capabilitiesFor("full", {
       sensors: room,
       timer: alarmTimer(() => {}),
+      weather,
     }),
     sensors: room,
     display: createDisplay({ write: async () => {}, read: async () => null }),
     now: Date.now,
     spritesDir: "/nonexistent",
+    weather,
     provider: {
       kind: "local",
       start: (req): LlmSession => {
