@@ -2470,6 +2470,18 @@ test("turn result > a lookup that has to ask where still says what it read", asy
   );
 });
 
+test("turn result > a request about a household appliance MAJEL lacks is declined next to the part it can answer", async () => {
+  assert.deepEqual(
+    await turnOf(
+      "音楽は止めないで、換気扇を止めて",
+      {},
+      [say("わかりました。")],
+      RG,
+    ),
+    { reply: `わかりました。${OTHER_DECLINED_NOTE}`, outcome: "answered" },
+  );
+});
+
 test("turn result > the decline notes follow every reply to the request, however the turn ends", async () => {
   assert.deepEqual(
     await turnOf(
