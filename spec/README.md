@@ -9,7 +9,7 @@
 
 | モデルの部分 | 実装 |
 | --- | --- |
-| `voice` | `voice/listener.py`（`post_phase`、`ask_app` の 60 秒の打ち切り、フォローアップ） |
+| `voice` | `voice/listener.py`（`show_phase`、`ask_app` の 60 秒の打ち切り、フォローアップ） |
 | `pending`、`history`、`chatSucceeds` / `chatFails` | `app/src/routes/api.ts` の `createApiRoutes()` の `/api/voice`（閉包の `conversation` と `record()`）と `/api/voice/phase`、`app/src/services/llm.ts` の `chat()`、`app/src/services/conversation.ts` の `record()` |
 | `ui`、`reduce`、`uiCloses` | `app/ui/voice.ts` の `reduce`（`ui.view` と `asked` / `transcript` / `response` は `Voice` の各 view、`closeIn` は返す `closeAfterMs`）と `voiceDriver` のタイマー、`app/ui/ws.ts` の `handleWsMessage` |
 

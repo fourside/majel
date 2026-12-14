@@ -145,3 +145,22 @@ test("memoryContext > labelled as reference, not instructions, capped, and reada
   assert.equal(JSON.stringify(ctx).includes("あ"), false);
   assert.equal(memoryContext([]), null);
 });
+
+test("memory > the revision moves only when a write changes something", () => {
+  const store = new MemoryStore(":memory:");
+  const r0 = store.revision();
+  assert.equal(store.remove(999), false);
+  assert.equal(store.update(999, note("x")), null);
+  assert.equal(store.revision(), r0);
+  store.add(note("x"));
+  assert.equal(store.revision(), r0 + 1);
+});
+
+test("memory > the version moves when a memory expires, with no write", () => {
+  let now = new Date("2026-12-14T00:00:00.000Z");
+  const store = new MemoryStore(":memory:", () => now);
+  store.add(note("x", "2026-12-15T00:00:00.000Z"));
+  const before = store.version();
+  now = new Date("2026-12-15T00:00:00.000Z");
+  assert.notEqual(store.version(), before);
+});

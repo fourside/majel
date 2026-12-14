@@ -235,7 +235,6 @@ export interface ModelReply {
 export type ToolChoice = "auto" | "none" | "required";
 
 export interface LlmSession {
-  /** toolChoice "none": このターンはツールを呼ばせない（ツール定義はプロンプトに残すのでキャッシュは崩れない） */
   next(opts?: { toolChoice?: ToolChoice }): Promise<ModelReply>;
   addToolResults(dispositions: Disposition[]): void;
 }
@@ -284,7 +283,6 @@ type Verdict =
   | Omit<Extract<GateDecision, { allow: true }>, "authorized">
   | Extract<GateDecision, { allow: false }>;
 
-/** 評価・デバッグ用に、1 ターンの中で起きたことを順に通知する */
 export type TraceEvent =
   | {
       type: "route";
@@ -292,7 +290,6 @@ export type TraceEvent =
       allowed: ToolName[];
       domains: Domain[];
     }
-  /** このターンにモデルへ渡した記憶の件数と文字数（中身は残さない） */
   | { type: "memory"; count: number; chars: number }
   | { type: "proposal"; name: string; args: unknown }
   | { type: "fastpath"; parsed: Parsed }
@@ -331,19 +328,9 @@ const CONSOLE_LOG: Log = {
 export const SILENT_LOG: Log = { info: () => {}, warn: () => {} };
 
 export interface ChatOptions {
-  /** LLM の前に意図を判定する（雑談はツールなし、対象外・対象不明はモデルを呼ばずに返す） */
   router?: boolean;
-  /** LLM が提案した操作を、発話に根拠があるときだけ実行する */
   gate?: boolean;
-  /**
-   * 決定的な高速パス（hassil）。発話全体が文法に一致したら、LLM を呼ばずに共通の Gate を通して実行する。
-   * 一致しない・Gate が通さない・照合器の失敗なら、いつもの経路（Router / LLM）に進む
-   */
   fastPath?: Parser;
-  /**
-   * LLM が提案した操作を、Gate の後で判定器に確かめる（verifier.ts）。受け入れたときだけ実行し、
-   * 拒否・保留・エラー・時間切れは実行しない（fail closed）。高速パスの全文一致には使わない
-   */
   verifier?: SemanticVerifier;
   verifierTimeoutMs?: number;
   abandoned?: AbortSignal;

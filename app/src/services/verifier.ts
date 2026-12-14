@@ -13,7 +13,6 @@ export interface VerificationResult {
   decision: Decision;
   backend: string;
   latencyMs: number;
-  /** 判定器の生の答え（診断用。認可には使わない） */
   raw?: string;
 }
 
@@ -50,7 +49,6 @@ const SYSTEM = `あなたは音声アシスタントの判定係です。利用�
 - 判断できない場合は「わからない」
 「はい」「いいえ」「わからない」のどれか一語だけで答えてください。`;
 
-/** 判定器の答えを判定にする。はっきり「はい」と言ったときだけ accept */
 export function parseDecision(text: string): Decision {
   const t = text.normalize("NFKC").trim();
   if (/^(はい|yes)/i.test(t)) return "accept";
@@ -98,7 +96,6 @@ export function llamaVerifier(url: string, name = "llama"): SemanticVerifier {
   };
 }
 
-/** 判定器を時間を区切って呼ぶ。エラーや時間切れは abstain（実行しない側） */
 export async function verifyWithTimeout(
   verifier: SemanticVerifier,
   input: VerificationInput,

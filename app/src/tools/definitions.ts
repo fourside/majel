@@ -25,12 +25,7 @@ export interface ToolSpec {
 }
 
 interface RegistryEntry extends ToolSpec {
-  /**
-   * read: 情報を取ってくる（結果の解釈をモデルに任せる）。
-   * action: 家の状態を変える。成功時の結果文（result）はそのまま読み上げられる文にする
-   */
   readonly kind: "read" | "action";
-  /** 何についてのツールか（意図の判定と実行前の確認で、発話の内容と突き合わせる） */
   readonly domain: Domain;
 }
 
@@ -241,10 +236,6 @@ export function validateArgs(
   return { ok: true, args };
 }
 
-/**
- * モードごとの能力の集合。read-only は読み取りだけ: 時刻（副作用なし）、室内環境（センサーの最新値を読む
- * だけ）、天気（Open-Meteo に場所の名前と座標を送って読む。家の中の状態は変えない）
- */
 export function toolsFor(mode: Mode): readonly ToolDefinition[] {
   return mode === "full"
     ? toolDefinitions

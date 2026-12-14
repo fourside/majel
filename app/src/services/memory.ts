@@ -131,10 +131,6 @@ export class MemoryStore {
     )`);
   }
 
-  /**
-   * 記憶が変わるたびに増える番号（別のプロセス、たとえば CLI の書き込みでも増える）。
-   * 会話の状態はこれが変わったら捨てる（訂正・削除した記憶から作った返事が履歴から戻らない）
-   */
   revision(): number {
     const r = this.db
       .prepare("select value from meta where key = 'revision'")
@@ -142,10 +138,6 @@ export class MemoryStore {
     return Number(r.value);
   }
 
-  /**
-   * 会話の状態が前提にしている記憶の版: 書き込みの revision と、期限を過ぎた記憶の数。
-   * 期限が切れた記憶から作った返事も、書き込みと同じく履歴から捨てる
-   */
   version(): MemoryVersion {
     const { n } = this.db
       .prepare(
@@ -155,7 +147,6 @@ export class MemoryStore {
     return `${this.revision()}:${Number(n)}` as MemoryVersion;
   }
 
-  /** 書き込みと revision の更新を 1 つのトランザクションで行う（何も変わらなければ revision はそのまま） */
   private write<T>(f: () => T): T {
     this.db.exec("begin immediate");
     try {
