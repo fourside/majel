@@ -1,3 +1,9 @@
+import {
+  type Mode,
+  type ToolDefinition,
+  toolsFor,
+} from "../tools/definitions.ts";
+
 interface Phrase {
   re: RegExp;
   reply: string | null;
@@ -65,4 +71,38 @@ export function socialReply(text: string): string | null {
 export function endsConversation(text: string): boolean {
   const found = phrasesOf(text);
   return found !== null && found.some((p) => p.ends);
+}
+
+const CAN_DO: Record<ToolDefinition["domain"], string> = {
+  weather: "天気",
+  time: "時刻",
+  environment: "部屋の温度や湿度",
+  timer: "タイマーのセットや取り消し",
+  audio: "音の停止や再開",
+};
+
+export function capabilityWords(
+  mode: Mode,
+  kind: ToolDefinition["kind"],
+): string[] {
+  const domains = toolsFor(mode)
+    .filter((t) => t.kind === kind)
+    .map((t) => t.domain);
+  return [...new Set(domains)].map((d) => CAN_DO[d]);
+}
+
+const ASKS_CAPABILITIES =
+  /(?:何|なに|どんな(?:こと)?|どういう(?:こと)?)が(?:でき|出来)|(?:でき|出来)ること/;
+
+export function asksCapabilities(text: string): boolean {
+  return ASKS_CAPABILITIES.test(text.normalize("NFKC").replace(/\s+/g, ""));
+}
+
+export function capabilityReply(mode: Mode): string {
+  const reads = capabilityWords(mode, "read");
+  const actions = capabilityWords(mode, "action");
+  return [
+    `${reads.join("、")}をお答えできます。`,
+    ...(actions.length > 0 ? [`${actions.join("、")}もできます。`] : []),
+  ].join("");
 }
