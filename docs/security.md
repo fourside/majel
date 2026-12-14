@@ -6,7 +6,11 @@
 
 - 名前空間の既定は全拒否（`default-deny`）。以下で各 Pod に必要なものだけを開ける
 - **app Pod**（app・llm・sensors・voice）
-  - 受信: ダッシュボードと API の 3000（キオスクは NodePort 30000 から、LAN のブラウザ）。`/api/voice` と `/api/voice/phase` は loopback（同じ Pod の voice）からだけ
+  - 受信: ダッシュボードと API の 3000 は Pi 本体（キオスク）からだけ。LAN には開かない（2026-12-15）
+    - Service は NodePort 30000 に `externalTrafficPolicy: Local` を付ける。こうすると LAN からの接続は送り元の IP のまま Pod に届き、Pi 本体からの接続（キオスクの `localhost:30000`）は `cni0` の `10.42.0.1` から届く。NetworkPolicy は 3000 番を `10.42.0.1/32` からだけ受ける
+    - `Local` を外すと、LAN からの接続も SNAT で `10.42.0.1` になり、この制限は効かなくなる（2026-12-15 に Pi で確認）
+    - `ALLOWED_HOSTS` は既定（localhost、127.0.0.1、[::1]）だけ。LAN の名前（IP、`majel.local`）では Host の検査でも 403
+    - `/api/voice` と `/api/voice/phase` は loopback（同じ Pod の voice）からだけ
   - 送信: DNS と、インターネットへの HTTPS（443）だけ（Gemini、Open-Meteo）。プライベートアドレスの範囲を除いているので、app が乗っ取られても LAN の他の機械には届かない
 - **OpenTelemetry collector**
   - 受信: なし
