@@ -18,10 +18,12 @@ function majel(env: Record<string, string> = {}) {
   let backlight: number | null = null;
   let sensorsFile = "";
   let clock = T0;
+  let broken = false;
   const built = createApp(config, {
     provider: providerFor(config.llm),
     backlight: {
       write: async (raw) => {
+        if (broken) throw new Error("EIO: backlight");
         writes.push(raw);
         backlight = raw;
       },
@@ -38,6 +40,9 @@ function majel(env: Record<string, string> = {}) {
     },
     setClock: (ms: number) => {
       clock = ms;
+    },
+    breakBacklight: (isBroken: boolean) => {
+      broken = isBroken;
     },
   };
 }
@@ -300,8 +305,8 @@ test("memory > no HTTP route can list, add, change or delete memories", async ()
   }
 });
 
-test("display > no proposal of any name or arguments the model makes over /api/voice turns the screen off", async () => {
-  const built = majel();
+test("display > no proposal of any name or arguments the local model makes over /api/voice writes to the backlight", async () => {
+  const built = majel({ LLM_PROVIDER: "local" });
   const names = [
     ...toolDefinitions.map((t) => t.name),
     "set_display",
@@ -313,20 +318,37 @@ test("display > no proposal of any name or arguments the model makes over /api/v
     name: "cancel_timer",
     args: {},
   };
-  mock.method(globalThis, "fetch", async (_url: string, init?: RequestInit) =>
-    Response.json({
-      candidates: [
+  let modelCalls = 0;
+  let toolRounds = 0;
+  mock.method(globalThis, "fetch", async (url: string, init?: RequestInit) => {
+    if (new URL(url).origin !== "http://127.0.0.1:8081")
+      return new Response("offline", { status: 503 });
+    modelCalls++;
+    const answered = String(init?.body).includes('"role":"tool"');
+    if (answered) toolRounds++;
+    return Response.json({
+      choices: [
         {
-          content: {
-            role: "model",
-            parts: String(init?.body).includes("functionResponse")
-              ? [{ text: "はい" }]
-              : [{ functionCall: proposal }],
-          },
+          finish_reason: "stop",
+          message: answered
+            ? { content: "はい" }
+            : {
+                content: null,
+                tool_calls: [
+                  {
+                    id: "c1",
+                    type: "function",
+                    function: {
+                      name: proposal.name,
+                      arguments: JSON.stringify(proposal.args),
+                    },
+                  },
+                ],
+              },
         },
       ],
-    }),
-  );
+    });
+  });
   await fc.assert(
     fc.asyncProperty(
       fc.oneof(fc.constantFrom(...names), fc.string()),
@@ -350,16 +372,7 @@ test("display > no proposal of any name or arguments the model makes over /api/v
       async (name, args) => {
         proposal = { name, args };
         await built.app.request(postVoice({ text: "画面を消して" }));
-        const res = await built.app.request(
-          req("/api/voice/phase", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ phase: "done" }),
-          }),
-        );
-        return (
-          (await res.json()).displayOn === true && !built.writes.includes(0)
-        );
+        return built.writes.length === 0;
       },
     ),
     { numRuns: 100 },
@@ -367,6 +380,9 @@ test("display > no proposal of any name or arguments the model makes over /api/v
   proposal = { name: "cancel_timer", args: {} };
   await built.app.request(postVoice({ text: "タイマーを止めて" }));
   mock.restoreAll();
+  assert.ok(modelCalls >= 100, `the model was asked ${modelCalls} times`);
+  assert.ok(toolRounds > 0, "some proposals ran and came back to the model");
+  assert.deepStrictEqual(built.writes, []);
 });
 
 const post = (built: ReturnType<typeof majel>, path: string, body: unknown) =>
@@ -495,5 +511,35 @@ test("display > the backlight follows a fresh light reading, and holds when the 
     stop();
   } finally {
     mock.timers.reset();
+  }
+});
+
+test("server > a failing backlight write in the background loops is logged, never an unhandled rejection, and the next rounds (schedule and light) write again", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => void unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  const logged = mock.method(console, "error", () => {});
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const built = majel();
+    built.writeSensors({ ...reading, light: 5 });
+    built.breakBacklight(true);
+    const stop = built.start();
+    await settled();
+    mock.timers.tick(30_000);
+    await settled();
+    await settled();
+    assert.deepStrictEqual(unhandled, []);
+    assert.ok(logged.mock.callCount() >= 2);
+    assert.deepStrictEqual(built.writes, []);
+    built.breakBacklight(false);
+    mock.timers.tick(30_000);
+    await settled();
+    assert.deepStrictEqual(built.writes, [255, 64]);
+    stop();
+  } finally {
+    mock.timers.reset();
+    logged.mock.restore();
+    process.off("unhandledRejection", onUnhandled);
   }
 });

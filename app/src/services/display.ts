@@ -110,14 +110,17 @@ export interface DisplayController {
 
 export function createDisplay(backlight: Backlight): DisplayController {
   let display: Display = LIT;
-  let writing = Promise.resolve();
+  let writing: Promise<void> = Promise.resolve();
   return {
     current: () => display,
     dispatch(event) {
-      display = displayAfter(display, event);
-      const raw = rawBacklight(display);
-      writing = writing.then(() => backlight.write(raw));
-      return writing;
+      const applied = writing.then(async () => {
+        const next = displayAfter(display, event);
+        await backlight.write(rawBacklight(next));
+        display = next;
+      });
+      writing = applied.catch(() => {});
+      return applied;
     },
     async brightness() {
       const raw = await backlight.read();

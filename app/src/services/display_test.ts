@@ -185,3 +185,29 @@ test("display > brightness accepts only a number from 0 to 100", () => {
   for (const bad of [-1, 101, NaN, Infinity, "50", null, undefined])
     assert.equal(parsePercent(bad), null, String(bad));
 });
+
+test("display > a failed backlight write is reported to its caller, leaves the state as last written, and the next event writes normally", async () => {
+  const writes: number[] = [];
+  let failNext = false;
+  const display = createDisplay({
+    write: async (raw) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error("EIO");
+      }
+      writes.push(raw);
+    },
+    read: async () => null,
+  });
+  await display.dispatch({ kind: "power", on: false });
+  failNext = true;
+  await assert.rejects(display.dispatch({ kind: "power", on: true }), /EIO/);
+  assert.deepEqual(display.current(), { power: "off" });
+  await display.dispatch({ kind: "power", on: true });
+  assert.deepEqual(display.current(), {
+    power: "on",
+    brightness: 100,
+    mode: { kind: "auto" },
+  });
+  assert.deepEqual(writes, [0, 255]);
+});

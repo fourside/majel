@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { parseConfig } from "./config.ts";
 
@@ -51,19 +52,86 @@ test("config > the assistant is full by default, read-only on request, and anyth
   );
 });
 
-test("config > the production environment parses to what the app ran with before", () => {
-  const config = parseConfig({
-    PORT: "3000",
-    TZ: "Asia/Tokyo",
-    ALLOWED_HOSTS: "192.168.10.131,majel,majel.local",
-    GEMINI_API_KEY: "k",
-    LLM_PROVIDER: "local",
-    LOCAL_LLM_URL: "http://127.0.0.1:8081",
-    LLM_ROUTER: "on",
-    LLM_GATE: "on",
-    FASTPATH_CMD:
-      "/opt/fastpath/venv/bin/python -I /opt/fastpath/parse.py --serve",
-  });
+const k8s = (file: string) =>
+  readFileSync(new URL(`../../k8s/base/${file}`, import.meta.url), "utf8");
+
+const unquoted = (value: string) => value.trim().replace(/^"(.*)"$/, "$1");
+
+function blockAfter(lines: string[], start: number): string[] {
+  const indent = lines[start]!.search(/\S/);
+  const end = lines.findIndex(
+    (l, i) => i > start && l.trim() !== "" && l.search(/\S/) <= indent,
+  );
+  return lines.slice(start + 1, end === -1 ? undefined : end);
+}
+
+function configMapData(yaml: string): Map<string, Record<string, string>> {
+  const lines = yaml.split("\n");
+  const name = unquoted(
+    blockAfter(lines, lines.indexOf("metadata:"))
+      .find((l) => l.trim().startsWith("name:"))!
+      .split(":")[1]!,
+  );
+  const data = Object.fromEntries(
+    blockAfter(lines, lines.indexOf("data:"))
+      .filter((l) => l.trim() !== "")
+      .map((l) => {
+        const [key, ...value] = l.trim().split(":");
+        return [key!, unquoted(value.join(":"))];
+      }),
+  );
+  return new Map([[name, data]]);
+}
+
+function containerEnv(
+  yaml: string,
+  container: string,
+  configMaps: Map<string, Record<string, string>>,
+): Record<string, string> {
+  const lines = yaml.split("\n");
+  const own = blockAfter(
+    lines,
+    lines.findIndex((l) => l.trim() === `- name: ${container}`),
+  );
+  const env: Record<string, string> = {};
+  const envAt = own.findIndex((l) => l.trim() === "env:");
+  let current: string | null = null;
+  for (const line of blockAfter(own, envAt)) {
+    const t = line.trim();
+    if (t.startsWith("- name:")) current = unquoted(t.slice(7));
+    else if (current && t.startsWith("value:"))
+      env[current] = unquoted(t.slice(6));
+    else if (current && t === "valueFrom:") env[current] = "secret-from-k8s";
+  }
+  const fromAt = own.findIndex((l) => l.trim() === "envFrom:");
+  for (const line of blockAfter(own, fromAt)) {
+    const t = line.trim();
+    if (!t.startsWith("name:")) continue;
+    const data = configMaps.get(unquoted(t.slice(5)));
+    assert.ok(data, `config map ${t}`);
+    Object.assign(env, data);
+  }
+  return env;
+}
+
+test("config > the production manifests parse to what the app ran with before", () => {
+  const env = containerEnv(
+    k8s("app-deployment.yaml"),
+    "app",
+    configMapData(k8s("configmap.yaml")),
+  );
+  assert.deepEqual(Object.keys(env).sort(), [
+    "ALLOWED_HOSTS",
+    "FASTPATH_CMD",
+    "GEMINI_API_KEY",
+    "LLM_GATE",
+    "LLM_PROVIDER",
+    "LLM_ROUTER",
+    "LOCAL_LLM_URL",
+    "PORT",
+    "TZ",
+  ]);
+  const config = parseConfig(env);
   assert.deepEqual(config, {
     port: 3000,
     llm: { provider: "local", url: "http://127.0.0.1:8081", memoryDb: null },

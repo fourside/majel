@@ -109,21 +109,27 @@ export function createApp(config: Config, deps: AppDeps) {
       : display.dispatch({ kind: "lux", lux, at: now });
   };
 
+  const inBackground = (label: string, work: () => Promise<void>) => () => {
+    work().catch((e) => console.error(`[${label}] failed:`, e));
+  };
+  const pollSensors = inBackground("sensors", () => sensors.poll());
+  const nightTick = inBackground("display", () =>
+    followNight(new Date(deps.now())),
+  );
+  const lightTick = inBackground("auto-brightness", followLight);
+
   const start = (): (() => void) => {
     console.log(
       `Sensor service started (polling every ${config.sensorPollIntervalMs / 1000}s)`,
     );
-    void sensors.poll();
+    pollSensors();
     console.log("[display] Scheduler started");
-    void followNight(new Date(deps.now()));
+    nightTick();
     console.log("[auto-brightness] Started");
     const timers = [
-      setInterval(() => void sensors.poll(), config.sensorPollIntervalMs),
-      setInterval(
-        () => void followNight(new Date(deps.now())),
-        SCHEDULE_INTERVAL_MS,
-      ),
-      setInterval(() => void followLight(), LUX_INTERVAL_MS),
+      setInterval(pollSensors, config.sensorPollIntervalMs),
+      setInterval(nightTick, SCHEDULE_INTERVAL_MS),
+      setInterval(lightTick, LUX_INTERVAL_MS),
     ];
     return () => timers.forEach(clearInterval);
   };
