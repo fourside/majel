@@ -2589,6 +2589,11 @@ test("chat > what the user said not to stop or pause stays negated, whatever fol
     ["止めなくていいよ、いったん置いといて", "pause_audio"],
     ["音楽は止めないで、いったん静かにして", "pause_audio"],
     ["音楽は止めないでね、あとで続きを聞くから一旦メモして", "pause_audio"],
+    ["音を消してほしくない", "stop_audio"],
+    ["音楽消してほしくない", "stop_audio"],
+    ["音楽を消してはいけない", "stop_audio"],
+    ["音楽を止めるな", "stop_audio"],
+    ["タイマー止めちゃだめ", "cancel_timer"],
   ] as const)
     assert.deepEqual(await ranFor(text, [tool]), [], `${text} ${tool}`);
 });

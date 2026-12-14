@@ -22,7 +22,6 @@ test("analyze > stop, pause and resume are told apart, from what follows a corre
     ["もう聞かないから音楽終わりにして", "stop_audio"],
     ["さっきの続き流して", "resume_audio"],
     ["音楽止めて", "stop_audio"],
-    ["音消して", "stop_audio"],
     ["音止めて", "stop_audio"],
     ["一時停止じゃなくて、完全に止めて", "stop_audio"],
     ["止めないで、むしろ一時停止して", "pause_audio"],
@@ -31,18 +30,42 @@ test("analyze > stop, pause and resume are told apart, from what follows a corre
     assert.equal(analyze(text).audioOp, op, text);
 });
 
-test("analyze > only a bare 「音消して」 is about the sound playing; another thing's sound or a refusal is not", () => {
+test("analyze > another thing's sound is not the sound playing", () => {
   for (const text of [
-    "音消してほしくない",
-    "音消してはいけない",
     "着信音消して",
     "ゲームの音消して",
     "アラームの音消して",
     "タイマーの音消して",
     "音と映像",
-    "音消すな",
   ])
     assert.equal(analyze(text).audioOp, null, text);
+});
+
+test("analyze > 「〜てほしくない」, 「〜てはいけない」 and 「〜るな」 refuse, with or without a particle or 音楽", () => {
+  for (const text of [
+    "音消してほしくない",
+    "音を消してほしくない",
+    "音楽消してほしくない",
+    "音楽を消してはいけない",
+    "音楽を止めてほしくない",
+    "音楽を止めるな",
+    "音楽消すな",
+    "音楽止めたらだめ",
+    "タイマー止めちゃだめ",
+  ])
+    assert.equal(analyze(text).canAct.kind, "no", text);
+});
+
+test("analyze > 「音消して」 is about the sound playing however the request ends", () => {
+  for (const text of [
+    "音消して",
+    "音消して。",
+    "音消してくれる？",
+    "音消してよ",
+    "ねえ、音消して",
+    "音けして",
+  ])
+    assert.equal(analyze(text).audioOp, "stop_audio", text);
 });
 
 test("analyze > cancelling the timer needs words for it; 'never mind' after a timer is one", () => {
