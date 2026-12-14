@@ -58,8 +58,9 @@ const OPERATION_VERB =
 const CONTINUATION_WORD = /もっと|やっぱり|さっきの|それ|戻して|元に|続き/;
 const REFERS_BACK = /^(それ|あれ|これ)|いつもの|例の/;
 const SCREEN_FOLLOW_UP =
-  /もっと|やっぱり|つけ(て|と)|(消|け)し(て|と)|消したまま|オン|オフ|戻して|元に/;
-const ALARM = /アラーム|目覚まし/;
+  /もっと|やっぱり|つけ(て|と)|(?<!取り?|とり)(消|け)し(て|と)|消したまま|オン|オフ|戻して|元に/;
+const NOT_THE_SCREEN =
+  /音|BGM|歌|ミュージック|アラーム|目覚まし|めざまし|鳴っ|キャンセル|やめ|停止|静か|小さく|もう|それ|あれ|これ/;
 const ENDS_AS_REQUEST =
   /(て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい|ね|よ|な)?か?$|(といて|とい|ておいて|お願い|おねがい|頼む|たのむ|にして|して|できる|られる)$/;
 const ENDS_AS_CLEAR_REQUEST =
@@ -283,8 +284,8 @@ const continuesPrevious = (t: string) =>
 
 const canOnlyMeanTheScreen = (t: string) =>
   SCREEN_FOLLOW_UP.test(t) &&
+  !NOT_THE_SCREEN.test(t) &&
   !BARE_STOP.test(t) &&
-  !ALARM.test(t) &&
   !MISSING_FEATURE.test(t);
 
 function isPlayRequest(t: string, said: readonly Domain[]): boolean {
@@ -363,6 +364,7 @@ function directReadOf(
 function audioOperation(affirmative: string): AudioActionName | null {
   return AUDIO_OP_WORDS.find(([, re]) => re.test(affirmative))?.[0] ?? null;
 }
+
 
 export function analyze(
   text: string,

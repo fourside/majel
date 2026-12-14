@@ -180,6 +180,40 @@ test("plan > a follow-up to a declined screen request is declined too; without t
   });
 });
 
+test("plan > after a declined screen request, a follow-up about sound, alarms, cancelling or stopping routes as it would without the decline", () => {
+  const screen = { declinedScreen: true };
+  for (const text of [
+    "音消して",
+    "音オフ",
+    "BGM消して",
+    "歌消して",
+    "ミュージック消して",
+    "めざまし消して",
+    "鳴ってるの消して",
+    "もう消して",
+    "それ消して",
+    "取り消して",
+    "やっぱりやめといて",
+    "やっぱりキャンセル",
+    "やっぱり停止",
+    "もっと静かに",
+    "もっと小さく",
+  ]) {
+    assert.equal(
+      analyze(text, { ...NO_PREVIOUS, ...screen }).declinesScreen,
+      false,
+      text,
+    );
+    for (const mode of ["full", "read-only"] as const)
+      for (const router of [true, false])
+        assert.deepEqual(
+          planOf(text, screen, mode, router),
+          planOf(text, {}, mode, router),
+          `${text} ${mode} ${router}`,
+        );
+  }
+});
+
 test("plan > an action with no target asks back; after an action it follows that action", () => {
   for (const text of [
     "あれ消して",
