@@ -86,14 +86,14 @@ export function freshLux({ reading }: Sensors, now: number): number | null {
 
 export type Room =
   | { kind: "unread" }
-  | { kind: "stale"; at: Instant }
+  | { kind: "stale" }
   | { kind: "fresh"; reading: Reading };
 
 export function roomAt({ reading }: Sensors, now: number): Room {
   if (reading === null) return { kind: "unread" };
-  return now - msOf(reading.at) <= READING_MAX_AGE_MS
+  return Math.abs(now - msOf(reading.at)) <= READING_MAX_AGE_MS
     ? { kind: "fresh", reading }
-    : { kind: "stale", at: reading.at };
+    : { kind: "stale" };
 }
 
 export interface SensorFeed {

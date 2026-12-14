@@ -20,7 +20,7 @@ const room = createSensorFeed({
   onReport: () => {},
 });
 const LAST_READING_MS = Date.parse("2026-12-14T10:01:00+09:00");
-let clock = LAST_READING_MS;
+let clock = 0;
 const kitchenTimer = alarmTimer(() => {});
 const full = capabilitiesFor("full", {
   room: () => roomAt(room.current(), clock),
@@ -28,7 +28,11 @@ const full = capabilitiesFor("full", {
   weather: createWeather({ fetch: () => Promise.reject(new Error("offline")) }),
 });
 
-async function roomReads(file: object): Promise<string> {
+async function roomReads(
+  file: object,
+  at: number = LAST_READING_MS,
+): Promise<string> {
+  clock = at;
   roomFile = JSON.stringify(file);
   await room.poll();
   return JSON.stringify(
@@ -193,7 +197,7 @@ test("executor > a reading in which every sensor failed is a failure, not a read
   );
 });
 
-test("executor > a reading older than five minutes is reported as not updated, not read out", async () => {
+test("executor > a reading more than five minutes away from the clock is reported as not updated, not read out", async () => {
   const file = {
     temperature: 22.5,
     humidity: 48.1,
@@ -201,14 +205,20 @@ test("executor > a reading older than five minutes is reported as not updated, n
     light: 320.4,
     timestamp: "2026-12-14T10:01:00+09:00",
   };
-  clock = LAST_READING_MS + READING_MAX_AGE_MS;
-  assert.match(await roomReads(file), /"temperature":22.5/);
-  clock = LAST_READING_MS + READING_MAX_AGE_MS + 1;
-  assert.equal(
-    await roomReads(file),
-    '{"error":"環境センサーの値がしばらく更新されていません。"}',
+  const notUpdated =
+    '{"error":"環境センサーの値がしばらく更新されていません。"}';
+  assert.match(
+    await roomReads(file, LAST_READING_MS + READING_MAX_AGE_MS),
+    /"temperature":22.5/,
   );
-  clock = LAST_READING_MS;
+  assert.equal(
+    await roomReads(file, LAST_READING_MS + READING_MAX_AGE_MS + 1),
+    notUpdated,
+  );
+  assert.equal(
+    await roomReads(file, LAST_READING_MS - READING_MAX_AGE_MS - 1),
+    notUpdated,
+  );
 });
 
 test("parseCall > invalid arguments are rejected before anything runs", async () => {
