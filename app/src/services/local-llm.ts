@@ -1,4 +1,4 @@
-import type { LlmSession, LocalSessionRequest } from "./llm.ts";
+import type { LlmSession, LocalSessionRequest, ToolChoice } from "./llm.ts";
 import type { Transcript } from "./conversation.ts";
 import {
   type Attempt,
@@ -121,10 +121,13 @@ function toMessages(turn: Turn, index: number): Message[] {
   return [...tools, { role: "assistant", content: turn.text }];
 }
 
-export function startLocalSession(
-  { system, tools, history, utterance, memory }: LocalSessionRequest,
-  url: string,
-): LlmSession {
+function promptOf({
+  system,
+  tools,
+  history,
+  utterance,
+  memory,
+}: LocalSessionRequest) {
   const messages: Message[] = [
     { role: "system", content: system },
     ...history.flatMap(turnsOf).flatMap(toMessages),
@@ -141,21 +144,66 @@ export function startLocalSession(
       parameters: t.parameters,
     },
   }));
+  return { messages, toolSpecs };
+}
+
+function chatBody(
+  messages: Message[],
+  toolSpecs: object[],
+  toolChoice: ToolChoice,
+  maxTokens: number,
+): string {
+  return JSON.stringify({
+    model: "local",
+    messages,
+    tools: toolSpecs,
+    tool_choice: toolChoice,
+    max_tokens: maxTokens,
+    temperature: 0,
+    chat_template_kwargs: { enable_thinking: false },
+  });
+}
+
+export const WARM_TRIES = 60;
+export const WARM_WAIT_MS = 5000;
+
+export async function warmLocalSession(
+  request: LocalSessionRequest,
+  url: string,
+  wait: (ms: number) => Promise<void> = (ms) =>
+    new Promise((r) => setTimeout(r, ms)),
+): Promise<void> {
+  const { messages, toolSpecs } = promptOf(request);
+  for (let i = 1; ; i++) {
+    const res = await fetch(`${url}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: chatBody(messages, toolSpecs, "auto", 1),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    }).catch(() => null);
+    if (res?.ok) return;
+    if (i >= WARM_TRIES)
+      throw new Error(`local LLM not ready: ${res ? res.status : "no answer"}`);
+    await wait(WARM_WAIT_MS);
+  }
+}
+
+export function startLocalSession(
+  request: LocalSessionRequest,
+  url: string,
+): LlmSession {
+  const { messages, toolSpecs } = promptOf(request);
   return {
     async next(opts = {}) {
       const res = await fetch(`${url}/v1/chat/completions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "local",
-          messages:
-            opts.toolChoice === "none" ? withNoToolHint(messages) : messages,
-          tools: toolSpecs,
-          tool_choice: opts.toolChoice ?? "auto",
-          max_tokens: MAX_TOKENS,
-          temperature: 0,
-          chat_template_kwargs: { enable_thinking: false },
-        }),
+        body: chatBody(
+          opts.toolChoice === "none" ? withNoToolHint(messages) : messages,
+          toolSpecs,
+          opts.toolChoice ?? "auto",
+          MAX_TOKENS,
+        ),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (!res.ok) {

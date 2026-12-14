@@ -148,6 +148,17 @@ export function systemPromptFor(mode: Mode): string {
 
 export const SYSTEM_PROMPT = systemPromptFor("full");
 
+export const WARM_UTTERANCE = "こんにちは";
+
+export function warmRequest(capabilities: Capabilities): LocalSessionRequest {
+  return {
+    system: systemPromptFor(capabilities.mode),
+    tools: capabilities.tools,
+    history: [],
+    utterance: WARM_UTTERANCE,
+  };
+}
+
 const MEASURED =
   /(\d+(?:\.\d+)?)\s*(?:℃|°C|度|%|％|パーセント|hPa|ヘクトパスカル|ルクス|lx)|(\d{1,2})\s*(?:時|:)\s*(\d{1,2})|(\d{4})\s*年|(\d{1,2})\s*月\s*(\d{1,2})\s*日/g;
 

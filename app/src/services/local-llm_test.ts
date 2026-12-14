@@ -1,6 +1,12 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { NO_TOOL_HINT, startLocalSession } from "./local-llm.ts";
+import {
+  NO_TOOL_HINT,
+  startLocalSession,
+  WARM_TRIES,
+  WARM_WAIT_MS,
+  warmLocalSession,
+} from "./local-llm.ts";
 import { toolDefinitions } from "../tools/definitions.ts";
 import type { Done } from "../tools/receipt.ts";
 
@@ -195,4 +201,41 @@ test("local LLM > strips leaked think tags from the text", async () => {
   fakeServer([{ content: "外は晴れです。</think>外は晴れです。" }]);
   const reply = await startLocalSession(request, "http://llm.test").next();
   assert.equal(reply.text, "外は晴れです。外は晴れです。");
+});
+
+test("local LLM warm-up > sends exactly what a real first round sends, asking for one token, so the server keeps that prefix cached", async () => {
+  const bodies = fakeServer([{ content: "はい。" }]);
+  const fresh = { ...request, history: [] };
+  await startLocalSession(fresh, "http://llm.test").next();
+  await warmLocalSession(fresh, "http://llm.test");
+  const [real, warm] = bodies;
+  assert.deepEqual({ ...warm, max_tokens: 0 }, { ...real, max_tokens: 0 });
+  assert.equal(warm!.max_tokens, 1);
+  mock.restoreAll();
+});
+
+test("local LLM warm-up > waits for a server that is still loading, and gives up after the last try", async () => {
+  const answers: (number | "down")[] = ["down", 503, 200];
+  let calls = 0;
+  mock.method(globalThis, "fetch", async () => {
+    const a = answers[Math.min(calls++, answers.length - 1)];
+    if (a === "down") throw new TypeError("fetch failed");
+    return new Response("{}", { status: a });
+  });
+  const waits: number[] = [];
+  const wait = async (ms: number) => {
+    waits.push(ms);
+  };
+  await warmLocalSession(request, "http://llm.test", wait);
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [WARM_WAIT_MS, WARM_WAIT_MS]);
+
+  answers.splice(0, answers.length, 503);
+  calls = 0;
+  await assert.rejects(
+    warmLocalSession(request, "http://llm.test", wait),
+    /not ready: 503/,
+  );
+  assert.equal(calls, WARM_TRIES);
+  mock.restoreAll();
 });

@@ -4,10 +4,14 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import fc from "fast-check";
 import { serve } from "@hono/node-server";
-import { toolDefinitions } from "./tools/definitions.ts";
+import { toolDefinitions, toolsFor } from "./tools/definitions.ts";
 import { parseConfig } from "./config.ts";
 import { createApp } from "./server.ts";
-import { providerFor } from "./services/llm.ts";
+import {
+  type LocalSessionRequest,
+  providerFor,
+  systemPromptFor,
+} from "./services/llm.ts";
 import { createWeather } from "./services/weather.ts";
 import type { ServerMessage } from "./messages.ts";
 import { nodePeer } from "./security.ts";
@@ -22,6 +26,7 @@ function majel(env: Record<string, string> = {}) {
   let clock = T0;
   let broken = false;
   let peer: string | undefined = "127.0.0.1";
+  const warmed: LocalSessionRequest[] = [];
   const built = createApp(config, {
     provider: providerFor(config.llm),
     backlight: {
@@ -38,9 +43,13 @@ function majel(env: Record<string, string> = {}) {
       fetch: () => Promise.reject(new Error("offline")),
     }),
     peerOf: () => peer,
+    warmLlm: async (request) => {
+      warmed.push(request);
+    },
   });
   return {
     ...built,
+    warmed,
     from: (address: string | undefined) => {
       peer = address;
     },
@@ -594,6 +603,7 @@ test("server > on a real socket the peer is the connecting address, so a request
       fetch: () => Promise.reject(new Error("offline")),
     }),
     peerOf: nodePeer,
+    warmLlm: () => Promise.resolve(),
   });
   const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
   await once(server, "listening");
@@ -607,5 +617,21 @@ test("server > on a real socket the peer is the connecting address, so a request
     assert.equal(res.status, 200);
   } finally {
     server.close();
+  }
+});
+
+test("server > on start the local model is warmed with the same system prompt and tools a real turn sends, and no history", () => {
+  for (const mode of ["full", "read-only"] as const) {
+    const built = majel({ ASSISTANT_MODE: mode });
+    const stop = built.start();
+    stop();
+    assert.equal(built.warmed.length, 1);
+    const [request] = built.warmed;
+    assert.equal(request!.system, systemPromptFor(mode));
+    assert.deepEqual(
+      request!.tools.map((t) => t.name),
+      toolsFor(mode).map((t) => t.name),
+    );
+    assert.deepEqual(request!.history, []);
   }
 });
