@@ -42,7 +42,7 @@ function fakeModels(localReply: (body: string) => string = () => "はい。") {
   const external: string[] = [];
   mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     const body = String(init.body);
-    if (url.startsWith(LOCAL_URL)) {
+    if (new URL(url).origin === LOCAL_URL) {
       local.push(body);
       return Response.json({
         choices: [{ message: { content: localReply(body) } }],
