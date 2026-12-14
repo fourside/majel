@@ -80,6 +80,9 @@ test("gate > the timer's seconds come from the user's words, whatever words the 
     ["3ぷんのタイマー", 180],
     ["1時間と30分のタイマー", 5400],
     ["0.5時間のタイマー", 1800],
+    ["1時間 と 30分のタイマー", 5400],
+    ["2時間半と10分のタイマー", 9600],
+    ["3分半と10秒のタイマー", 220],
   ] as const) {
     assert.deepEqual(authorized(text, said("3")), timer(seconds), text);
   }

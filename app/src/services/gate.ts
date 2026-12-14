@@ -1,7 +1,7 @@
 import type { Analysis } from "./intent.ts";
 import { type Command, isAction, type Proposal } from "./command.ts";
 import type { ActionName, ToolName } from "../tools/definitions.ts";
-import type { Capabilities } from "../tools/capabilities.ts";
+import { type Capabilities, isCapabilities } from "../tools/capabilities.ts";
 import { parseDuration } from "../tools/duration.ts";
 
 export interface GateContext {
@@ -12,6 +12,7 @@ export interface GateContext {
 }
 
 let mint: (command: Command) => Authorized;
+let brand: (x: unknown) => boolean;
 
 class Authorized {
   readonly #command: Command;
@@ -23,10 +24,15 @@ class Authorized {
   }
   static {
     mint = (command) => new Authorized(command);
+    brand = (x) => typeof x === "object" && x !== null && #command in x;
   }
 }
 
 export type { Authorized };
+
+export function isAuthorized(x: unknown): x is Authorized {
+  return brand(x);
+}
 
 export type GateDecision =
   | { allow: true; authorized: Authorized; rewritten?: string }
@@ -155,7 +161,8 @@ export function admitWithoutGate(
   command: Command,
   capabilities: Capabilities,
 ): Authorized | null {
-  return capabilities.tools.some((t) => t.name === command.kind)
+  return isCapabilities(capabilities) &&
+    capabilities.tools.some((t) => t.name === command.kind)
     ? mint(command)
     : null;
 }

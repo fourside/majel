@@ -9,7 +9,7 @@ import * as audioPlayer from "../services/audio-player.ts";
 import { cancelTimer, setTimer } from "../services/timer.ts";
 import { type Mode, timerMessage } from "./definitions.ts";
 import type { EnvironmentReading, Settled } from "./receipt.ts";
-import type { Authorized } from "../services/gate.ts";
+import { type Authorized, isAuthorized } from "../services/gate.ts";
 import { type Capabilities, capabilities } from "./capabilities.ts";
 
 const done = (changed: boolean, spoken: string): Settled => ({
@@ -19,6 +19,9 @@ const done = (changed: boolean, spoken: string): Settled => ({
 });
 
 async function execute(a: Authorized): Promise<Settled> {
+  if (!isAuthorized(a)) {
+    return { kind: "failed", reason: "認可されていない操作は実行しません。" };
+  }
   const c = a.command;
   switch (c.kind) {
     case "get_weather": {

@@ -118,10 +118,14 @@ const ACTION_DOMAINS: Domain[] = ["audio", "timer"];
 /** 時間の表現（言い直しでは最後のものを使う） */
 const N = "([0-9]+(?:\\.[0-9]+)?|[一二三四五六七八九十百千]+)";
 /** 「1時間15分」「1分30秒」は 1 つの時間として取る */
+const HOURS = `${N}\\s*時間(\\s*半)?`;
+const MINUTES = `${N}\\s*(分|ふん|ぷん)(\\s*半)?`;
+const SECONDS = `${N}\\s*(秒|びょう)`;
+const AND = "\\s*と?\\s*";
 const DURATION_EXPR = new RegExp(
-  `${N}\\s*時間(\\s*と?\\s*${N}\\s*(分|ふん|ぷん))?(\\s*と?\\s*${N}\\s*(秒|びょう))?半?` +
-    `|${N}\\s*(分|ふん|ぷん)(\\s*と?\\s*${N}\\s*(秒|びょう))?半?` +
-    `|${N}\\s*(秒|びょう)`,
+  `${HOURS}(${AND}${MINUTES})?(${AND}${SECONDS})?` +
+    `|${MINUTES}(${AND}${SECONDS})?` +
+    `|${SECONDS}`,
   "g",
 );
 const TIMER_STOP =

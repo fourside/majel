@@ -1691,6 +1691,8 @@ test("chat > gate: 「1時間と30分」 is one duration of 5400 seconds, and �
   for (const [text, want] of [
     ["1時間と30分のタイマーをセットして", "1時間30分"],
     ["0.5時間のタイマーをセットして", "30分"],
+    ["1時間 と 30分のタイマーをセットして", "1時間30分"],
+    ["2時間半と10分のタイマーをセットして", "2時間40分"],
   ] as const) {
     clearHistory();
     const ran: unknown[] = [];
@@ -1855,4 +1857,68 @@ test("chat > without the gate, a missing or numeric duration is invalid and noth
       JSON.stringify({ error: hint, retry: true }),
     );
   }
+});
+
+test("chat > a weather read that ran is still spoken after later proposals for it are invalid, and the timer that never ran is not claimed", async () => {
+  clearHistory();
+  const ran: string[] = [];
+  const events: TraceEvent[] = [];
+  const coordinates = {
+    text: "",
+    calls: [{ id: "b", name: "get_weather", args: { latitude: 35.5 } }],
+  };
+  const { start } = fakeProvider([
+    { text: "", calls: [{ id: "a", name: "get_weather", args: {} }] },
+    coordinates,
+    coordinates,
+  ]);
+  const reply = await chat(
+    "5分のタイマーと、天気も教えて",
+    home(async (name) => {
+      ran.push(name);
+      return weather({ location: "川崎", today: "晴れ" });
+    }),
+    start,
+    { router: true, gate: true, onEvent: (e) => events.push(e) },
+  );
+  assert.equal(reply, "川崎の今日の天気は晴れです。");
+  assert.deepEqual(ran, ["get_weather"]);
+  assert.doesNotMatch(reply, /タイマー/);
+  assert.equal(events.find((e) => e.type === "outcome")?.kind, "answered");
+});
+
+test("chat > a weather request whose proposals are only invalid ends like a gate denial", async () => {
+  clearHistory();
+  const events: TraceEvent[] = [];
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "get_weather", args: { latitude: 35.5 } }],
+    },
+  ]);
+  const reply = await chat("天気を教えて", home(noTools), start, {
+    router: true,
+    gate: true,
+    onEvent: (e) => events.push(e),
+  });
+  assert.equal(reply, GATE_DENIED_REPLY);
+  assert.equal(events.find((e) => e.type === "outcome")?.kind, "denied");
+});
+
+test("chat > gate: a gate denial and an invalid proposal share the one retry", async () => {
+  clearHistory();
+  const { start, seen } = fakeProvider([
+    { text: "", calls: [{ id: "a", name: "pause_audio", args: {} }] },
+    {
+      text: "",
+      calls: [{ id: "b", name: "stop_audio", args: { force: true } }],
+    },
+    { text: "", calls: [{ id: "c", name: "stop_audio", args: {} }] },
+  ]);
+  const reply = await chat("もう聞かないから音楽止めて", home(noTools), start, {
+    router: true,
+    gate: true,
+  });
+  assert.equal(reply, GATE_DENIED_REPLY);
+  assert.equal(seen.toolChoices.length, 2);
 });

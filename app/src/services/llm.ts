@@ -396,10 +396,11 @@ const DEFAULT_FIELDS: EnvironmentField[] = [
 const JAPANESE = /[\u3040-\u30ff\u4e00-\u9fff]/;
 
 function readsReply(attempts: Attempt[]): string | null {
-  const latest = new Map<ToolName, Attempt>();
+  const latest = new Map<ToolName, Read>();
   for (const a of attempts)
-    if (!isActionName(toolOf(a))) latest.set(toolOf(a), a);
-  const parts = [...latest.values()].map((a) => readOrFailure(a.receipt));
+    if (a.kind === "executed" && a.receipt.kind === "read")
+      latest.set(a.command.kind, a.receipt);
+  const parts = [...latest.values()].map((r) => readReply(r));
   return parts.length > 0 ? parts.join("") : null;
 }
 
