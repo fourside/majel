@@ -125,7 +125,9 @@ export function authorize(command: Proposal, ctx: GateContext): GateDecision {
         !/[0-9]|明るさ|画面|音楽|天気|温度/.test(label)
           ? label
           : null;
-      const reworded = duration.kind === "words" && duration.words !== said;
+      const reworded =
+        duration.kind !== "seconds" &&
+        !(duration.kind === "words" && duration.words === said);
       return allow(
         { kind: "set_timer", seconds, label: grounded },
         reworded || grounded !== label

@@ -1807,3 +1807,52 @@ test("chat > the next turn replays an executed timer as the seconds that ran, no
     },
   ]);
 });
+
+test("chat > gate: a numeric or missing duration from the model still sets the timer to the user's seconds", async () => {
+  for (const args of [{ duration: 3 }, {}, { label: "卵" }]) {
+    clearHistory();
+    const ran: unknown[] = [];
+    const { start } = fakeProvider([
+      { text: "", calls: [{ id: "a", name: "set_timer", args }] },
+    ]);
+    const reply = await chat(
+      "卵用に3分のタイマーをセットして",
+      home(
+        async (name, a) => (
+          ran.push([name, a]),
+          done("卵のタイマーを3分にセットしました。")
+        ),
+      ),
+      start,
+      { router: true, gate: true },
+    );
+    assert.equal(reply, "卵のタイマーを3分にセットしました。");
+    assert.deepEqual(ran, [
+      [
+        "set_timer",
+        "label" in args
+          ? { duration: "3分", label: "卵" }
+          : { duration: "3分" },
+      ],
+    ]);
+  }
+});
+
+test("chat > without the gate, a missing or numeric duration is invalid and nothing runs", async () => {
+  for (const [args, hint] of [
+    [{}, "duration を指定してください。"],
+    [{ duration: 3 }, "duration は string で指定してください。"],
+  ] as const) {
+    clearHistory();
+    const { start, seen } = fakeProvider([
+      { text: "", calls: [{ id: "a", name: "set_timer", args }] },
+      { text: "何分にしますか？", calls: [] },
+    ]);
+    const reply = await chat("3分のタイマー", home(noTools), start);
+    assert.equal(reply, "何分にしますか？");
+    assert.equal(
+      seen.toolResults[0]![0]!.result,
+      JSON.stringify({ error: hint, retry: true }),
+    );
+  }
+});

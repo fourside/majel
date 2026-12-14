@@ -36,7 +36,11 @@ test("parseCall > a model's tool call becomes a typed proposal or an invalid res
     kind: "proposal",
     proposal: { kind: "get_environment", fields: "default" },
   });
-  assert.equal(parse("set_timer", { duration: 3 }).kind, "invalid");
+  assert.equal(parse("set_timer", { duration: true }).kind, "invalid");
+  assert.equal(
+    parse("set_timer", { duration: "3分", minutes: 3 }).kind,
+    "invalid",
+  );
   assert.equal(parse("set_display", { power: false }).kind, "unavailable");
   assert.equal(parse("rm_rf", {}).kind, "unavailable");
 });
