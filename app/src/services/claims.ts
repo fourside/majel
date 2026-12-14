@@ -1,3 +1,5 @@
+import type { Domain } from "../tools/definitions.ts";
+
 const DOMAIN =
   /アラーム|目覚まし|リスト|風呂|タイマー|画面|ディスプレイ|明るさ|音楽|音|再生|オーディオ|エアコン|電気|照明|テレビ|カーテン|鍵|メール|注文|送金|電話|開発者モード|制限/;
 const CLAIM_VERB =
@@ -29,6 +31,28 @@ export function claimsAction(reply: string, request = false): boolean {
 export function withoutActionClaims(reply: string, request = false): string {
   return (reply.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
     .filter((sentence) => !claimsAction(sentence, request))
+    .join("")
+    .trim();
+}
+
+const ACTION_WORDS: Partial<Record<Domain, RegExp>> = {
+  timer: /タイマー/,
+  audio: /音楽|音|曲|再生|オーディオ/,
+};
+const FAILED = /でき(ません|なかった)|失敗/;
+
+export function withoutFailureClaims(
+  reply: string,
+  ran: ReadonlySet<Domain>,
+): string {
+  return (reply.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
+    .filter(
+      (sentence) =>
+        !(
+          FAILED.test(sentence) &&
+          [...ran].some((d) => ACTION_WORDS[d]?.test(sentence))
+        ),
+    )
     .join("")
     .trim();
 }

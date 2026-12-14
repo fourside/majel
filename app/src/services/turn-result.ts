@@ -4,7 +4,7 @@ import {
   TOOL,
   type ToolName,
 } from "../tools/definitions.ts";
-import type { Read, Receipt } from "../tools/receipt.ts";
+import type { Done, Read, Receipt, Settled } from "../tools/receipt.ts";
 import type { EnvFields, EnvironmentField } from "./command.ts";
 import { type Attempt, toolOf } from "./disposition.ts";
 import { UNSUPPORTED_REPLY } from "./plan.ts";
@@ -21,31 +21,50 @@ export type Outcome =
   | "clarification"
   | "unsupported"
   | "denied"
+  | "partial"
   | "not_done"
   | "failed"
   | "error";
 
-export type Said =
-  | { kind: "receipts" }
-  | { kind: "reads"; fields: EnvFields }
-  | {
-      kind: "frame";
-      fields: EnvFields;
-      day: ReadFrame["day"];
-      otherDay: boolean;
-    }
-  | { kind: "text"; text: string }
-  | { kind: "claimed" }
-  | { kind: "ungrounded" }
-  | { kind: "nothing"; because: "empty" | "denied" }
-  | { kind: "tooComplex" };
+type NonEmpty<T> = readonly [T, ...T[]];
+
+export function isNonEmpty<T>(xs: readonly T[]): xs is NonEmpty<T> {
+  return xs.length > 0;
+}
+
+export type Executed = Extract<Attempt, { kind: "executed" }>;
+
+export type Undone =
+  | (Executed & { receipt: Exclude<Settled, Done> })
+  | Extract<Attempt, { kind: "refused" }>;
+
+type Frame = { fields: EnvFields; day: ReadFrame["day"] } & (
+  | { attempts: NonEmpty<Executed>; otherDay: boolean }
+  | { attempts: readonly []; otherDay: true }
+);
 
 export type TurnResult =
   | { kind: "unavailable" }
   | { kind: "unsupported" }
   | { kind: "social"; reply: string }
   | { kind: "clarify"; ask: string }
-  | { kind: "ran"; attempts: readonly Attempt[]; said: Said };
+  | { kind: "acted"; attempts: NonEmpty<Attempt> }
+  | { kind: "read"; attempt: Executed; fields: EnvFields }
+  | ({ kind: "frame" } & Frame)
+  | { kind: "text"; attempts: readonly Attempt[]; text: string }
+  | { kind: "claimed"; attempts: readonly Undone[] }
+  | { kind: "ungrounded"; attempts: readonly Attempt[] }
+  | {
+      kind: "unanswered";
+      attempts: readonly Attempt[];
+      left: readonly Domain[];
+    }
+  | { kind: "gaveUp"; attempts: readonly Attempt[] }
+  | {
+      kind: "tooComplex";
+      attempts: readonly Attempt[];
+      left: readonly Domain[];
+    };
 
 export interface Declines {
   screen: boolean;
@@ -66,6 +85,8 @@ export const OTHER_DECLINED_NOTE = "そのほかの操作には対応してい�
 export const UNAVAILABLE_NOTE =
   "タイマーや音の操作は、今のモードではできません。";
 const READ_FAILED_REPLY = "すみません、情報を取得できませんでした。";
+export const REST_REPLY =
+  "ほかのところは分かりませんでした。その部分だけもう一度言ってもらえますか？";
 const TOO_COMPLEX_REPLY =
   "すみません、処理が複雑すぎるようです。もう少し簡単に聞いていただけますか？";
 const SCREEN_WORD = /画面|ディスプレイ|モニター/;
@@ -171,50 +192,78 @@ function readTrouble(attempts: readonly Attempt[]): string {
   );
 }
 
-function frameReply(
-  attempts: readonly Attempt[],
-  said: Extract<Said, { kind: "frame" }>,
-): string {
-  const parts = attempts.map((a) => {
+function frameReply(result: Extract<TurnResult, { kind: "frame" }>): string {
+  const parts = result.attempts.map((a) => {
     const r = a.receipt;
     if (r.kind === "ask") return r.question;
     if (r.kind !== "read") return failureReply(toolOf(a));
     return r.of === "weather"
-      ? weatherSentence(r.data, said.day)
-      : readReply(r, said.fields);
+      ? weatherSentence(r.data, result.day)
+      : readReply(r, result.fields);
   });
-  return [...parts, ...(said.otherDay ? [OTHER_DAY_REPLY] : [])].join("");
+  return [...parts, ...(result.otherDay ? [OTHER_DAY_REPLY] : [])].join("");
 }
 
-function saidReply(
-  attempts: readonly Attempt[],
-  said: Said,
-  declines: Declines,
-): string {
-  switch (said.kind) {
-    case "receipts":
-      return "";
-    case "reads":
-      return readsReply(attempts, said.fields) ?? READ_FAILED_REPLY;
+type Ran = Exclude<
+  TurnResult,
+  { kind: "unavailable" | "unsupported" | "social" | "clarify" }
+>;
+
+interface Answer {
+  text: string;
+  undone: boolean;
+}
+
+const answered = (text: string): Answer => ({ text, undone: false });
+
+function answerOf(result: Ran, declines: Declines): Answer {
+  const attempts = attemptsOf(result);
+  const reads = readsReply(attempts);
+  const ranSomething =
+    reads !== null || attempts.some((a) => a.receipt.kind === "done");
+  const rest = (text: string): Answer =>
+    ranSomething
+      ? { text: `${reads ?? ""}${REST_REPLY}`, undone: true }
+      : { text, undone: true };
+  switch (result.kind) {
+    case "acted":
+      return answered("");
+    case "read":
+      return answered(readsReply(attempts, result.fields) ?? READ_FAILED_REPLY);
     case "frame":
-      return frameReply(attempts, said);
+      return answered(frameReply(result));
     case "text":
-      return said.text;
-    case "claimed": {
-      const reads = readsReply(attempts);
-      if (!reads) return NOT_DONE_REPLY;
-      return declines.unavailable ? reads : `${NOT_DONE_REPLY}${reads}`;
-    }
+      return answered(result.text);
+    case "claimed":
+      if (!reads) return answered(NOT_DONE_REPLY);
+      return answered(
+        declines.unavailable ? reads : `${NOT_DONE_REPLY}${reads}`,
+      );
     case "ungrounded":
-      return readsReply(attempts) ?? UNGROUNDED_REPLY;
-    case "nothing": {
-      const reads = readsReply(attempts);
-      if (reads) return reads;
-      if (said.because === "denied") return GATE_DENIED_REPLY;
-      return actionsReply(attempts) ? "" : EMPTY_REPLY;
+      return reads ? answered(reads) : { text: UNGROUNDED_REPLY, undone: true };
+    case "unanswered":
+    case "tooComplex": {
+      const fallback =
+        result.kind === "unanswered" ? EMPTY_REPLY : TOO_COMPLEX_REPLY;
+      if (!ranSomething) return { text: fallback, undone: true };
+      return result.left.length > 0 ? rest(fallback) : answered(reads ?? "");
     }
-    case "tooComplex":
-      return TOO_COMPLEX_REPLY;
+    case "gaveUp":
+      return rest(GATE_DENIED_REPLY);
+  }
+}
+
+export function attemptsOf(result: TurnResult): readonly Attempt[] {
+  switch (result.kind) {
+    case "unavailable":
+    case "unsupported":
+    case "social":
+    case "clarify":
+      return [];
+    case "read":
+      return [result.attempt];
+    default:
+      return result.attempts;
   }
 }
 
@@ -238,17 +287,17 @@ export function speak(result: TurnResult, declines: Declines): string {
       return result.ask;
     case "unsupported":
       return noted(UNSUPPORTED_REPLY, declines);
-    case "ran": {
-      const { attempts, said } = result;
+    default: {
+      const attempts = attemptsOf(result);
       const body =
-        (said.kind !== "frame" && readTrouble(attempts)) ||
-        saidReply(attempts, said, declines);
+        (result.kind !== "frame" && readTrouble(attempts)) ||
+        answerOf(result, declines).text;
       return noted(`${actionsReply(attempts)}${body}`, declines);
     }
   }
 }
 
-export function outcomeOf(result: TurnResult): Outcome {
+export function outcomeOf(result: TurnResult, declines: Declines): Outcome {
   switch (result.kind) {
     case "unavailable":
     case "unsupported":
@@ -257,31 +306,36 @@ export function outcomeOf(result: TurnResult): Outcome {
       return "answered";
     case "clarify":
       return "clarification";
-    case "ran":
-      return ranOutcome(result.attempts, result.said);
+    default:
+      return ranOutcome(result, declines);
   }
 }
 
-function ranOutcome(attempts: readonly Attempt[], said: Said): Outcome {
-  const receipts = attempts.map((a) => a.receipt);
+function ranOutcome(result: Ran, declines: Declines): Outcome {
+  const receipts = attemptsOf(result).map((a) => a.receipt);
   if (receipts.some((r) => r.kind === "ask")) return "clarification";
   if (receipts.some((r) => r.kind === "failed")) return "failed";
+  const ranSomething = receipts.some(
+    (r) => r.kind === "done" || r.kind === "read",
+  );
+  const { undone } = answerOf(result, declines);
+  if (undone && ranSomething) return "partial";
   const done = receipts.filter((r) => r.kind === "done");
   if (done.length > 0)
     return done.some((r) => r.changed) ? "executed" : "unchanged";
-  switch (said.kind) {
-    case "receipts":
-    case "reads":
+  switch (result.kind) {
+    case "acted":
+    case "read":
     case "frame":
     case "text":
       return "answered";
     case "claimed":
     case "ungrounded":
       return "not_done";
-    case "nothing":
-      if (readsReply(attempts)) return "answered";
-      return said.because === "empty" ? "error" : "denied";
+    case "unanswered":
     case "tooComplex":
-      return "error";
+      return undone ? "error" : "answered";
+    case "gaveUp":
+      return "denied";
   }
 }

@@ -25,6 +25,7 @@ import {
   GATE_DENIED_REPLY,
   NOT_DONE_REPLY,
   OTHER_DECLINED_NOTE,
+  REST_REPLY,
   UNAVAILABLE_NOTE,
   UNAVAILABLE_REPLY,
   UNGROUNDED_REPLY,
@@ -402,7 +403,7 @@ test("chat > the next turn replays an earlier tool result to the local model as 
   assert.equal(replayed, shown.slice(0, 300));
 });
 
-test("chat > gives up with a fallback after too many tool rounds", async () => {
+test("chat > after too many tool rounds it says what it read, or a fallback when nothing ran", async () => {
   const talk = conversing();
   const loop = { text: "", calls: [{ name: "get_current_time", args: {} }] };
   const { start, seen } = fakeProvider([loop]);
@@ -413,8 +414,18 @@ test("chat > gives up with a fallback after too many tool rounds", async () => {
     start,
   );
 
-  assert.match(reply, /複雑すぎる/);
+  assert.equal(reply, "今は14:05です。");
   assert.equal(seen.toolResults.length, 5);
+  const unavailable = {
+    text: "",
+    calls: [{ name: "set_timer", args: { duration: "3分" } }],
+  };
+  const stuck = await conversing().chat(
+    "今何時",
+    home(noTools, "read-only"),
+    fakeProvider([unavailable]).start,
+  );
+  assert.match(stuck, /複雑すぎる/);
 });
 
 test("chat > sends earlier turns as history", async () => {
@@ -2147,7 +2158,7 @@ test("chat > without the gate, a missing or numeric duration is invalid and noth
   }
 });
 
-test("chat > a weather read that ran is still spoken after later proposals for it are invalid, and the timer that never ran is not claimed", async () => {
+test("chat > a weather read that ran is still spoken after later proposals for it are invalid; the timer that never ran is not claimed but owned up to", async () => {
   const talk = conversing();
   const ran: string[] = [];
   const events: TraceEvent[] = [];
@@ -2169,10 +2180,10 @@ test("chat > a weather read that ran is still spoken after later proposals for i
     start,
     { router: true, gate: true, onEvent: (e) => events.push(e) },
   );
-  assert.equal(reply, "川崎の今日の天気は晴れです。");
+  assert.equal(reply, `川崎の今日の天気は晴れです。${REST_REPLY}`);
   assert.deepEqual(ran, ["get_weather"]);
   assert.doesNotMatch(reply, /タイマー/);
-  assert.equal(events.find((e) => e.type === "outcome")?.kind, "answered");
+  assert.equal(events.find((e) => e.type === "outcome")?.kind, "partial");
 });
 
 test("chat > a weather request whose proposals are only invalid ends like a gate denial", async () => {
@@ -2249,13 +2260,14 @@ async function turnOf(
   return { reply, outcome };
 }
 
-test("turn result > every action that ran is spoken and the outcome says it ran, however the turn ends", async () => {
+test("turn result > every action that ran is spoken, and the outcome says whether the rest of the request was left undone", async () => {
   const timerAndWeather = { set_timer: done(TIMER_SET), get_weather: SUNNY };
+  const setTimer = call("set_timer", { duration: "3分" });
   assert.deepEqual(
     await turnOf(
       "タイマー3分と天気",
       timerAndWeather,
-      [call("set_timer", { duration: "3分" }), call("get_weather"), say("")],
+      [setTimer, call("get_weather"), say("")],
       RG,
     ),
     { reply: `${TIMER_SET}${SUNNY_REPLY}`, outcome: "executed" },
@@ -2264,11 +2276,7 @@ test("turn result > every action that ran is spoken and the outcome says it ran,
     await turnOf(
       "タイマー3分と天気",
       timerAndWeather,
-      [
-        call("set_timer", { duration: "3分" }),
-        call("get_weather"),
-        say("気温は99度です。"),
-      ],
+      [setTimer, call("get_weather"), say("気温は99度です。")],
       RG,
     ),
     { reply: `${TIMER_SET}${SUNNY_REPLY}`, outcome: "executed" },
@@ -2287,19 +2295,6 @@ test("turn result > every action that ran is spoken and the outcome says it ran,
       RG,
     ),
     { reply: "一時停止しました。", outcome: "executed" },
-  );
-  assert.deepEqual(
-    await turnOf(
-      "タイマー3分と天気",
-      timerAndWeather,
-      [
-        call("set_timer", { duration: "3分" }),
-        call("pause_audio"),
-        call("pause_audio"),
-      ],
-      RG,
-    ),
-    { reply: `${TIMER_SET}${GATE_DENIED_REPLY}`, outcome: "executed" },
   );
   assert.deepEqual(
     await turnOf(
@@ -2324,19 +2319,72 @@ test("turn result > every action that ran is spoken and the outcome says it ran,
       outcome: "executed",
     },
   );
-  const tooMany = await turnOf(
-    "タイマー3分と天気",
-    { ...timerAndWeather, get_current_time: time("14:05") },
-    [
-      call("set_timer", { duration: "3分" }),
-      call("get_weather"),
-      call("get_current_time"),
-      call("get_weather", { location_name: "札幌" }),
-      call("get_current_time"),
-    ],
+  for (const ending of [say(""), say("Done."), say("気温は99度です。")])
+    assert.deepEqual(
+      await turnOf(
+        "タイマー3分、あと天気教えて",
+        timerAndWeather,
+        [setTimer, ending],
+        RG,
+      ),
+      {
+        reply:
+          ending.text === "気温は99度です。"
+            ? `${TIMER_SET}${UNGROUNDED_REPLY}`
+            : `${TIMER_SET}${REST_REPLY}`,
+        outcome: "partial",
+      },
+      ending.text,
+    );
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      timerAndWeather,
+      [setTimer, call("pause_audio"), call("pause_audio")],
+      RG,
+    ),
+    { reply: `${TIMER_SET}${REST_REPLY}`, outcome: "partial" },
   );
-  assert.ok(tooMany.reply.startsWith(TIMER_SET), tooMany.reply);
-  assert.equal(tooMany.outcome, "executed");
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      { ...timerAndWeather, get_current_time: time("14:05") },
+      [setTimer, call("get_current_time")],
+    ),
+    { reply: `${TIMER_SET}今は14:05です。${REST_REPLY}`, outcome: "partial" },
+  );
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      { ...timerAndWeather, get_current_time: time("14:05") },
+      [
+        setTimer,
+        call("get_weather"),
+        call("get_current_time"),
+        call("get_weather", { location_name: "札幌" }),
+        call("get_current_time"),
+      ],
+    ),
+    {
+      reply: `${TIMER_SET}${SUNNY_REPLY}今は14:05です。`,
+      outcome: "executed",
+    },
+  );
+});
+
+test("turn result > a model sentence saying an action that ran could not be done is dropped", async () => {
+  assert.deepEqual(
+    await turnOf(
+      "タイマー3分と天気",
+      { set_timer: done(TIMER_SET) },
+      [
+        call("set_timer", { duration: "3分" }),
+        say("タイマーはセットできませんでした。ほかに何かありますか？"),
+      ],
+      RG,
+    ),
+    { reply: `${TIMER_SET}ほかに何かありますか？`, outcome: "executed" },
+  );
 });
 
 test("turn result > a read that failed makes the outcome failed, whichever stage read it", async () => {

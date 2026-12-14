@@ -1,7 +1,11 @@
 import { config } from "../config.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
-import { claimsAction, withoutActionClaims } from "./claims.ts";
+import {
+  claimsAction,
+  withoutActionClaims,
+  withoutFailureClaims,
+} from "./claims.ts";
 import {
   admitWithoutGate,
   authorize,
@@ -56,7 +60,12 @@ import {
   receiptValue,
   type Settled,
 } from "../tools/receipt.ts";
-import { type Attempt, type Disposition } from "./disposition.ts";
+import {
+  type Attempt,
+  callOf,
+  type Disposition,
+  toolOf,
+} from "./disposition.ts";
 import {
   complete,
   type Conversation,
@@ -67,10 +76,12 @@ import {
   underMemory,
 } from "./conversation.ts";
 import {
+  type Executed,
   isFailure,
+  isNonEmpty,
   type Outcome,
-  type Said,
   type TurnResult,
+  type Undone,
 } from "./turn-result.ts";
 import type { MemoryAccess } from "./memory.ts";
 import type { LocalOnlyContext } from "./local-llm.ts";
@@ -369,14 +380,6 @@ interface Turn {
   emit: (e: TraceEvent) => void;
 }
 
-type Executed = Extract<Attempt, { kind: "executed" }>;
-
-const ran = (attempts: readonly Attempt[], said: Said): TurnResult => ({
-  kind: "ran",
-  attempts,
-  said,
-});
-
 export async function chat(
   conversation: Conversation,
   utterance: string,
@@ -524,8 +527,8 @@ async function answerDirectly(
   t: Turn,
   command: DirectRead,
 ): Promise<TurnResult> {
-  const done = await read(t, command, "direct");
-  return ran([done], { kind: "reads", fields: fieldsOf(command) });
+  const attempt = await read(t, command, "direct");
+  return { kind: "read", attempt, fields: fieldsOf(command) };
 }
 
 async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
@@ -552,17 +555,13 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
       ? [{ kind: "get_weather", place: frame.place ?? null } as const]
       : []),
   ];
-  if (commands.length > 0 || otherDay) {
-    const attempts: Executed[] = [];
-    for (const command of commands)
-      attempts.push(await read(t, command, "llm"));
-    return ran(attempts, {
-      kind: "frame",
-      fields: frame.fields,
-      day: frame.day,
-      otherDay,
-    });
-  }
+  const attempts: Executed[] = [];
+  for (const command of commands) attempts.push(await read(t, command, "llm"));
+  const { fields, day } = frame;
+  if (isNonEmpty(attempts))
+    return { kind: "frame", attempts, fields, day, otherDay };
+  if (otherDay)
+    return { kind: "frame", attempts: [], fields, day, otherDay: true };
   const second = await open(
     t,
     sessionRequest(
@@ -572,8 +571,9 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
     ),
   ).next({ toolChoice: "none" });
   const text = second.text.trim();
-  return ran([], {
+  return {
     kind: "text",
+    attempts: [],
     text:
       text &&
       JAPANESE.test(text) &&
@@ -581,7 +581,7 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
       !claimsAction(text, true)
         ? text
         : CANT_TELL_REPLY,
-  });
+  };
 }
 
 async function runFastPath(t: Turn): Promise<TurnResult | null> {
@@ -600,13 +600,10 @@ async function runFastPath(t: Turn): Promise<TurnResult | null> {
   if (!d.allow) return null;
   const { command } = d.authorized;
   t.log.info(`Fast path: ${name}(${JSON.stringify(argsOf(command))})`);
-  const done = await execute(t, d.authorized, "fastpath");
-  return ran(
-    [done],
-    isAction(command)
-      ? { kind: "receipts" }
-      : { kind: "reads", fields: fieldsOf(command) },
-  );
+  const attempt = await execute(t, d.authorized, "fastpath");
+  return isAction(command)
+    ? { kind: "acted", attempts: [attempt] }
+    : { kind: "read", attempt, fields: fieldsOf(command) };
 }
 
 function withoutProposal(fp: ParseResult): Parsed {
@@ -636,58 +633,100 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
   const rounds: Disposition[][] = [];
   for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
     const reply = await session.next({ toolChoice: state.choice });
-    const attemptsBefore = attemptsOf(rounds);
-    if (reply.calls.length === 0)
-      return ran(attemptsBefore, judge(t, reply.text, attemptsBefore));
+    if (reply.calls.length === 0) return judge(t, reply.text, rounds);
     const round = await runRound(t, reply.calls, rounds);
     rounds.push(round);
-    const attempts = attemptsOf(rounds);
-    if (!round.every(isRejected) && endsTheTurn(t, round))
-      return ran(attempts, { kind: "receipts" });
+    const attempts = attemptsIn(rounds);
+    if (
+      !round.every(isRejected) &&
+      endsTheTurn(t, round) &&
+      isNonEmpty(attempts)
+    )
+      return { kind: "acted", attempts };
     session.addToolResults(round);
     const next = step(
       state,
       round,
       unreadDomains(mustRead, attempts).length > 0,
     );
-    if ("giveUp" in next)
-      return ran(attempts, { kind: "nothing", because: "denied" });
+    if ("giveUp" in next) return { kind: "gaveUp", attempts };
     state = next.next;
   }
-  return ran(attemptsOf(rounds), { kind: "tooComplex" });
+  return {
+    kind: "tooComplex",
+    attempts: attemptsIn(rounds),
+    left: unproposed(t, rounds),
+  };
 }
 
-function attemptsOf(rounds: readonly Disposition[][]): Attempt[] {
+function attemptsIn(rounds: readonly Disposition[][]): Attempt[] {
   return rounds
     .flat()
     .filter((d): d is Attempt => d.kind === "executed" || d.kind === "refused");
 }
 
-function judge(t: Turn, text: string, attempts: readonly Attempt[]): Said {
-  if (!text) return { kind: "nothing", because: "empty" };
-  if (!JAPANESE.test(text)) {
-    t.log.warn(`[llm] non-Japanese reply: ${text}`);
-    return { kind: "nothing", because: "empty" };
+function judge(
+  t: Turn,
+  text: string,
+  rounds: readonly Disposition[][],
+): TurnResult {
+  const attempts = attemptsIn(rounds);
+  const { analysis } = t.heard;
+  if (!text || !JAPANESE.test(text)) {
+    if (text) t.log.warn(`[llm] non-Japanese reply: ${text}`);
+    return { kind: "unanswered", attempts, left: unproposed(t, rounds) };
   }
   const ungrounded = ungroundedValues(
     text,
     attempts,
-    t.heard.analysis.readsAsked.has("weather"),
+    analysis.readsAsked.has("weather"),
   );
   if (ungrounded.length > 0) {
     t.log.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
-    return { kind: "ungrounded" };
+    return { kind: "ungrounded", attempts };
   }
-  if (attempts.some((a) => a.receipt.kind === "done")) {
-    const rest = withoutActionClaims(text, t.heard.analysis.taskRequest);
+  const undone = undoneOnly(attempts);
+  if (!undone) {
+    const ran = new Set(
+      attempts.flatMap((a) =>
+        a.receipt.kind === "done" ? [TOOL[toolOf(a)].domain] : [],
+      ),
+    );
+    const rest = withoutFailureClaims(
+      withoutActionClaims(text, analysis.taskRequest),
+      ran,
+    );
     if (rest !== text) t.log.warn(`[llm] dropped action claims from: ${text}`);
-    return { kind: "text", text: rest };
+    return { kind: "text", attempts, text: rest };
   }
-  if (claimsAction(text, t.heard.analysis.taskRequest)) {
+  if (claimsAction(text, analysis.taskRequest)) {
     t.log.warn(`[llm] claimed an action that did not run: ${text}`);
-    return { kind: "claimed" };
+    return { kind: "claimed", attempts: undone };
   }
-  return { kind: "text", text };
+  return { kind: "text", attempts, text };
+}
+
+function undoneOnly(attempts: readonly Attempt[]): Undone[] | null {
+  const undone: Undone[] = [];
+  for (const a of attempts) {
+    if (a.kind === "refused") undone.push(a);
+    else if (a.receipt.kind === "done") return null;
+    else undone.push({ ...a, receipt: a.receipt });
+  }
+  return undone;
+}
+
+function unproposed(t: Turn, rounds: readonly Disposition[][]): Domain[] {
+  const proposed = new Set<Domain>(
+    rounds.flat().flatMap((d) => {
+      const { name } = callOf(d);
+      return name in TOOL ? [TOOL[name as ToolName].domain] : [];
+    }),
+  );
+  const unavailable = unavailableDomains(t.heard.analysis, t.capabilities.mode);
+  return [...t.heard.analysis.domains].filter(
+    (d) => !proposed.has(d) && !unavailable.includes(d),
+  );
 }
 
 async function runRound(

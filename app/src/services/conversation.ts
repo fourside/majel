@@ -8,6 +8,7 @@ import {
 } from "./intent.ts";
 import type { MemoryVersion } from "./memory.ts";
 import {
+  attemptsOf,
   type Declines,
   type Outcome,
   outcomeOf,
@@ -122,7 +123,7 @@ export function complete(
     analysis,
     completedAt,
     reply: speak(result, declines),
-    outcome: outcomeOf(result),
-    attempts: result.kind === "ran" ? result.attempts : [],
+    outcome: outcomeOf(result, declines),
+    attempts: attemptsOf(result),
   } as Exchange;
 }
