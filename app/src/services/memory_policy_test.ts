@@ -10,10 +10,16 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
-import { chat, type Provider, type StartLocalSession } from "./llm.ts";
+import {
+  chat,
+  type Provider,
+  providerFor,
+  type StartLocalSession,
+} from "./llm.ts";
+import { type Llm, parseConfig } from "../config.ts";
 import { type Conversation, NEW_CONVERSATION, record } from "./conversation.ts";
 import { startLocalSession } from "./local-llm.ts";
-import { startGeminiSession } from "./gemini.ts";
+import { geminiSessions } from "./gemini.ts";
 import { capabilities } from "../tools/capabilities.ts";
 
 const CANARY = "CANARY-7f3a-ゴミの日は火曜日";
@@ -36,6 +42,12 @@ const noTools = capabilities("full", async () => ({
 }));
 
 const LOCAL_URL = "http://llm.test";
+
+function parseLoopbackLlm(url: string) {
+  const llm = parseConfig({ LLM_PROVIDER: "local", LOCAL_LLM_URL: url }).llm;
+  assert.ok(llm.provider === "local");
+  return llm.url;
+}
 
 function fakeModels(localReply: (body: string) => string = () => "はい。") {
   const local: string[] = [];
@@ -62,10 +74,9 @@ const localWith = (memory?: MemoryAccess): Provider => ({
   ...(memory && { memory }),
 });
 
-const gemini: Provider = { kind: "external", start: startGeminiSession };
+const gemini: Provider = { kind: "external", start: geminiSessions("k") };
 
-const access = (store: MemoryStore) =>
-  memoryAccess(store, "local", "http://127.0.0.1:8081");
+const access = (store: MemoryStore) => memoryAccess(store);
 
 async function turns(
   ...steps: [utterance: string, provider: Provider][]
@@ -79,23 +90,41 @@ async function turns(
   return conversation;
 }
 
-test("memory egress > memory off: nothing is recalled for any provider", () => {
-  assert.equal(memoryAccess(null, "local", "http://127.0.0.1:8081"), undefined);
-  assert.equal(
-    memoryAccess(null, "gemini", "http://127.0.0.1:8081"),
-    undefined,
-  );
+test("memory egress > memory off: no provider holds memory", () => {
+  const providers = [
+    providerFor({ provider: "gemini", apiKey: "k" }),
+    providerFor({
+      provider: "local",
+      url: parseLoopbackLlm("http://127.0.0.1:8081"),
+      memoryDb: null,
+    }),
+  ];
+  for (const p of providers)
+    assert.equal(p.kind === "local" ? p.memory : undefined, undefined);
 });
 
-test("memory egress > Gemini and unknown providers get no memory", () => {
-  const store = new MemoryStore(":memory:");
-  store.add({ kind: "note", content: CANARY });
-  for (const provider of ["gemini", "openai", ""])
-    assert.equal(
-      memoryAccess(store, provider, "http://127.0.0.1:8081"),
-      undefined,
-      provider,
+test("memory egress > the app refuses to start with memory for Gemini or an unknown provider", () => {
+  for (const LLM_PROVIDER of ["gemini", "", "openai"])
+    assert.throws(
+      () =>
+        parseConfig({ LLM_PROVIDER, GEMINI_API_KEY: "k", MEMORY_DB: tempDb() }),
+      /MEMORY_DB|LLM_PROVIDER/,
+      LLM_PROVIDER,
     );
+});
+
+test("memory egress > a local provider with memory recalls from that store", () => {
+  const db = tempDb();
+  const store = new MemoryStore(db);
+  store.add({ kind: "note", content: CANARY });
+  store.close();
+  const p = providerFor({
+    provider: "local",
+    url: parseLoopbackLlm("http://localhost:8081"),
+    memoryDb: db,
+  });
+  assert.ok(p.kind === "local" && p.memory);
+  assert.equal(p.memory.recall("ゴミの日はいつ")?.lines, 1);
 });
 
 test("memory egress > the local LLM gets the memory for this turn", async () => {
@@ -122,25 +151,45 @@ test("memory egress > only a local provider can hold memory, and a Gemini sessio
   >
     ? "leaks"
     : "sealed" = "sealed";
-  const geminiTakesLocalRequests: typeof startGeminiSession extends StartLocalSession
+  const geminiTakesLocalRequests: ReturnType<
+    typeof geminiSessions
+  > extends StartLocalSession
+    ? "leaks"
+    : "sealed" = "sealed";
+  const geminiConfigHoldsMemory: "memoryDb" extends keyof Extract<
+    Llm,
+    { provider: "gemini" }
+  >
     ? "leaks"
     : "sealed" = "sealed";
   assert.deepEqual(
-    [externalHoldsMemory, geminiTakesLocalRequests],
-    ["sealed", "sealed"],
+    [externalHoldsMemory, geminiTakesLocalRequests, geminiConfigHoldsMemory],
+    ["sealed", "sealed", "sealed"],
   );
 });
 
-test("memory egress > a local URL that leaves the host gets no memory", () => {
-  const store = new MemoryStore(":memory:");
-  store.add({ kind: "note", content: CANARY });
+test("memory egress > the app refuses to start with a local LLM URL that leaves the host", () => {
   for (const url of [
     "https://llm.example.com/v1",
     "http://192.168.10.5:8081",
     "not a url",
   ])
-    assert.equal(memoryAccess(store, "local", url), undefined, url);
-  assert.ok(memoryAccess(store, "local", "http://localhost:8081"));
+    assert.throws(
+      () =>
+        parseConfig({
+          LLM_PROVIDER: "local",
+          LOCAL_LLM_URL: url,
+          MEMORY_DB: tempDb(),
+        }),
+      /LOCAL_LLM_URL/,
+      url,
+    );
+  const llm = parseConfig({
+    LLM_PROVIDER: "local",
+    LOCAL_LLM_URL: "http://localhost:8081",
+    MEMORY_DB: "/data/memory.db",
+  }).llm;
+  assert.ok(llm.provider === "local" && llm.memoryDb === "/data/memory.db");
 });
 
 test("memory egress > a conversation whose replies came from memory is not continued by Gemini, even when the reply repeats the memory", async () => {

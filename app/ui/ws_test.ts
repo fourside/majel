@@ -27,6 +27,18 @@ test("ws > a sensors message shows the readings", () => {
   assert.deepStrictEqual(sensorData.value, data);
 });
 
+test("ws > a sensor that failed this time shows as unavailable while the others still update", () => {
+  const data = {
+    temperature: 21.0,
+    humidity: 55,
+    pressure: 1009,
+    light: null,
+    lightHistory: [100, 150],
+  };
+  send({ type: "sensors", data });
+  assert.deepStrictEqual(sensorData.value, data);
+});
+
 test("ws > a timer message shows the countdown", () => {
   send({ type: "timer", data: { kind: "running", remainingMs: 60_000 } });
   assert.equal(timerView.value.kind, "running");

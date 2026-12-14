@@ -3,18 +3,19 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import type { WSContext } from "hono/ws";
 import { parseServerMessage, type ServerMessage } from "./messages.ts";
-import { broadcast, wsEvents } from "./routes/ws.ts";
+import { createHub } from "./routes/ws.ts";
 
 const reading = fc.double({ noNaN: true, noDefaultInfinity: true });
+const measurement = fc.option(reading, { nil: null });
 
 const serverMessage: fc.Arbitrary<ServerMessage> = fc.oneof(
   fc.record({
     type: fc.constant("sensors" as const),
     data: fc.record({
-      temperature: reading,
-      humidity: reading,
-      pressure: reading,
-      light: reading,
+      temperature: measurement,
+      humidity: measurement,
+      pressure: measurement,
+      light: measurement,
       lightHistory: fc.array(reading),
     }),
   }),
@@ -54,14 +55,13 @@ function screen() {
     readyState: 1,
     send: (text: string) => received.push(text),
   } as unknown as WSContext;
-  const events = wsEvents();
-  events.onOpen?.(new Event("open"), ws);
-  const leave = () => events.onClose?.(new CloseEvent("close"), ws);
-  return { received, leave };
+  const hub = createHub();
+  hub.events().onOpen?.(new Event("open"), ws);
+  return { received, broadcast: hub.broadcast };
 }
 
 test("server messages > every message the server broadcasts reaches the screen as the same message", () => {
-  const { received, leave } = screen();
+  const { received, broadcast } = screen();
   fc.assert(
     fc.property(serverMessage, (message) => {
       broadcast(message);
@@ -71,7 +71,6 @@ test("server messages > every message the server broadcasts reaches the screen a
       );
     }),
   );
-  leave();
 });
 
 test("server messages > a malformed message is rejected whole", () => {
@@ -94,7 +93,7 @@ test("server messages > a malformed message is rejected whole", () => {
         temperature: 22.5,
         humidity: 48,
         pressure: 1013,
-        light: null,
+        light: "dark",
         lightHistory: [],
       },
     }),

@@ -105,7 +105,7 @@ function conversing(from: Conversation = NEW_CONVERSATION) {
         text,
         capabilities,
         typeof start === "function" ? { kind: "external", start } : start,
-        opts,
+        opts ?? {},
       );
       conversation = record(conversation, turn.kept);
       return turn.reply;

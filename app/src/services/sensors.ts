@@ -1,73 +1,67 @@
-import { readFile } from "node:fs/promises";
-import { broadcast } from "../routes/ws.ts";
 import type { SensorReport } from "../messages.ts";
+import { type Instant, msOf, parseInstant } from "../instant.ts";
 
-const SENSORS_FILE =
-  process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
-const POLL_INTERVAL = Number(process.env.SENSOR_POLL_INTERVAL ?? 30_000);
+export interface Reading {
+  readonly at: Instant;
+  readonly temperature: number | null;
+  readonly humidity: number | null;
+  readonly pressure: number | null;
+  readonly light: number | null;
+}
+
+export interface Sensors {
+  readonly reading: Reading | null;
+  readonly lightHistory: readonly number[];
+}
+
+const NO_SENSORS: Sensors = { reading: null, lightHistory: [] };
+
 const LIGHT_HISTORY_SPAN_MS = 60 * 60 * 1000;
-const HISTORY_SIZE = Math.round(LIGHT_HISTORY_SPAN_MS / POLL_INTERVAL);
+export const LUX_MAX_AGE_MS = 2 * 60 * 1000;
 
-interface SensorReading {
-  temperature: number;
-  humidity: number;
-  pressure: number;
-  light: number;
-  timestamp: string;
-}
+const measured = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
 
-export interface SensorData {
-  temperature: number | null;
-  humidity: number | null;
-  pressure: number | null;
-  light: number | null;
-  timestamp: string | null;
-  lightHistory: number[];
-}
-
-const lightHistory: number[] = [];
-let current: SensorReading | null = null;
-let timerId: ReturnType<typeof setInterval> | undefined;
-
-function validateReading(data: Record<string, unknown>): SensorReading | null {
-  const required = [data.temperature, data.humidity, data.pressure, data.light];
-  if (!required.every((v) => typeof v === "number") || !data.timestamp) {
-    return null;
-  }
-  return data as unknown as SensorReading;
-}
-
-function addToLightHistory(
-  history: number[],
-  value: number,
-  maxSize: number,
-): void {
-  history.push(value);
-  if (history.length > maxSize) {
-    history.shift();
-  }
-}
-
-async function readSensorFile(): Promise<SensorReading | null> {
+function parsed(text: string): unknown {
   try {
-    const text = await readFile(SENSORS_FILE, "utf8");
-    return validateReading(JSON.parse(text));
+    return JSON.parse(text);
   } catch {
     return null;
   }
 }
 
-async function poll(): Promise<void> {
-  const reading = await readSensorFile();
-  if (reading) {
-    current = reading;
-    addToLightHistory(lightHistory, reading.light, HISTORY_SIZE);
-    broadcast({ type: "sensors", data: report(reading) });
-  }
+function parseReading(text: string): Reading | null {
+  const raw = parsed(text);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    return null;
+  const fields = raw as Record<string, unknown>;
+  const at = parseInstant(fields.timestamp);
+  if (at === null) return null;
+  return {
+    at,
+    temperature: measured(fields.temperature),
+    humidity: measured(fields.humidity),
+    pressure: measured(fields.pressure),
+    light: measured(fields.light),
+  };
 }
 
-function report(reading: SensorReading): SensorReport {
-  const { temperature, humidity, pressure, light } = reading;
+function recorded(
+  sensors: Sensors,
+  reading: Reading,
+  historySize: number,
+): Sensors {
+  const lightHistory =
+    reading.light === null
+      ? sensors.lightHistory
+      : [...sensors.lightHistory, reading.light].slice(-historySize);
+  return { reading, lightHistory };
+}
+
+function reportOf(
+  { temperature, humidity, pressure, light }: Reading,
+  lightHistory: readonly number[],
+): SensorReport {
   return {
     temperature,
     humidity,
@@ -77,29 +71,43 @@ function report(reading: SensorReading): SensorReport {
   };
 }
 
-export function latestSensorReport(): SensorReport | null {
-  return current && report(current);
+export function sensorReport({
+  reading,
+  lightHistory,
+}: Sensors): SensorReport | null {
+  return reading && reportOf(reading, lightHistory);
 }
 
-export function getSensorData(): SensorData {
+export function freshLux({ reading }: Sensors, now: number): number | null {
+  if (reading === null || reading.light === null) return null;
+  return now - msOf(reading.at) <= LUX_MAX_AGE_MS ? reading.light : null;
+}
+
+export interface SensorFeed {
+  current(): Sensors;
+  poll(): Promise<void>;
+}
+
+export interface SensorFeedDeps {
+  readText: () => Promise<string>;
+  pollIntervalMs: number;
+  onReport: (report: SensorReport) => void;
+}
+
+export function createSensorFeed({
+  readText,
+  pollIntervalMs,
+  onReport,
+}: SensorFeedDeps): SensorFeed {
+  const historySize = Math.round(LIGHT_HISTORY_SPAN_MS / pollIntervalMs);
+  let sensors = NO_SENSORS;
   return {
-    temperature: current?.temperature ?? null,
-    humidity: current?.humidity ?? null,
-    pressure: current?.pressure ?? null,
-    light: current?.light ?? null,
-    timestamp: current?.timestamp ?? null,
-    lightHistory: [...lightHistory],
+    current: () => sensors,
+    async poll() {
+      const reading = parseReading(await readText().catch(() => ""));
+      if (reading === null) return;
+      sensors = recorded(sensors, reading, historySize);
+      onReport(reportOf(reading, sensors.lightHistory));
+    },
   };
 }
-
-export function startSensorService(): void {
-  if (timerId !== undefined) return;
-  console.log("Sensor service started (polling every 30s)");
-  poll();
-  timerId = setInterval(poll, POLL_INTERVAL);
-}
-
-export {
-  addToLightHistory as _addToLightHistory,
-  validateReading as _validateReading,
-};

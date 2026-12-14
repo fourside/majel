@@ -1,16 +1,18 @@
-import { config } from "./config.ts";
+import { readFile } from "node:fs/promises";
 import { serve } from "@hono/node-server";
-import { app, injectWebSocket } from "./server.ts";
-import { startSensorService } from "./services/sensors.ts";
-import { startScheduler } from "./services/display.ts";
-import { startAutoBrightness } from "./services/auto-brightness.ts";
+import { parseConfig } from "./config.ts";
+import { createApp } from "./server.ts";
+import { providerFor } from "./services/llm.ts";
+import { sysfsBacklight } from "./services/display.ts";
 
-if (config.llmProvider === "gemini" && !config.geminiApiKey) {
-  console.warn("GEMINI_API_KEY is not set: voice requests will return 503");
-}
-startSensorService();
-startScheduler();
-startAutoBrightness();
+const config = parseConfig(process.env);
+const { app, injectWebSocket, start } = createApp(config, {
+  provider: providerFor(config.llm),
+  backlight: sysfsBacklight(),
+  readSensors: () => readFile(config.sensorsFile, "utf8"),
+  now: Date.now,
+});
+start();
 
 console.log(`MAJEL server starting on port ${config.port}...`);
 

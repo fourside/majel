@@ -1,4 +1,4 @@
-import { config } from "../config.ts";
+import { HOME_PLACE } from "../config.ts";
 
 const wmoWeatherCodeLabels: Record<number, string> = {
   0: "快晴",
@@ -82,15 +82,11 @@ interface GeoResult {
 const placeCache = new Map<string, ResolvedPlace>();
 export { placeCache as _placeCache };
 
-const home = (): Place => ({
-  name: config.weatherLocationName,
-  latitude: config.weatherLat,
-  longitude: config.weatherLon,
-});
+const home = (): Place => ({ ...HOME_PLACE });
 
 export async function resolvePlace(name?: string): Promise<ResolvedPlace> {
   const q = (name ?? "").trim();
-  if (q === "" || q === config.weatherLocationName) {
+  if (q === "" || q === HOME_PLACE.name) {
     return { ok: true, place: home() };
   }
   const cached = placeCache.get(q);

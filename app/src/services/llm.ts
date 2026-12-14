@@ -1,5 +1,5 @@
-import { config } from "../config.ts";
-import { startGeminiSession } from "./gemini.ts";
+import { type Config, HOME_PLACE, type Llm } from "../config.ts";
+import { geminiSessions } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import {
   claimsAction,
@@ -85,7 +85,7 @@ import {
   type TurnResult,
   type Undone,
 } from "./turn-result.ts";
-import type { MemoryAccess } from "./memory.ts";
+import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
 import type { LocalOnlyContext } from "./local-llm.ts";
 import {
   firstRound,
@@ -259,10 +259,17 @@ export type Provider =
   | { kind: "local"; start: StartLocalSession; memory?: MemoryAccess }
   | { kind: "external"; start: StartSession };
 
-export function configuredProvider(memory?: MemoryAccess): Provider {
-  return config.llmProvider === "local"
-    ? { kind: "local", start: startLocalSession, ...(memory && { memory }) }
-    : { kind: "external", start: startGeminiSession };
+export function providerFor(llm: Llm): Provider {
+  if (llm.provider === "gemini")
+    return { kind: "external", start: geminiSessions(llm.apiKey) };
+  const start: StartLocalSession = (req) => startLocalSession(req, llm.url);
+  return llm.memoryDb === null
+    ? { kind: "local", start }
+    : {
+        kind: "local",
+        start,
+        memory: memoryAccess(new MemoryStore(llm.memoryDb)),
+      };
 }
 
 const MAX_TOOL_ROUNDS = 5;
@@ -356,18 +363,16 @@ function fieldsOf(c: Command): EnvFields {
   return c.kind === "get_environment" ? c.fields : "default";
 }
 
-let fastPathParser: Parser | undefined;
-function configuredFastPath(): Parser | undefined {
-  if (config.fastPathCommand.length === 0) return undefined;
-  fastPathParser ??= startParser(config.fastPathCommand);
-  return fastPathParser;
-}
-
-export function configuredChatOptions(): ChatOptions {
-  return {
-    router: config.llmRouter,
-    gate: config.llmGate,
-    fastPath: configuredFastPath(),
+export function chatOptionsFor({
+  router,
+  gate,
+  fastPathCommand,
+}: Pick<Config, "router" | "gate" | "fastPathCommand">): () => ChatOptions {
+  let fastPath: Parser | undefined;
+  return () => {
+    if (fastPathCommand !== null)
+      fastPath ??= startParser([...fastPathCommand]);
+    return { router, gate, fastPath };
   };
 }
 
@@ -386,8 +391,8 @@ export async function chat(
   conversation: Conversation,
   utterance: string,
   capabilities: Capabilities,
-  provider: Provider = configuredProvider(),
-  opts: ChatOptions = configuredChatOptions(),
+  provider: Provider,
+  opts: ChatOptions,
 ): Promise<ChatResult> {
   const emit = opts.onEvent ?? (() => {});
   const log = opts.log ?? CONSOLE_LOG;
@@ -547,7 +552,7 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
     call?.args,
     t.heard.utterance,
     t.heard.previousUtterance,
-    config.weatherLocationName,
+    HOME_PLACE.name,
     asked,
   );
   const otherDay = frame.weather && asksOtherDay(t.heard.utterance);

@@ -288,27 +288,7 @@ export function memoryContext(
   return new LocalOnlyContext(MEMORY_CONTEXT_HEADER, lines);
 }
 
-export function isLoopbackUrl(url: string): boolean {
-  try {
-    const host = new URL(url).hostname;
-    return host === "127.0.0.1" || host === "localhost" || host === "[::1]";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 記憶の外部送信の方針。今は local-only だけ: 記憶を参照するのは、接続先が loopback のローカル LLM の
- * 経路だけで、外部の Provider（gemini）、未知の Provider、外のホストを指す「local」には渡さない。
- * 外部へ送る選択肢は、利用者の承認・対象・範囲を決めるまで作らない
- */
-export function memoryAccess(
-  store: MemoryStore | null,
-  provider: string,
-  localLlmUrl: string,
-): MemoryAccess | undefined {
-  if (!store || provider !== "local" || !isLoopbackUrl(localLlmUrl))
-    return undefined;
+export function memoryAccess(store: MemoryStore): MemoryAccess {
   return {
     recall: (u) => memoryContext(store.search(u)),
     version: () => store.version(),

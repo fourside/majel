@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,6 +20,26 @@ HTU21D_TEMP_HOLD_MASTER = 0xE3
 HTU21D_HUM_HOLD_MASTER = 0xE5
 BMP180_ADDR = 0x77
 BH1750_ADDR = 0x23
+
+
+@dataclass(frozen=True)
+class Reading:
+    at: datetime
+    temperature: float | None
+    humidity: float | None
+    pressure: float | None
+    light: float | None
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                "temperature": self.temperature,
+                "humidity": self.humidity,
+                "pressure": self.pressure,
+                "light": self.light,
+                "timestamp": self.at.isoformat(),
+            }
+        )
 
 
 def create_bus() -> smbus2.SMBus | None:
@@ -129,6 +150,17 @@ def read_bh1750(bus: smbus2.SMBus) -> float | None:
         return None
 
 
+def read(bus: smbus2.SMBus | None) -> Reading:
+    at = datetime.now(JST)
+    if bus is None:
+        return Reading(at, None, None, None, None)
+    temp_htu, humidity = read_htu21d(bus)
+    temp_bmp, pressure = read_bmp180(bus)
+    light = read_bh1750(bus)
+    temperature = temp_htu if temp_htu is not None else temp_bmp
+    return Reading(at, temperature, humidity, pressure, light)
+
+
 def main() -> None:
     SENSOR_FILE.parent.mkdir(parents=True, exist_ok=True)
     bus = create_bus()
@@ -139,23 +171,7 @@ def main() -> None:
         print(f"Sensor reader started (interval={INTERVAL_SEC}s)")
 
     while True:
-        if bus is not None:
-            temp_htu, humidity = read_htu21d(bus)
-            temp_bmp, pressure = read_bmp180(bus)
-            light = read_bh1750(bus)
-            temperature = temp_htu if temp_htu is not None else temp_bmp
-        else:
-            temperature = humidity = pressure = light = None
-
-        data = {
-            "temperature": temperature,
-            "humidity": humidity,
-            "pressure": pressure,
-            "light": light,
-            "timestamp": datetime.now(JST).isoformat(),
-        }
-
-        SENSOR_FILE.write_text(json.dumps(data))
+        SENSOR_FILE.write_text(read(bus).to_json())
         time.sleep(INTERVAL_SEC)
 
 

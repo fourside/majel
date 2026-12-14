@@ -1,28 +1,14 @@
 import { Hono } from "hono";
 import { endsConversation } from "../services/social.ts";
 import { getWeather } from "../services/weather.ts";
-import { getSensorData } from "../services/sensors.ts";
-import {
-  chat,
-  type ChatOptions,
-  configuredChatOptions,
-  configuredProvider,
-  type Provider,
-} from "../services/llm.ts";
+import type { Sensors } from "../services/sensors.ts";
+import { chat, type ChatOptions, type Provider } from "../services/llm.ts";
 import { NEW_CONVERSATION, record } from "../services/conversation.ts";
-import { capabilitiesFor } from "../tools/executor.ts";
-import { MemoryStore, memoryAccess } from "../services/memory.ts";
+import type { Capabilities } from "../tools/capabilities.ts";
 import * as audioPlayer from "../services/audio-player.ts";
-import {
-  getBrightness,
-  isDisplayOn,
-  setBrightness,
-  setPower,
-} from "../services/display.ts";
-import { suppressAutoBrightness } from "../services/auto-brightness.ts";
+import { type DisplayController, parsePercent } from "../services/display.ts";
 import { listSprites } from "../services/sprites.ts";
-import { config } from "../config.ts";
-import { broadcast } from "./ws.ts";
+import { HOME_PLACE } from "../config.ts";
 import type { ServerMessage } from "../messages.ts";
 
 const apiRoutes = new Hono();
@@ -55,60 +41,11 @@ apiRoutes.get("/weather", async (c) => {
   }
 
   const weather = await getWeather({
-    name: name ?? config.weatherLocationName,
-    latitude: lat ?? config.weatherLat,
-    longitude: lon ?? config.weatherLon,
+    name: name ?? HOME_PLACE.name,
+    latitude: lat ?? HOME_PLACE.latitude,
+    longitude: lon ?? HOME_PLACE.longitude,
   });
   return c.json(weather);
-});
-
-apiRoutes.get("/sprites", async (c) => {
-  return c.json({ sprites: await listSprites() });
-});
-
-apiRoutes.get("/sensors", (c) => {
-  return c.json(getSensorData());
-});
-
-apiRoutes.post("/voice/phase", async (c) => {
-  const body = await c.req.json().catch(() => null);
-  const phase: unknown = body?.phase;
-  if (phase !== "listening" && phase !== "followup" && phase !== "done") {
-    return c.json({ error: "phase must be listening, followup or done" }, 400);
-  }
-  broadcast({ type: "status", data: { phase } });
-  return c.json({ displayOn: isDisplayOn() });
-});
-
-apiRoutes.post("/display/brightness", async (c) => {
-  const body = await c.req.json();
-  const value = body.value;
-  if (
-    typeof value !== "number" ||
-    !Number.isFinite(value) ||
-    value < 0 ||
-    value > 100
-  ) {
-    return c.json({ error: "value must be a number between 0-100" }, 400);
-  }
-  suppressAutoBrightness();
-  await setBrightness(value);
-  return c.json({ ok: true, brightness: value });
-});
-
-apiRoutes.post("/display/power", async (c) => {
-  const body = await c.req.json();
-  const on = body.on as boolean;
-  if (typeof on !== "boolean") {
-    return c.json({ error: "on must be a boolean" }, 400);
-  }
-  await setPower(on);
-  return c.json({ ok: true, power: on });
-});
-
-apiRoutes.get("/display/status", async (c) => {
-  const brightness = await getBrightness();
-  return c.json({ brightness });
 });
 
 apiRoutes.post("/audio/stop", async (c) => {
@@ -139,27 +76,76 @@ export interface ApiDeps {
   provider: Provider;
   chatOptions: () => ChatOptions;
   broadcast: (message: ServerMessage) => void;
+  capabilities: Capabilities;
+  sensors: () => Sensors;
+  display: DisplayController;
+  now: () => number;
+  spritesDir: string;
 }
 
-export function defaultApiDeps(): ApiDeps {
-  const store = config.memoryDb ? new MemoryStore(config.memoryDb) : null;
+function sensorsJson({ reading, lightHistory }: Sensors) {
   return {
-    provider: configuredProvider(
-      memoryAccess(store, config.llmProvider, config.localLlmUrl),
-    ),
-    chatOptions: configuredChatOptions,
-    broadcast,
+    temperature: reading?.temperature ?? null,
+    humidity: reading?.humidity ?? null,
+    pressure: reading?.pressure ?? null,
+    light: reading?.light ?? null,
+    timestamp: reading?.at ?? null,
+    lightHistory: [...lightHistory],
   };
 }
 
-export function createApiRoutes(deps: ApiDeps = defaultApiDeps()): Hono {
+export function createApiRoutes(deps: ApiDeps): Hono {
   const routes = new Hono();
   let conversation = NEW_CONVERSATION;
 
-  routes.post("/voice", async (c) => {
-    if (deps.provider.kind === "external" && !config.geminiApiKey) {
-      return c.json({ error: "GEMINI_API_KEY is not set" }, 503);
+  routes.get("/sensors", (c) => c.json(sensorsJson(deps.sensors())));
+
+  routes.get("/sprites", async (c) =>
+    c.json({ sprites: await listSprites(deps.spritesDir) }),
+  );
+
+  routes.post("/voice/phase", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const phase: unknown = body?.phase;
+    if (phase !== "listening" && phase !== "followup" && phase !== "done") {
+      return c.json(
+        { error: "phase must be listening, followup or done" },
+        400,
+      );
     }
+    deps.broadcast({ type: "status", data: { phase } });
+    return c.json({ displayOn: deps.display.current().power === "on" });
+  });
+
+  routes.post("/display/brightness", async (c) => {
+    const body = await c.req.json();
+    const brightness = parsePercent(body.value);
+    if (brightness === null) {
+      return c.json({ error: "value must be a number between 0-100" }, 400);
+    }
+    await deps.display.dispatch({
+      kind: "brightness",
+      brightness,
+      at: deps.now(),
+    });
+    return c.json({ ok: true, brightness });
+  });
+
+  routes.post("/display/power", async (c) => {
+    const body = await c.req.json();
+    const on: unknown = body.on;
+    if (typeof on !== "boolean") {
+      return c.json({ error: "on must be a boolean" }, 400);
+    }
+    await deps.display.dispatch({ kind: "power", on });
+    return c.json({ ok: true, power: on });
+  });
+
+  routes.get("/display/status", async (c) => {
+    return c.json({ brightness: await deps.display.brightness() });
+  });
+
+  routes.post("/voice", async (c) => {
     const body = await c.req.json().catch(() => null);
     const text: unknown = body?.text;
     if (
@@ -180,7 +166,7 @@ export function createApiRoutes(deps: ApiDeps = defaultApiDeps()): Hono {
       const turn = await chat(
         conversation,
         text,
-        capabilitiesFor(config.assistantMode),
+        deps.capabilities,
         deps.provider,
         { ...deps.chatOptions(), abandoned },
       );

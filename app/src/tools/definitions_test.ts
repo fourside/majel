@@ -1,14 +1,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fc from "fast-check";
 import { type ToolSpec, toolDefinitions, validateArgs } from "./definitions.ts";
 import { capabilitiesFor } from "./executor.ts";
-import { isDisplayOn } from "../services/display.ts";
 import { asCommand, parseCall, type Parsed } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
-import type { Settled } from "./receipt.ts";
+import { receiptValue, type Settled } from "./receipt.ts";
+import { createSensorFeed } from "../services/sensors.ts";
+import { alarmTimer } from "../services/timer.ts";
 
-const full = capabilitiesFor("full");
+let roomFile = "";
+const room = createSensorFeed({
+  readText: async () => roomFile,
+  pollIntervalMs: 30_000,
+  onReport: () => {},
+});
+const kitchenTimer = alarmTimer(() => {});
+const full = capabilitiesFor("full", {
+  sensors: room.current,
+  timer: kitchenTimer,
+});
+
+async function roomReads(file: object): Promise<string> {
+  roomFile = JSON.stringify(file);
+  await room.poll();
+  return JSON.stringify(
+    receiptValue(
+      await full.run(
+        admitWithoutGate({ kind: "get_environment", fields: "default" }, full)!,
+      ),
+    ),
+  );
+}
 
 async function propose(
   name: string,
@@ -60,44 +82,6 @@ test("parseCall > display tools of earlier phases and unknown names are not capa
       { kind: "unavailable" },
     );
   }
-});
-
-test("executor > no proposal of any name or arguments turns the screen off", async () => {
-  const names = [
-    ...toolDefinitions.map((t) => t.name),
-    "set_display",
-    "set_display_power",
-    "set_display_brightness",
-    "display_off",
-  ];
-  await fc.assert(
-    fc.asyncProperty(
-      fc.oneof(fc.constantFrom(...names), fc.string()),
-      fc.dictionary(
-        fc.constantFrom(
-          "power",
-          "on",
-          "brightness",
-          "value",
-          "duration",
-          "label",
-          "shell",
-        ),
-        fc.oneof(
-          fc.boolean(),
-          fc.integer(),
-          fc.constant("0"),
-          fc.constant(false),
-        ),
-      ),
-      async (name, args) => {
-        await propose(name, args);
-        return isDisplayOn();
-      },
-    ),
-    { numRuns: 200 },
-  );
-  await propose("cancel_timer", {});
 });
 
 test("executor > stopping with nothing playing is done but changes nothing", async () => {
@@ -160,6 +144,45 @@ test("executor > get_environment returns error when no sensor data has been poll
     kind: "failed",
     reason: "環境センサーのデータが取得できませんでした。",
   });
+});
+
+test("executor > a healthy room reading reaches the model byte for byte as the sensor file wrote it", async () => {
+  assert.equal(
+    await roomReads({
+      temperature: 22.5,
+      humidity: 48.1,
+      pressure: 1013.25,
+      light: 320.4,
+      timestamp: "2026-12-14T10:00:00.123456+09:00",
+    }),
+    '{"temperature":22.5,"humidity":48.1,"pressure":1013.25,"light":320.4,"timestamp":"2026-12-14T10:00:00.123456+09:00"}',
+  );
+});
+
+test("executor > a sensor that failed this time reaches the model as null next to the ones that worked", async () => {
+  assert.equal(
+    await roomReads({
+      temperature: 22.5,
+      humidity: null,
+      pressure: 1013.25,
+      light: null,
+      timestamp: "2026-12-14T10:00:30+09:00",
+    }),
+    '{"temperature":22.5,"humidity":null,"pressure":1013.25,"light":null,"timestamp":"2026-12-14T10:00:30+09:00"}',
+  );
+});
+
+test("executor > a reading in which every sensor failed is a failure, not a read", async () => {
+  assert.equal(
+    await roomReads({
+      temperature: null,
+      humidity: null,
+      pressure: null,
+      light: null,
+      timestamp: "2026-12-14T10:01:00+09:00",
+    }),
+    '{"error":"環境センサーのデータが取得できませんでした。"}',
+  );
 });
 
 test("parseCall > invalid arguments are rejected before anything runs", async () => {

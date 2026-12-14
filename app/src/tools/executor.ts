@@ -4,9 +4,9 @@ import {
   getWeather,
   resolvePlace,
 } from "../services/weather.ts";
-import { getSensorData } from "../services/sensors.ts";
+import type { Sensors } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
-import { cancelTimer, setTimer } from "../services/timer.ts";
+import type { Timer } from "../services/timer.ts";
 import { type Mode, timerMessage } from "./definitions.ts";
 import type { EnvironmentReading, Settled } from "./receipt.ts";
 import { type Authorized, isAuthorized } from "../services/gate.ts";
@@ -18,7 +18,12 @@ const done = (changed: boolean, spoken: string): Settled => ({
   spoken,
 });
 
-async function execute(a: Authorized): Promise<Settled> {
+export interface World {
+  sensors(): Sensors;
+  timer: Timer;
+}
+
+async function execute(a: Authorized, world: World): Promise<Settled> {
   if (!isAuthorized(a)) {
     return { kind: "failed", reason: "認可されていない操作は実行しません。" };
   }
@@ -57,19 +62,24 @@ async function execute(a: Authorized): Promise<Settled> {
       };
     }
     case "get_environment": {
-      const env = getSensorData();
-      if (env.temperature === null) {
+      const r = world.sensors().reading;
+      if (
+        r === null ||
+        [r.temperature, r.humidity, r.pressure, r.light].every(
+          (v) => v === null,
+        )
+      ) {
         return {
           kind: "failed",
           reason: "環境センサーのデータが取得できませんでした。",
         };
       }
       const data: EnvironmentReading = {
-        temperature: env.temperature,
-        humidity: env.humidity,
-        pressure: env.pressure,
-        light: env.light,
-        timestamp: env.timestamp,
+        temperature: r.temperature,
+        humidity: r.humidity,
+        pressure: r.pressure,
+        light: r.light,
+        timestamp: r.at,
       };
       return { kind: "read", of: "environment", data };
     }
@@ -103,17 +113,17 @@ async function execute(a: Authorized): Promise<Settled> {
       return done(false, "再開できる音がありません。");
     }
     case "set_timer": {
-      const { replaced } = setTimer(c.seconds, c.label ?? "タイマー");
+      const { replaced } = world.timer.set(c.seconds, c.label ?? "タイマー");
       return done(true, timerMessage(c.seconds, c.label, replaced));
     }
     case "cancel_timer": {
-      const result = cancelTimer();
+      const result = world.timer.cancel();
       if (!result.ok) return done(false, result.reason);
       return done(true, "タイマーをキャンセルしました。");
     }
   }
 }
 
-export function capabilitiesFor(mode: Mode): Capabilities {
-  return capabilities(mode, execute);
+export function capabilitiesFor(mode: Mode, world: World): Capabilities {
+  return capabilities(mode, (a) => execute(a, world));
 }

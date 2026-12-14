@@ -1,5 +1,4 @@
 import * as audioPlayer from "./audio-player.ts";
-import { broadcast } from "../routes/ws.ts";
 import type { TimerStatus } from "../messages.ts";
 
 const ALARM_FILE = new URL("../../static/alarm.mp3", import.meta.url).pathname;
@@ -99,15 +98,13 @@ export function createTimer({
   };
 }
 
-const timer = createTimer({
-  notify: (status) => broadcast({ type: "timer", data: status }),
-  ring: async () => {
-    const { finished } = await audioPlayer.play(ALARM_FILE, "タイマー");
-    await finished;
-  },
-  silence: () => audioPlayer.stop(),
-});
-
-export const setTimer = timer.set;
-export const cancelTimer = timer.cancel;
-export const getTimerStatus = timer.status;
+export function alarmTimer(notify: TimerDeps["notify"]): Timer {
+  return createTimer({
+    notify,
+    ring: async () => {
+      const { finished } = await audioPlayer.play(ALARM_FILE, "タイマー");
+      await finished;
+    },
+    silence: () => audioPlayer.stop(),
+  });
+}
