@@ -57,6 +57,24 @@ test("api > a voice request the asker stopped waiting for is not remembered and 
   assert.deepEqual(historyOf(requests.at(-1)!), []);
 });
 
+test("api > a voice request whose model call fails after the asker stopped waiting broadcasts no done and is not remembered", async () => {
+  const asker = new AbortController();
+  const { say, requests, phases } = voiceRoutes(async (req) => {
+    if (req.utterance === "やめた質問です") {
+      asker.abort();
+      throw new Error("model went away");
+    }
+    return `${req.utterance}への返事です。`;
+  });
+
+  const abandoned = await say("やめた質問です", asker.signal);
+  await say("次の質問です");
+
+  assert.equal(abandoned.status, 204);
+  assert.deepEqual(phases, ["thinking", "thinking", "speaking"]);
+  assert.deepEqual(historyOf(requests.at(-1)!), []);
+});
+
 test("api > overlapping voice requests both end up in the conversation, each reply next to its own request", async () => {
   let releaseSlow = () => {};
   const slowAnswer = new Promise<void>((r) => (releaseSlow = r));
