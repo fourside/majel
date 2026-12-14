@@ -99,8 +99,8 @@ function scopeOf(a: Analysis, mode: Mode): Scope {
   if (asksTimerWithoutDuration(a)) return { kind: "clarify", ask: TIMER_ASK };
   if (actions.length > 0)
     return { kind: "act", allowed: toolsIn([...actions, ...reads], tools) };
-  if (a.unsupported) return { kind: "unsupported" };
-  if (a.vagueAction) return { kind: "clarify", ask: CLARIFY_REPLY };
+  if (a.scope === "unsupported") return { kind: "unsupported" };
+  if (a.scope === "vague") return { kind: "clarify", ask: CLARIFY_REPLY };
   if (reads.length > 0) return { kind: "act", allowed: toolsIn(reads, tools) };
   return { kind: "chat" };
 }
