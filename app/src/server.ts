@@ -7,6 +7,7 @@ import { createHub } from "./routes/ws.ts";
 import {
   createSensorFeed,
   freshLux,
+  roomAt,
   sensorReport,
 } from "./services/sensors.ts";
 import { capabilitiesFor } from "./tools/executor.ts";
@@ -56,7 +57,7 @@ export function createApp(config: Config, deps: AppDeps) {
       chatOptions: chatOptionsFor(config),
       broadcast: hub.broadcast,
       capabilities: capabilitiesFor(config.assistantMode, {
-        sensors: sensors.current,
+        room: () => roomAt(sensors.current(), deps.now()),
         timer,
         weather: deps.weather,
       }),

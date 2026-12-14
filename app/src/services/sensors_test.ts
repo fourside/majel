@@ -134,6 +134,7 @@ test("sensors > lux is usable only while the reading is fresh and the light sens
   assert.equal(freshLux(sensors.current(), AT_MS), 320.4);
   assert.equal(freshLux(sensors.current(), AT_MS + LUX_MAX_AGE_MS), 320.4);
   assert.equal(freshLux(sensors.current(), AT_MS + LUX_MAX_AGE_MS + 1), null);
+  assert.equal(freshLux(sensors.current(), AT_MS - LUX_MAX_AGE_MS - 1), null);
   await write({ ...healthy, light: null });
   assert.equal(freshLux(sensors.current(), AT_MS), null);
 });

@@ -48,7 +48,7 @@ const geo = (
 });
 
 const roomWith = (weather: Weather) => ({
-  sensors: () => ({ reading: null, lightHistory: [] }),
+  room: () => ({ kind: "unread" }) as const,
   timer: alarmTimer(() => {}),
   weather,
 });

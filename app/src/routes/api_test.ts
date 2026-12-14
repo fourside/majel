@@ -21,7 +21,7 @@ function voiceRoutes(answer: (req: LocalSessionRequest) => Promise<string>) {
   });
   const routes = createApiRoutes({
     capabilities: capabilitiesFor("full", {
-      sensors: room,
+      room: () => ({ kind: "unread" }) as const,
       timer: alarmTimer(() => {}),
       weather,
     }),

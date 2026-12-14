@@ -17,7 +17,7 @@ const provider = providerFor(config.llm);
 const chatOptions = chatOptionsFor(config);
 const timer = alarmTimer(() => {});
 const capabilities = capabilitiesFor("full", {
-  sensors: () => ({ reading: null, lightHistory: [] }),
+  room: () => ({ kind: "unread" }) as const,
   timer,
   weather: createWeather(),
 });

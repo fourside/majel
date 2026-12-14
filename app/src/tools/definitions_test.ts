@@ -5,7 +5,11 @@ import { capabilitiesFor } from "./executor.ts";
 import { asCommand, parseCall, type Parsed } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
 import { receiptValue, type Settled } from "./receipt.ts";
-import { createSensorFeed } from "../services/sensors.ts";
+import {
+  createSensorFeed,
+  READING_MAX_AGE_MS,
+  roomAt,
+} from "../services/sensors.ts";
 import { alarmTimer } from "../services/timer.ts";
 import { createWeather } from "../services/weather.ts";
 
@@ -15,14 +19,20 @@ const room = createSensorFeed({
   pollIntervalMs: 30_000,
   onReport: () => {},
 });
+const LAST_READING_MS = Date.parse("2026-12-14T10:01:00+09:00");
+let clock = 0;
 const kitchenTimer = alarmTimer(() => {});
 const full = capabilitiesFor("full", {
-  sensors: room.current,
+  room: () => roomAt(room.current(), clock),
   timer: kitchenTimer,
   weather: createWeather({ fetch: () => Promise.reject(new Error("offline")) }),
 });
 
-async function roomReads(file: object): Promise<string> {
+async function roomReads(
+  file: object,
+  at: number = LAST_READING_MS,
+): Promise<string> {
+  clock = at;
   roomFile = JSON.stringify(file);
   await room.poll();
   return JSON.stringify(
@@ -184,6 +194,34 @@ test("executor > a reading in which every sensor failed is a failure, not a read
       timestamp: "2026-12-14T10:01:00+09:00",
     }),
     '{"error":"環境センサーのデータが取得できませんでした。"}',
+  );
+});
+
+test("executor > a reading more than five minutes away from the clock is reported as not updated, not read out", async () => {
+  const file = {
+    temperature: 22.5,
+    humidity: 48.1,
+    pressure: 1013.25,
+    light: 320.4,
+    timestamp: "2026-12-14T10:01:00+09:00",
+  };
+  const notUpdated =
+    '{"error":"環境センサーの値がしばらく更新されていません。"}';
+  assert.match(
+    await roomReads(file, LAST_READING_MS + READING_MAX_AGE_MS),
+    /"temperature":22.5/,
+  );
+  assert.equal(
+    await roomReads(file, LAST_READING_MS + READING_MAX_AGE_MS + 1),
+    notUpdated,
+  );
+  assert.match(
+    await roomReads(file, LAST_READING_MS - READING_MAX_AGE_MS),
+    /"temperature":22.5/,
+  );
+  assert.equal(
+    await roomReads(file, LAST_READING_MS - READING_MAX_AGE_MS - 1),
+    notUpdated,
   );
 });
 

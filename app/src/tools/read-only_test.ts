@@ -26,7 +26,7 @@ import {
 
 const timer = alarmTimer(() => {});
 const NO_ROOM = {
-  sensors: () => ({ reading: null, lightHistory: [] }),
+  room: () => ({ kind: "unread" }) as const,
   timer,
   weather: createWeather({ fetch: () => Promise.reject(new Error("offline")) }),
 };
