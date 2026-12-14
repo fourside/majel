@@ -79,6 +79,7 @@ import {
 import {
   type Executed,
   isFailure,
+  type ReadAttempt,
   isNonEmpty,
   type Outcome,
   type TurnResult,
@@ -512,9 +513,12 @@ async function read(
   t: Turn,
   command: ReadCommand,
   source: "llm" | "direct",
-): Promise<Executed> {
+): Promise<ReadAttempt> {
   const authorized = admitWithoutGate(command, t.capabilities);
-  if (authorized) return execute(t, authorized, source);
+  if (authorized) {
+    const { receipt } = await execute(t, authorized, source);
+    return { kind: "executed", command, receipt };
+  }
   t.emit({
     type: "exec",
     name: command.kind,
@@ -556,7 +560,7 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
       ? [{ kind: "get_weather", place: frame.place ?? null } as const]
       : []),
   ];
-  const attempts: Executed[] = [];
+  const attempts: ReadAttempt[] = [];
   for (const command of commands) attempts.push(await read(t, command, "llm"));
   const { fields, day } = frame;
   if (isNonEmpty(attempts))
@@ -604,7 +608,11 @@ async function runFastPath(t: Turn): Promise<TurnResult | null> {
   const attempt = await execute(t, d.authorized, "fastpath");
   return isAction(command)
     ? { kind: "acted", attempts: [attempt] }
-    : { kind: "read", attempt, fields: fieldsOf(command) };
+    : {
+        kind: "read",
+        attempt: { ...attempt, command },
+        fields: fieldsOf(command),
+      };
 }
 
 function withoutProposal(fp: ParseResult): Parsed {

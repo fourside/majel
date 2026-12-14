@@ -5,7 +5,7 @@ import {
   type ToolName,
 } from "../tools/definitions.ts";
 import type { Done, Read, Receipt, Settled } from "../tools/receipt.ts";
-import type { EnvFields, EnvironmentField } from "./command.ts";
+import type { EnvFields, EnvironmentField, ReadCommand } from "./command.ts";
 import { type Attempt, toolOf } from "./disposition.ts";
 import { UNSUPPORTED_REPLY } from "./plan.ts";
 import {
@@ -34,12 +34,14 @@ export function isNonEmpty<T>(xs: readonly T[]): xs is NonEmpty<T> {
 
 export type Executed = Extract<Attempt, { kind: "executed" }>;
 
+export type ReadAttempt = Executed & { command: ReadCommand };
+
 export type Undone =
   | (Executed & { receipt: Exclude<Settled, Done> })
   | Extract<Attempt, { kind: "refused" }>;
 
 type Frame = { fields: EnvFields; day: ReadFrame["day"] } & (
-  | { attempts: NonEmpty<Executed>; otherDay: boolean }
+  | { attempts: NonEmpty<ReadAttempt>; otherDay: boolean }
   | { attempts: readonly []; otherDay: true }
 );
 
@@ -49,7 +51,7 @@ export type TurnResult =
   | { kind: "social"; reply: string }
   | { kind: "clarify"; ask: string }
   | { kind: "acted"; attempts: NonEmpty<Attempt> }
-  | { kind: "read"; attempt: Executed; fields: EnvFields }
+  | { kind: "read"; attempt: ReadAttempt; fields: EnvFields }
   | ({ kind: "frame" } & Frame)
   | { kind: "text"; attempts: readonly Attempt[]; text: string }
   | { kind: "claimed"; attempts: readonly Undone[] }
