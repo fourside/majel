@@ -133,4 +133,4 @@ kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts remove <id>
 - 済: 記憶の文を裏付けに数える（そのターンの recall だけ）
 - 済: Pi での prefill の測定（§4）
 - 残り: 利用者の承認
-- 残る危険（承認のときに判断する）: 返事は WebSocket の全クライアントに配られる。LAN から `/ws` につなげば、記憶から作った返事を受け取れる（質問はできないが、家の人の質問への答えは見える）。キオスクも NodePort 経由で送り元が LAN と同じ（SNAT）なので、`/ws` を送り元では絞れない。絞るならキオスクの経路を分ける（hostPort を 127.0.0.1 に限るなど）
+- 済（2026-12-15）: 返事は WebSocket の全クライアントに配られるので、LAN から `/ws` につなげば記憶から作った返事を受け取れた。app を LAN に開くのをやめ、Pi 本体（キオスク）からだけにした（`docs/security.md` の NetworkPolicy の節）。将来ほかの入力経路を足すときは、認証つきの別の口にし、返事は頼んだ端末にだけ返す

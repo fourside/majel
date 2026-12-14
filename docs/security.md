@@ -6,7 +6,13 @@
 
 - 名前空間の既定は全拒否（`default-deny`）。以下で各 Pod に必要なものだけを開ける
 - **app Pod**（app・llm・sensors・voice）
-  - 受信: ダッシュボードと API の 3000（キオスクは NodePort 30000 から、LAN のブラウザ）。`/api/voice` と `/api/voice/phase` は loopback（同じ Pod の voice）からだけ
+  - 受信: ダッシュボードと API の 3000 は Pi 本体（キオスク）からだけ。LAN には開かない（2026-12-15）
+    - NetworkPolicy は 3000 番を `ipBlock 10.42.0.1/32`（Pi 本体の `cni0`）からだけ受ける。k3s の kube-router は SNAT より前（filter の FORWARD / OUTPUT）の送り元で判定するので、LAN の機械は 192.168.10.x として拒否される
+    - キオスク（`localhost:30000`）が通るのは、kube-router が「送り元がノード自身（`addrtype LOCAL`）なら Pod への通信を常に許可する」ルールを先頭に置くから。ipBlock は意図を明示する宣言。CNI や NetworkPolicy の実装を替えるときは、ノード発の通信の扱いを確かめ直す
+    - Service に `externalTrafficPolicy: Local` を付け、LAN からの接続は Pod と app のログに実 IP のまま見える（`Cluster` だとキオスクも LAN も `10.42.0.1` に見える。2026-12-15 に Pi で確認）
+    - Pi にログインできる人（ssh のポート転送、`kubectl port-forward` を含む）は見られる
+    - `ALLOWED_HOSTS` は既定（localhost、127.0.0.1、[::1]）だけ。LAN の名前（IP、`majel.local`）では Host の検査でも 403
+    - `/api/voice` と `/api/voice/phase` は loopback（同じ Pod の voice）からだけ
   - 送信: DNS と、インターネットへの HTTPS（443）だけ（Gemini、Open-Meteo）。プライベートアドレスの範囲を除いているので、app が乗っ取られても LAN の他の機械には届かない
 - **OpenTelemetry collector**
   - 受信: なし

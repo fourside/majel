@@ -41,4 +41,4 @@ Raspberry Pi 5 1 台の k3s で動かすための、マニフェストやスク�
 - cage はタッチスクリーンしかなくても画面の中央にカーソルを描く。読むのは "default" という名前の xcursor テーマで、`XCURSOR_THEME` は無視される
 - `scripts/host/install-invisible-cursor.sh` が `~/.icons` に 1x1 の透明なテーマを書き、"default" をそれに向ける。Xcursor ファイルは、ファイルヘッダー 16 バイト + 目次 1 件 12 バイト + 画像チャンク（ヘッダー 36 バイト、ARGB 1 ピクセル）
 - `scripts/host/majel-kiosk-cursor.conf` を `/etc/systemd/system/majel-kiosk.service.d/cursor.conf` に置き、`XCURSOR_PATH` を `~/.icons` だけにする。そうしないと `/usr/share/icons/default` から Adwaita が選ばれる
-- `k8s/base/configmap.yaml` の `ALLOWED_HOSTS` は LAN から画面を見るときのホスト名。localhost は常に許可される
+- 画面はキオスク（`localhost:30000`）専用で、LAN からは見られない（`docs/security.md`）。`ALLOWED_HOSTS` は設定していない（localhost、127.0.0.1、[::1] だけ許可）
