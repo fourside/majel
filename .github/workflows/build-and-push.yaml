@@ -8,6 +8,12 @@ on:
       - "sensors/**"
       - "voice/**"
       - "fastpath/**"
+  workflow_dispatch:
+    inputs:
+      no-cache:
+        description: Rebuild every layer, so apt-get upgrade and the base images pick up new fixes
+        type: boolean
+        default: true
 
 env:
   REGISTRY: ghcr.io
@@ -48,6 +54,7 @@ jobs:
           tags: |
             ${{ env.APP_IMAGE }}:${{ github.sha }}
             ${{ env.APP_IMAGE }}:latest
+          no-cache: ${{ inputs.no-cache == true }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -60,6 +67,7 @@ jobs:
           tags: |
             ${{ env.SENSORS_IMAGE }}:${{ github.sha }}
             ${{ env.SENSORS_IMAGE }}:latest
+          no-cache: ${{ inputs.no-cache == true }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -72,6 +80,7 @@ jobs:
           tags: |
             ${{ env.VOICE_IMAGE }}:${{ github.sha }}
             ${{ env.VOICE_IMAGE }}:latest
+          no-cache: ${{ inputs.no-cache == true }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

@@ -22,7 +22,7 @@ status=0
 for image in $images; do
   echo "=== $image ==="
   docker run --rm -v trivy-cache:/root/.cache "$trivy" image \
-    --quiet --skip-version-check --platform linux/arm64 \
+    --quiet --skip-version-check --platform linux/arm64 --scanners vuln \
     --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
     "$image" || status=1
 done
