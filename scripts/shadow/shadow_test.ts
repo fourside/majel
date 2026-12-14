@@ -291,3 +291,32 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   });
   assert.deepEqual([socialTurn.path, socialTurn.flags], ["rule:social", []]);
 });
+
+test("review > reads records of the current shape and counts the rest as skipped instead of failing", async () => {
+  const { readRecords, summarize } = await import("./review.ts");
+  const current = {
+    at: "2026-12-14T09:00:00.000Z",
+    events: [
+      { type: "fastpath", parsed: { kind: "unmatched" } },
+      { type: "outcome", kind: "partial" },
+    ],
+  };
+  const old = {
+    at: "2026-12-12T09:00:00.000Z",
+    events: [
+      { type: "fastpath", kind: "matched" },
+      { type: "gate", name: "set_timer", allow: true, source: "fastpath" },
+    ],
+  };
+  const { records, skipped } = readRecords([
+    JSON.stringify(current),
+    JSON.stringify(old),
+    "not json",
+    JSON.stringify({ at: "t", dropped: "stale" }),
+  ]);
+  assert.equal(skipped, 2);
+  assert.deepEqual(
+    records.map((r) => summarize(r).flags),
+    [["partial"], ["dropped"]],
+  );
+});

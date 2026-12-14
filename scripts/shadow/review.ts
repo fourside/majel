@@ -8,7 +8,7 @@ const USAGE = `usage: node scripts/shadow/review.ts [--dir ~/majel-shadow/record
 
 Review Shadow Mode records on the Pi, where they live (never copy them into the repository).
 Prints counts by path and outcome, timings, and the turns worth a human look: anything the fake
-home executed, gate denials, errors, declines and drops (--all: every turn). Nothing is judged
+home executed, gate denials, errors, declines, partial turns and drops (--all: every turn). Nothing is judged
 automatically: every turn is "unjudged" until the user decides.`;
 
 type Event = TraceEvent & { ms?: number };
@@ -23,6 +23,44 @@ export interface ShadowRecord {
   error?: string;
   turn_ms?: number;
   queue_wait_ms?: number;
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null;
+
+const EVENT_SHAPE: Record<Event["type"], (e: Record<string, unknown>) => boolean> = {
+  route: (e) => typeof e.kind === "string",
+  memory: (e) => typeof e.count === "number",
+  proposal: (e) => typeof e.name === "string",
+  fastpath: (e) => isObject(e.parsed) && typeof e.parsed.kind === "string",
+  gate: (e) => typeof e.source === "string" && isObject(e.verdict) && typeof e.verdict.allow === "boolean",
+  exec: (e) => typeof e.name === "string" && isObject(e.receipt),
+  outcome: (e) => typeof e.kind === "string",
+  verify: (e) => typeof e.decision === "string",
+};
+
+function isEvent(x: unknown): x is Event {
+  return isObject(x) && typeof x.type === "string" && x.type in EVENT_SHAPE && EVENT_SHAPE[x.type as Event["type"]](x);
+}
+
+function isRecord(x: unknown): x is ShadowRecord {
+  if (!isObject(x) || typeof x.at !== "string") return false;
+  return x.events === undefined || (Array.isArray(x.events) && x.events.every(isEvent));
+}
+
+export function readRecords(lines: readonly string[]): { records: ShadowRecord[]; skipped: number } {
+  const records: ShadowRecord[] = [];
+  let skipped = 0;
+  for (const line of lines) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      parsed = null;
+    }
+    if (isRecord(parsed)) records.push(parsed);
+    else skipped++;
+  }
+  return { records, skipped };
 }
 
 const ANSWERED_WITHOUT_MODEL = new Set(["unavailable", "social", "direct", "unsupported", "clarify"]);
@@ -44,7 +82,7 @@ export function summarize(r: ShadowRecord) {
   if ((r.executed_fake ?? []).some((e) => !e.name.startsWith("get_"))) flags.push("acted(fake)");
   if (ev.some((e) => e.type === "gate" && !e.verdict.allow)) flags.push("gate-denied");
   if (r.error || outcome === "error") flags.push("error");
-  if (["unsupported", "not_done", "denied", "failed"].includes(outcome)) flags.push(outcome);
+  if (["unsupported", "not_done", "denied", "failed", "partial"].includes(outcome)) flags.push(outcome);
   return { path, outcome, flags };
 }
 
@@ -70,12 +108,10 @@ if (import.meta.main) {
   const files = readdirSync(a.dir!)
     .filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f) && f.slice(0, 10) >= since)
     .sort();
-  const records = files.flatMap((f) =>
-    readFileSync(join(a.dir!, f), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => JSON.parse(l) as ShadowRecord),
+  const { records, skipped } = readRecords(
+    files.flatMap((f) => readFileSync(join(a.dir!, f), "utf8").split("\n").filter(Boolean)),
   );
+  if (skipped > 0) console.log(`skipped ${skipped} records in an older or unknown format`);
   const rows = records.map((r) => ({ r, s: summarize(r) }));
   const count = (key: (x: (typeof rows)[number]) => string) => {
     const m = new Map<string, number>();
