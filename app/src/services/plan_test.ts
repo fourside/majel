@@ -8,6 +8,7 @@ import {
   plan,
   TIMER_ASK,
 } from "./plan.ts";
+import { capabilityReply } from "./social.ts";
 import type { Domain, Mode } from "../tools/definitions.ts";
 
 const planOf = (
@@ -104,6 +105,18 @@ test("plan > naming the timer keeps MAJEL's own target next to a device it lacks
 test("plan > 「…んだ」 explains rather than reports the past, so a request ending that way is still a request", () => {
   assert.deepEqual(allowedOf("音楽、止めてほしいんだ"), AUDIO_TOOLS);
   assert.equal(kindOf("音楽、止めた"), "chat");
+});
+
+test("plan > asking what MAJEL can do gets the fixed list for the mode, but a question about one domain still goes to that domain", () => {
+  assert.deepEqual(planOf("なにができる？"), {
+    kind: "social",
+    reply: capabilityReply("full"),
+  });
+  assert.deepEqual(planOf("何ができますか", {}, "read-only"), {
+    kind: "social",
+    reply: capabilityReply("read-only"),
+  });
+  assert.notEqual(kindOf("タイマーで何ができる？"), "social");
 });
 
 test("plan > a greeting, thanks or goodbye gets a fixed reply; without the router it is chat with nothing the gate allows", () => {

@@ -87,6 +87,7 @@ import {
 } from "./turn-result.ts";
 import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
 import type { LocalOnlyContext } from "./local-llm.ts";
+import { capabilityWords } from "./social.ts";
 import {
   firstRound,
   isRejected,
@@ -137,19 +138,13 @@ export function systemPromptFor(mode: Mode): string {
     needs.every((n) => names.has(n)),
   ).map(([, rule]) => rule);
   if (mode === "read-only") {
-    const can = tools.map((t) => CAPABILITY_WORDS[t.name] ?? t.name).join("、");
+    const can = capabilityWords(mode, "read").join("、");
     rules.push(
       `- 今できるのは${can}だけ。それ以外の操作を頼まれたら、できないと短く伝える`,
     );
   }
   return [PROMPT_HEAD, ...rules].join("\n");
 }
-
-const CAPABILITY_WORDS: Partial<Record<ToolName, string>> = {
-  get_current_time: "時刻",
-  get_environment: "部屋の温度や湿度",
-  get_weather: "天気",
-};
 
 export const SYSTEM_PROMPT = systemPromptFor("full");
 

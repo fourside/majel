@@ -1,5 +1,5 @@
 import type { Analysis, DirectRead } from "./intent.ts";
-import { socialReply } from "./social.ts";
+import { asksCapabilities, capabilityReply, socialReply } from "./social.ts";
 import {
   type Domain,
   isActionName,
@@ -130,6 +130,8 @@ export function plan(
   if (!router) return { kind: "unrouted", scope };
   const social = socialReply(utterance);
   if (social) return { kind: "social", reply: social };
+  if (a.domains.size === 0 && asksCapabilities(utterance))
+    return { kind: "social", reply: capabilityReply(mode) };
   if (a.directRead) return { kind: "direct", command: a.directRead };
   if (mode === "read-only")
     return scope.kind === "unsupported"
