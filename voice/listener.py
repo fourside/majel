@@ -11,6 +11,7 @@ import urllib.request
 import wave
 from collections import deque
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
@@ -38,9 +39,7 @@ MIN_SPEECH_RMS = 400.0
 ECHO_COOLDOWN_SEC = 0.3
 PRE_ONSET_CHUNKS = 4
 NOISE_FLOOR_WINDOW_SEC = 10
-# Follow-ups are detected by loudness only, so TV speech can start one. Each needs
-# speech within SPEECH_ONSET_TIMEOUT_SEC of the reply, the dashboard shows that MAJEL
-# listens, and an empty transcript or a closing word ("ありがとう") ends the talk
+BEEP_ECHO_SEC = 0.2
 FOLLOWUP_MAX_TURNS = int(os.environ.get("WAKEWORD_FOLLOWUP_TURNS", "2"))
 MIC_RETRY_SEC = 2.0
 APP_ERROR_REPLY = "ごめんなさい、いまはお答えできません。"
@@ -97,8 +96,7 @@ class Mic:
             log(f"arecord exited ({code}); retrying in {MIC_RETRY_SEC:.0f}s")
             time.sleep(MIC_RETRY_SEC)
 
-    def restart(self) -> None:
-        """Drop audio buffered in the pipe (e.g. our own reply while busy)."""
+    def drop_buffered(self) -> None:
         if self.proc is not None:
             self.proc.kill()
             self.proc.wait()
@@ -128,12 +126,10 @@ def record_request(mic: Mic, speech_rms: float) -> tuple[np.ndarray, float] | No
     return np.concatenate(frames), quiet
 
 
-def post_phase(phase: str) -> bool:
-    """Tell the app the conversation state (shown on the dashboard).
+Phase = Literal["listening", "followup", "done"]
 
-    Returns whether the display is on; when it is off (or the app is down) the
-    caller falls back to a beep so the wake word still gets feedback.
-    """
+
+def shown_on_dashboard(phase: Phase) -> bool:
     req = urllib.request.Request(
         f"{APP_URL}/api/voice/phase",
         data=json.dumps({"phase": phase}).encode(),
@@ -179,13 +175,12 @@ class Assistant:
         try:
             self._conversation(mic, speech_rms)
         finally:
-            post_phase("done")
+            shown_on_dashboard("done")
 
     def _conversation(self, mic: Mic, speech_rms: float) -> None:
-        # The dashboard shows that MAJEL is listening; beep only if nobody can see it
-        if not post_phase("listening"):
+        if not shown_on_dashboard("listening"):
             play(self.beep)
-            mic.discard(0.2)  # the beep's echo
+            mic.discard(BEEP_ECHO_SEC)
         for turn in range(1 + FOLLOWUP_MAX_TURNS):
             recorded = record_request(mic, speech_rms)
             if recorded is None:
@@ -201,7 +196,7 @@ class Assistant:
             )
             if not text:
                 return
-            reply, skip = ask_app(text)
+            reply, ends_talk = ask_app(text)
             t2 = time.monotonic()
             log(f"reply (llm {t2 - t1:.2f}s): {reply!r}")
             first_audio: list[float] = []
@@ -217,12 +212,11 @@ class Assistant:
                 f"recorded {ms(t0)}, stt {ms(t1)}, reply {ms(t2)}, "
                 f"first audio {first}, done {ms(t3)}"
             )
-            mic.restart()  # audio buffered while busy includes our own reply
+            mic.drop_buffered()
             mic.discard(ECHO_COOLDOWN_SEC)
-            if skip or turn == FOLLOWUP_MAX_TURNS:
+            if ends_talk or turn == FOLLOWUP_MAX_TURNS:
                 return
-            # the reply has been read aloud: the dashboard shows that MAJEL listens on
-            post_phase("followup")
+            shown_on_dashboard("followup")
 
 
 def main() -> None:

@@ -5,9 +5,7 @@ const BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const TIMEOUT_MS = 15_000;
 const RETRY_STATUS = new Set([429, 500, 503]);
 const RETRY_DELAYS_MS = [800];
-/** 混雑していたモデルはしばらく飛ばす（同じ依頼の 2 ラウンド目や次の依頼で待たないため） */
 const BUSY_COOLDOWN_MS = 5 * 60_000;
-const busyUntil = new Map<string, number>();
 
 export interface Part {
   text?: string;
@@ -53,34 +51,32 @@ const MODELS = [
 ];
 const GENERATION_CONFIG = { thinkingConfig: { thinkingLevel: "low" } };
 
-export async function generateContent(
-  apiKey: string,
-  models: string | readonly string[],
+export type Generate = (
+  models: readonly string[],
   request: GenerateRequest,
-): Promise<GenerateResponse> {
-  const list = typeof models === "string" ? [models] : models;
-  const now = Date.now();
-  const ready = list.filter((m) => (busyUntil.get(m) ?? 0) <= now);
-  let lastError: Error | undefined;
-  // 全部混雑中なら最後のモデルだけは試す
-  for (const model of ready.length > 0 ? ready : list.slice(-1)) {
-    try {
-      return await generateWithRetry(apiKey, model, request);
-    } catch (e) {
-      if (!(e instanceof BusyError)) throw e;
-      lastError = e;
-      busyUntil.set(model, Date.now() + BUSY_COOLDOWN_MS);
-      console.warn(`[gemini] ${model} busy, skipping it for 5 min`);
+) => Promise<GenerateResponse>;
+
+export function geminiClient(apiKey: string, now = Date.now): Generate {
+  const busyUntil = new Map<string, number>();
+  return async (models, request) => {
+    const ready = models.filter((m) => (busyUntil.get(m) ?? 0) <= now());
+    const lastResort = models.slice(-1);
+    let lastError: Error | undefined;
+    for (const model of ready.length > 0 ? ready : lastResort) {
+      try {
+        return await generateWithRetry(apiKey, model, request);
+      } catch (e) {
+        if (!(e instanceof BusyError)) throw e;
+        lastError = e;
+        busyUntil.set(model, now() + BUSY_COOLDOWN_MS);
+        console.warn(`[gemini] ${model} busy, skipping it for 5 min`);
+      }
     }
-  }
-  throw lastError ?? new Error("no Gemini model given");
+    throw lastError ?? new Error("no Gemini model given");
+  };
 }
 
 class BusyError extends Error {}
-
-export function _resetBusy(): void {
-  busyUntil.clear();
-}
 
 async function generateWithRetry(
   apiKey: string,
@@ -130,6 +126,7 @@ export function textOf(parts: Part[]): string {
 }
 
 export function geminiSessions(apiKey: string): StartSession {
+  const generate = geminiClient(apiKey);
   return ({ system, tools, history, utterance }): LlmSession => {
     const contents: Content[] = [
       ...history.flatMap((e): Content[] => [
@@ -154,7 +151,7 @@ export function geminiSessions(apiKey: string): StartSession {
     return {
       async next(opts = {}) {
         const parts = partsOf(
-          await generateContent(apiKey, MODELS, {
+          await generate(MODELS, {
             ...base,
             contents,
             ...(opts.toolChoice === "none" && {
