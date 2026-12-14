@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import type { WSContext } from "hono/ws";
+import fc from "fast-check";
+import { toolDefinitions } from "./tools/definitions.ts";
 
 // /api/voice はキーがないと 503 を返すので、import 前にダミーを設定する（外部 API は mock）
 process.env.GEMINI_API_KEY ??= "test-key";
@@ -11,7 +13,7 @@ process.env.GEMINI_API_KEY ??= "test-key";
 const memoryDir = mkdtempSync(join(tmpdir(), "majel-server-mem-"));
 process.env.MEMORY_DB = join(memoryDir, "memory.db");
 after(() => rmSync(memoryDir, { recursive: true, force: true }));
-const { app } = await import("./server.ts");
+const { app, display } = await import("./server.ts");
 const { wsEvents } = await import("./routes/ws.ts");
 
 function req(path: string, init: RequestInit = {}): Request {
@@ -270,5 +272,64 @@ test("memory > with Gemini, /api/voice sends no memory even when memory is on", 
   assert.deepStrictEqual(res.status, 200);
   assert.equal(bodies.length, 1);
   assert.doesNotMatch(bodies[0]!, /CANARY-91c2/);
+  mock.restoreAll();
+});
+
+test("display > no proposal of any name or arguments the model makes over /api/voice turns the screen off", async () => {
+  const names = [
+    ...toolDefinitions.map((t) => t.name),
+    "set_display",
+    "set_display_power",
+    "set_display_brightness",
+    "display_off",
+  ];
+  let proposal: { name: string; args: Record<string, unknown> } = {
+    name: "cancel_timer",
+    args: {},
+  };
+  mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) =>
+    Response.json({
+      candidates: [
+        {
+          content: {
+            role: "model",
+            parts: String(init.body).includes("functionResponse")
+              ? [{ text: "はい" }]
+              : [{ functionCall: proposal }],
+          },
+        },
+      ],
+    }),
+  );
+  await fc.assert(
+    fc.asyncProperty(
+      fc.oneof(fc.constantFrom(...names), fc.string()),
+      fc.dictionary(
+        fc.constantFrom(
+          "power",
+          "on",
+          "brightness",
+          "value",
+          "duration",
+          "label",
+          "shell",
+        ),
+        fc.oneof(
+          fc.boolean(),
+          fc.integer(),
+          fc.constant("0"),
+          fc.constant(false),
+        ),
+      ),
+      async (name, args) => {
+        proposal = { name, args };
+        await app.request(postVoice({ text: "画面を消して" }));
+        return display.current().power === "on";
+      },
+    ),
+    { numRuns: 100 },
+  );
+  proposal = { name: "cancel_timer", args: {} };
+  await app.request(postVoice({ text: "タイマーを止めて" }));
   mock.restoreAll();
 });

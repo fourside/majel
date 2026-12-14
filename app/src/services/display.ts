@@ -1,35 +1,149 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { config } from "../config.ts";
+import { type Instant, instantAt, msOf } from "../instant.ts";
 
-const schedule = config.displaySchedule;
+declare const percent: unique symbol;
 
-function timeToMinutes(time: string): number {
+export type Percent = number & { readonly [percent]: true };
+
+export type BrightnessMode =
+  | { kind: "auto" }
+  | { kind: "manual"; until: Instant };
+
+export type Display =
+  | { power: "off" }
+  | { power: "on"; brightness: Percent; mode: BrightnessMode };
+
+export type DisplayEvent =
+  | { kind: "schedule"; on: boolean }
+  | { kind: "power"; on: boolean }
+  | { kind: "brightness"; brightness: Percent; at: number }
+  | { kind: "lux"; lux: number; at: number };
+
+export interface DisplaySchedule {
+  offTime: string;
+  onTime: string;
+}
+
+export interface Backlight {
+  write(raw: number): Promise<void>;
+  read(): Promise<number | null>;
+}
+
+export const MANUAL_OVERRIDE_MS = 5 * 60 * 1000;
+const MAX_RAW = 255;
+const MIN_RAW = 10;
+
+const FULL = 100 as Percent;
+const LIT: Display = { power: "on", brightness: FULL, mode: { kind: "auto" } };
+
+export function parsePercent(value: unknown): Percent | null {
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= 100
+    ? (value as Percent)
+    : null;
+}
+
+function luxToPercent(lux: number): Percent {
+  if (lux < 10) return 25 as Percent;
+  if (lux > 500) return FULL;
+  const ratio = (Math.log(lux) - Math.log(10)) / (Math.log(500) - Math.log(10));
+  return Math.round(25 + ratio * 75) as Percent;
+}
+
+const powered = (display: Display, on: boolean): Display =>
+  !on ? { power: "off" } : display.power === "on" ? display : LIT;
+
+function displayAfter(display: Display, event: DisplayEvent): Display {
+  switch (event.kind) {
+    case "schedule":
+    case "power":
+      return powered(display, event.on);
+    case "brightness":
+      return {
+        power: "on",
+        brightness: event.brightness,
+        mode: {
+          kind: "manual",
+          until: instantAt(event.at + MANUAL_OVERRIDE_MS),
+        },
+      };
+    case "lux": {
+      if (display.power === "off") return display;
+      const { mode } = display;
+      if (mode.kind === "manual" && event.at < msOf(mode.until)) return display;
+      return {
+        power: "on",
+        brightness: luxToPercent(event.lux),
+        mode: { kind: "auto" },
+      };
+    }
+  }
+}
+
+function rawBacklight(display: Display): number {
+  if (display.power === "off") return 0;
+  return Math.max(
+    MIN_RAW,
+    Math.min(MAX_RAW, Math.round((display.brightness / 100) * MAX_RAW)),
+  );
+}
+
+function minutesOf(time: string): number {
   const [h, m] = time.split(":").map(Number);
   return h * 60 + m;
 }
 
-function isInRange(nowMinutes: number, start: number, end: number): boolean {
-  if (start <= end) {
-    return nowMinutes >= start && nowMinutes < end;
-  }
-  return nowMinutes >= start || nowMinutes < end;
+function scheduledOn(
+  { offTime, onTime }: DisplaySchedule,
+  minutes: number,
+): boolean {
+  const off = minutesOf(offTime);
+  const on = minutesOf(onTime);
+  const inOffWindow =
+    off <= on ? minutes >= off && minutes < on : minutes >= off || minutes < on;
+  return !inOffWindow;
 }
 
-const offMinutes = timeToMinutes(schedule.offTime);
-const onMinutes = timeToMinutes(schedule.onTime);
+export interface DisplayController {
+  current(): Display;
+  dispatch(event: DisplayEvent): Promise<void>;
+  brightness(): Promise<number | null>;
+}
 
-function evaluateSchedule(nowMinutes: number): { power: boolean } {
-  if (isInRange(nowMinutes, offMinutes, onMinutes)) {
-    return { power: false };
-  }
-  return { power: true };
+export function createDisplay(backlight: Backlight): DisplayController {
+  let display: Display = LIT;
+  let writing = Promise.resolve();
+  return {
+    current: () => display,
+    dispatch(event) {
+      display = displayAfter(display, event);
+      const raw = rawBacklight(display);
+      writing = writing.then(() => backlight.write(raw));
+      return writing;
+    },
+    async brightness() {
+      const raw = await backlight.read();
+      return raw === null ? null : Math.round((raw / MAX_RAW) * 100);
+    },
+  };
+}
+
+export function followSchedule(
+  display: DisplayController,
+  schedule: DisplaySchedule,
+): (now: Date) => Promise<void> {
+  let last: boolean | null = null;
+  return async (now) => {
+    const on = scheduledOn(schedule, now.getHours() * 60 + now.getMinutes());
+    if (on === last) return;
+    await display.dispatch({ kind: "schedule", on });
+    last = on;
+  };
 }
 
 const BACKLIGHT_DIR = "/sys/class/backlight";
-const MAX_BRIGHTNESS = 255;
-const MIN_BRIGHTNESS = 10;
-
-let backlightPath: string | null | undefined; // undefined = 未検出
 
 async function detectBacklightPath(): Promise<string | null> {
   try {
@@ -42,83 +156,35 @@ async function detectBacklightPath(): Promise<string | null> {
   return null;
 }
 
-async function getBacklightPath(): Promise<string | null> {
-  if (backlightPath === undefined) {
-    backlightPath = await detectBacklightPath();
-    if (backlightPath) {
-      console.log(`[display] Backlight path: ${backlightPath}`);
-    } else {
-      console.log("[display] No backlight device found (dev mode)");
-    }
-  }
-  return backlightPath;
-}
-
-async function writeBacklight(rawValue: number, label: string): Promise<void> {
-  const path = await getBacklightPath();
-  if (!path) {
-    console.log(`[display] ${label} — stub`);
-    return;
-  }
-  await writeFile(path, String(rawValue));
-}
-
-export async function setBrightness(percent: number): Promise<void> {
-  const value = Math.max(
-    MIN_BRIGHTNESS,
-    Math.min(MAX_BRIGHTNESS, Math.round((percent / 100) * MAX_BRIGHTNESS)),
-  );
-  await writeBacklight(value, `setBrightness(${percent}%)`);
-}
-
-/** 最後に setPower した状態（スケジューラーでも音声コマンドでも更新される） */
-let powerOn = true;
-
-export async function setPower(on: boolean): Promise<void> {
-  await writeBacklight(on ? MAX_BRIGHTNESS : 0, `setPower(${on})`);
-  powerOn = on;
-}
-
-export async function getBrightness(): Promise<number | null> {
-  const path = await getBacklightPath();
-  if (!path) return null;
-  try {
-    const raw = await readFile(path, "utf8");
-    const value = parseInt(raw.trim(), 10);
-    return Math.round((value / MAX_BRIGHTNESS) * 100);
-  } catch {
-    return null;
-  }
-}
-
-let schedulerTimerId: ReturnType<typeof setInterval> | undefined;
-let lastPower: boolean | null = null;
-
-export function startScheduler(): void {
-  if (schedulerTimerId !== undefined) return;
-  console.log("[display] Scheduler started");
-
-  const tick = async () => {
-    const now = new Date();
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    const action = evaluateSchedule(nowMinutes);
-
-    if (action.power !== lastPower) {
-      await setPower(action.power);
-      lastPower = action.power;
-    }
+export function sysfsBacklight(): Backlight {
+  let found: Promise<string | null> | undefined;
+  const path = () =>
+    (found ??= detectBacklightPath().then((p) => {
+      console.log(
+        p
+          ? `[display] Backlight path: ${p}`
+          : "[display] No backlight device found (dev mode)",
+      );
+      return p;
+    }));
+  return {
+    async write(raw) {
+      const p = await path();
+      if (!p) {
+        console.log(`[display] backlight ${raw} — stub`);
+        return;
+      }
+      await writeFile(p, String(raw));
+    },
+    async read() {
+      const p = await path();
+      if (!p) return null;
+      try {
+        const value = parseInt((await readFile(p, "utf8")).trim(), 10);
+        return Number.isFinite(value) ? value : null;
+      } catch {
+        return null;
+      }
+    },
   };
-
-  tick();
-  schedulerTimerId = setInterval(tick, 60_000);
 }
-
-export function isDisplayOn(): boolean {
-  return powerOn;
-}
-
-export {
-  evaluateSchedule as _evaluateSchedule,
-  isInRange as _isInRange,
-  timeToMinutes as _timeToMinutes,
-};

@@ -1,9 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fc from "fast-check";
 import { type ToolSpec, toolDefinitions, validateArgs } from "./definitions.ts";
 import { capabilitiesFor } from "./executor.ts";
-import { isDisplayOn } from "../services/display.ts";
 import { asCommand, parseCall, type Parsed } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
 import { receiptValue, type Settled } from "./receipt.ts";
@@ -79,44 +77,6 @@ test("parseCall > display tools of earlier phases and unknown names are not capa
       { kind: "unavailable" },
     );
   }
-});
-
-test("executor > no proposal of any name or arguments turns the screen off", async () => {
-  const names = [
-    ...toolDefinitions.map((t) => t.name),
-    "set_display",
-    "set_display_power",
-    "set_display_brightness",
-    "display_off",
-  ];
-  await fc.assert(
-    fc.asyncProperty(
-      fc.oneof(fc.constantFrom(...names), fc.string()),
-      fc.dictionary(
-        fc.constantFrom(
-          "power",
-          "on",
-          "brightness",
-          "value",
-          "duration",
-          "label",
-          "shell",
-        ),
-        fc.oneof(
-          fc.boolean(),
-          fc.integer(),
-          fc.constant("0"),
-          fc.constant(false),
-        ),
-      ),
-      async (name, args) => {
-        await propose(name, args);
-        return isDisplayOn();
-      },
-    ),
-    { numRuns: 200 },
-  );
-  await propose("cancel_timer", {});
 });
 
 test("executor > stopping with nothing playing is done but changes nothing", async () => {

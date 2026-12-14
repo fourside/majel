@@ -12,16 +12,9 @@ import { NEW_CONVERSATION, record } from "../services/conversation.ts";
 import type { Capabilities } from "../tools/capabilities.ts";
 import { MemoryStore, memoryAccess } from "../services/memory.ts";
 import * as audioPlayer from "../services/audio-player.ts";
-import {
-  getBrightness,
-  isDisplayOn,
-  setBrightness,
-  setPower,
-} from "../services/display.ts";
-import { suppressAutoBrightness } from "../services/auto-brightness.ts";
+import { type DisplayController, parsePercent } from "../services/display.ts";
 import { listSprites } from "../services/sprites.ts";
 import { config } from "../config.ts";
-import { broadcast } from "./ws.ts";
 import type { ServerMessage } from "../messages.ts";
 
 const apiRoutes = new Hono();
@@ -65,47 +58,6 @@ apiRoutes.get("/sprites", async (c) => {
   return c.json({ sprites: await listSprites() });
 });
 
-apiRoutes.post("/voice/phase", async (c) => {
-  const body = await c.req.json().catch(() => null);
-  const phase: unknown = body?.phase;
-  if (phase !== "listening" && phase !== "followup" && phase !== "done") {
-    return c.json({ error: "phase must be listening, followup or done" }, 400);
-  }
-  broadcast({ type: "status", data: { phase } });
-  return c.json({ displayOn: isDisplayOn() });
-});
-
-apiRoutes.post("/display/brightness", async (c) => {
-  const body = await c.req.json();
-  const value = body.value;
-  if (
-    typeof value !== "number" ||
-    !Number.isFinite(value) ||
-    value < 0 ||
-    value > 100
-  ) {
-    return c.json({ error: "value must be a number between 0-100" }, 400);
-  }
-  suppressAutoBrightness();
-  await setBrightness(value);
-  return c.json({ ok: true, brightness: value });
-});
-
-apiRoutes.post("/display/power", async (c) => {
-  const body = await c.req.json();
-  const on = body.on as boolean;
-  if (typeof on !== "boolean") {
-    return c.json({ error: "on must be a boolean" }, 400);
-  }
-  await setPower(on);
-  return c.json({ ok: true, power: on });
-});
-
-apiRoutes.get("/display/status", async (c) => {
-  const brightness = await getBrightness();
-  return c.json({ brightness });
-});
-
 apiRoutes.post("/audio/stop", async (c) => {
   await audioPlayer.stop();
   return c.json({ ok: true });
@@ -136,6 +88,8 @@ export interface ApiDeps {
   broadcast: (message: ServerMessage) => void;
   capabilities: Capabilities;
   sensors: () => Sensors;
+  display: DisplayController;
+  now: () => number;
 }
 
 export function defaultProvider(): Provider {
@@ -161,6 +115,47 @@ export function createApiRoutes(deps: ApiDeps): Hono {
   let conversation = NEW_CONVERSATION;
 
   routes.get("/sensors", (c) => c.json(sensorsJson(deps.sensors())));
+
+  routes.post("/voice/phase", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const phase: unknown = body?.phase;
+    if (phase !== "listening" && phase !== "followup" && phase !== "done") {
+      return c.json(
+        { error: "phase must be listening, followup or done" },
+        400,
+      );
+    }
+    deps.broadcast({ type: "status", data: { phase } });
+    return c.json({ displayOn: deps.display.current().power === "on" });
+  });
+
+  routes.post("/display/brightness", async (c) => {
+    const body = await c.req.json();
+    const brightness = parsePercent(body.value);
+    if (brightness === null) {
+      return c.json({ error: "value must be a number between 0-100" }, 400);
+    }
+    await deps.display.dispatch({
+      kind: "brightness",
+      brightness,
+      at: deps.now(),
+    });
+    return c.json({ ok: true, brightness });
+  });
+
+  routes.post("/display/power", async (c) => {
+    const body = await c.req.json();
+    const on: unknown = body.on;
+    if (typeof on !== "boolean") {
+      return c.json({ error: "on must be a boolean" }, 400);
+    }
+    await deps.display.dispatch({ kind: "power", on });
+    return c.json({ ok: true, power: on });
+  });
+
+  routes.get("/display/status", async (c) => {
+    return c.json({ brightness: await deps.display.brightness() });
+  });
 
   routes.post("/voice", async (c) => {
     if (deps.provider.kind === "external" && !config.geminiApiKey) {

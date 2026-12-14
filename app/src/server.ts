@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { broadcast, wsEvents } from "./routes/ws.ts";
 import { createSensorFeed, sensorReport } from "./services/sensors.ts";
 import { capabilitiesFor } from "./tools/executor.ts";
+import { createDisplay, sysfsBacklight } from "./services/display.ts";
 import { configuredChatOptions } from "./services/llm.ts";
 import { getTimerStatus } from "./services/timer.ts";
 import { config } from "./config.ts";
@@ -28,6 +29,8 @@ export const sensors = createSensorFeed({
   onReport: (data) => broadcast({ type: "sensors", data }),
 });
 
+export const display = createDisplay(sysfsBacklight());
+
 export const app = new Hono();
 
 export const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({
@@ -48,6 +51,8 @@ app.route(
       sensors: sensors.current,
     }),
     sensors: sensors.current,
+    display,
+    now: Date.now,
   }),
 );
 
