@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { endsConversation } from "../services/social.ts";
-import { getWeather } from "../services/weather.ts";
+import type { Weather } from "../services/weather.ts";
 import type { Sensors } from "../services/sensors.ts";
 import { chat, type ChatOptions, type Provider } from "../services/llm.ts";
 import { NEW_CONVERSATION, record } from "../services/conversation.ts";
@@ -28,25 +28,6 @@ function parseCoordinate(
   if (!Number.isFinite(n) || n < -limit || n > limit) return null;
   return n;
 }
-
-apiRoutes.get("/weather", async (c) => {
-  const lat = parseCoordinate(c.req.query("lat"), 90);
-  const lon = parseCoordinate(c.req.query("lon"), 180);
-  const name = c.req.query("name");
-  if (lat === null || lon === null) {
-    return c.json({ error: "lat must be -90..90 and lon -180..180" }, 400);
-  }
-  if (name !== undefined && name.length > MAX_LOCATION_NAME) {
-    return c.json({ error: "name is too long" }, 400);
-  }
-
-  const weather = await getWeather({
-    name: name ?? HOME_PLACE.name,
-    latitude: lat ?? HOME_PLACE.latitude,
-    longitude: lon ?? HOME_PLACE.longitude,
-  });
-  return c.json(weather);
-});
 
 apiRoutes.post("/audio/stop", async (c) => {
   await audioPlayer.stop();
@@ -81,6 +62,7 @@ export interface ApiDeps {
   display: DisplayController;
   now: () => number;
   spritesDir: string;
+  weather: Weather;
 }
 
 function sensorsJson({ reading, lightHistory }: Sensors) {
@@ -97,6 +79,25 @@ function sensorsJson({ reading, lightHistory }: Sensors) {
 export function createApiRoutes(deps: ApiDeps): Hono {
   const routes = new Hono();
   let conversation = NEW_CONVERSATION;
+
+  routes.get("/weather", async (c) => {
+    const lat = parseCoordinate(c.req.query("lat"), 90);
+    const lon = parseCoordinate(c.req.query("lon"), 180);
+    const name = c.req.query("name");
+    if (lat === null || lon === null) {
+      return c.json({ error: "lat must be -90..90 and lon -180..180" }, 400);
+    }
+    if (name !== undefined && name.length > MAX_LOCATION_NAME) {
+      return c.json({ error: "name is too long" }, 400);
+    }
+
+    const weather = await deps.weather.getWeather({
+      name: name ?? HOME_PLACE.name,
+      latitude: lat ?? HOME_PLACE.latitude,
+      longitude: lon ?? HOME_PLACE.longitude,
+    });
+    return c.json(weather);
+  });
 
   routes.get("/sensors", (c) => c.json(sensorsJson(deps.sensors())));
 

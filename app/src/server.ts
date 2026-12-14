@@ -18,6 +18,7 @@ import {
 import { chatOptionsFor, type Provider } from "./services/llm.ts";
 import { alarmTimer } from "./services/timer.ts";
 import type { Config } from "./config.ts";
+import type { Weather } from "./services/weather.ts";
 import { hostOriginGuard, requireJsonBody } from "./security.ts";
 
 export interface AppDeps {
@@ -25,6 +26,7 @@ export interface AppDeps {
   backlight: Backlight;
   readSensors: () => Promise<string>;
   now: () => number;
+  weather: Weather;
 }
 
 const SCHEDULE_INTERVAL_MS = 60_000;
@@ -56,11 +58,13 @@ export function createApp(config: Config, deps: AppDeps) {
       capabilities: capabilitiesFor(config.assistantMode, {
         sensors: sensors.current,
         timer,
+        weather: deps.weather,
       }),
       sensors: sensors.current,
       display,
       now: deps.now,
       spritesDir: config.spritesDir,
+      weather: deps.weather,
     }),
   );
 

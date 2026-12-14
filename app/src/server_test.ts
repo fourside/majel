@@ -8,6 +8,7 @@ import { toolDefinitions } from "./tools/definitions.ts";
 import { parseConfig } from "./config.ts";
 import { createApp } from "./server.ts";
 import { providerFor } from "./services/llm.ts";
+import { createWeather } from "./services/weather.ts";
 import type { ServerMessage } from "./messages.ts";
 
 const T0 = new Date(2026, 11, 14, 12, 0).getTime();
@@ -31,6 +32,9 @@ function majel(env: Record<string, string> = {}) {
     },
     readSensors: async () => sensorsFile,
     now: () => clock,
+    weather: createWeather({
+      fetch: () => Promise.reject(new Error("offline")),
+    }),
   });
   return {
     ...built,

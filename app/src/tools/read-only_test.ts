@@ -16,6 +16,7 @@ import { capabilitiesFor } from "./executor.ts";
 import { type Command, parseCall } from "../services/command.ts";
 import { admitWithoutGate, type Authorized } from "../services/gate.ts";
 import { alarmTimer } from "../services/timer.ts";
+import { createWeather } from "../services/weather.ts";
 import {
   getPlaybackState,
   pause,
@@ -27,6 +28,7 @@ const timer = alarmTimer(() => {});
 const NO_ROOM = {
   sensors: () => ({ reading: null, lightHistory: [] }),
   timer,
+  weather: createWeather({ fetch: () => Promise.reject(new Error("offline")) }),
 };
 
 const readOnly = capabilitiesFor("read-only", NO_ROOM);
