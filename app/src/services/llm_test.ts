@@ -2399,3 +2399,35 @@ test("turn result > the decline notes follow every reply to the request, however
     { reply: `${GATE_DENIED_REPLY}${DECLINED_NOTE}`, outcome: "denied" },
   );
 });
+
+test("chat > a negated stop does not forbid the pause asked for right after it; a negated stop or pause alone still runs nothing", async () => {
+  const paused = done("一時停止しました。");
+  const audio = { pause_audio: paused, stop_audio: done("停止しました。") };
+  assert.deepEqual(
+    await turnOf(
+      "止めないで、むしろ一時停止して",
+      audio,
+      [call("pause_audio"), say("x")],
+      RG,
+    ),
+    { reply: "一時停止しました。", outcome: "executed" },
+  );
+  for (const [text, tool] of [
+    ["止めないで", "stop_audio"],
+    ["止めないで", "pause_audio"],
+    ["一時停止しないで", "pause_audio"],
+  ] as const) {
+    const ran: string[] = [];
+    const { start } = fakeProvider([call(tool), say("わかりました。")]);
+    await conversing().chat(
+      text,
+      home(async (name) => {
+        ran.push(name);
+        return paused;
+      }),
+      start,
+      RG,
+    );
+    assert.deepEqual(ran, [], `${text} ${tool}`);
+  }
+});

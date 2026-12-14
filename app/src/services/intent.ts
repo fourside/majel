@@ -365,6 +365,18 @@ function audioOperation(affirmative: string): AudioActionName | null {
   return AUDIO_OP_WORDS.find(([, re]) => re.test(affirmative))?.[0] ?? null;
 }
 
+function notAskedAfter(
+  negated: ReadonlySet<ActionName>,
+  requestAfter: string | null,
+): ReadonlySet<ActionName> {
+  if (requestAfter === null) return negated;
+  const named = domainsSaid(requestAfter);
+  const asked =
+    named.length === 0 || named.includes("audio")
+      ? audioOperation(requestAfter)
+      : null;
+  return new Set([...negated].filter((o) => o !== asked));
+}
 
 export function analyze(
   text: string,
@@ -402,7 +414,10 @@ export function analyze(
     canAct:
       negation.whole || asksOrReports
         ? { kind: "no" }
-        : { kind: "yes", except: negation.operations },
+        : {
+            kind: "yes",
+            except: notAskedAfter(negation.operations, negation.requestAfter),
+          },
     unsupported,
     vagueAction:
       domains.size === 0 &&

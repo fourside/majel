@@ -54,6 +54,16 @@ test("gate > an operation the user said not to do is denied, the rest runs; a ne
   assert.equal(gate(keepMusic, { kind: "cancel_timer" }).allow, true);
 });
 
+test("gate > a negated stop forbids only what was not asked for after it", () => {
+  const instead = "止めないで、むしろ一時停止して";
+  assert.equal(gate(instead, { kind: "pause_audio" }).allow, true);
+  assert.equal(gate(instead, { kind: "stop_audio" }).allow, false);
+  assert.equal(gate(instead, { kind: "cancel_timer" }).allow, false);
+  assert.equal(gate("止めないで", { kind: "stop_audio" }).allow, false);
+  assert.equal(gate("止めないで", { kind: "pause_audio" }).allow, false);
+  assert.equal(gate("一時停止しないで", { kind: "pause_audio" }).allow, false);
+});
+
 test("gate > stop, pause and resume must match what was said", () => {
   const text = "いったん止めといて、あとで続き聞くから";
   assert.equal(gate(text, { kind: "stop_audio" }).allow, false);
