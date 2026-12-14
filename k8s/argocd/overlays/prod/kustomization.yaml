@@ -9,6 +9,7 @@ resources:
 patches:
   - path: patches/argocd-cm.yaml
   - path: patches/argocd-cmd-params-cm.yaml
+  - path: patches/argocd-server-service.yaml
   - path: patches/repo-server-ksops.yaml
   - path: patches/argocd-notifications-cm.yaml
 

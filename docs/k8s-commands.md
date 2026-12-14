@@ -55,9 +55,6 @@ kubectl -n argocd patch configmap argocd-cm --type merge -p '{"data":{"key":"val
 # Deployment の部分更新（YAML ファイルから）
 kubectl -n argocd patch deployment argocd-repo-server --type strategic --patch-file /tmp/patch.yaml
 
-# Service の type 変更（ClusterIP → NodePort）
-kubectl -n argocd patch svc argocd-server -p '{"spec": {"type": "NodePort"}}'
-
 # Secret の作成（ファイルから）
 kubectl -n argocd create secret generic age-key --from-file=keys.txt=$HOME/.config/sops/age/keys.txt
 
@@ -72,12 +69,7 @@ kubectl -n majel create secret docker-registry ghcr-secret \
 
 ```bash
 # Service 一覧（NodePort のポート番号確認など）
-kubectl -n argocd get svc argocd-server
-
-# 出力例:
-# NAME            TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)                      AGE
-# argocd-server   NodePort   10.43.84.170   <none>        80:31065/TCP,443:32280/TCP   22m
-#                                                              ↑ HTTP     ↑ HTTPS（こちらを使う）
+kubectl -n majel get svc
 ```
 
 ### Deployment のロールアウト
@@ -91,11 +83,16 @@ kubectl -n argocd rollout status deployment argocd-repo-server
 
 ## argocd: GitOps デプロイの管理
 
-### ログイン
+### 画面と CLI（ssh トンネル）
+
+argocd-server は ClusterIP で、LAN には出していない（理由は [security.md](security.md)）。手元の PC から ssh でトンネルを張って入る。
 
 ```bash
-# ArgoCD CLI でログイン（自己署名証明書のため --insecure）
-argocd login localhost:32280 --insecure
+# 手元の PC で実行。開いている間 http://localhost:8080 で画面が開く
+ssh -L 8080:localhost:8080 majel kubectl -n argocd port-forward svc/argocd-server 8080:80
+
+# CLI は同じトンネルを使う（argocd-server は TLS なし）
+argocd login localhost:8080 --plaintext
 ```
 
 ### Application 管理

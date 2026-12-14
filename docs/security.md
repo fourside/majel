@@ -23,6 +23,9 @@
 
 - ArgoCD 自身を管理する Application（`k8s/apps/argocd.yaml`）は `prune: false`。ArgoCD が自分のリソースを誤って消さないため
 - ArgoCD の上流のマニフェストはバージョンを固定する（`k8s/argocd/base/kustomization.yaml`）
+- argocd-server は ClusterIP（`patches/argocd-server-service.yaml`）。画面と CLI には ssh トンネルと `kubectl port-forward` で入る（[k8s-commands.md](k8s-commands.md)）。以前は手で NodePort にしていて、TLS なしの画面とログインのパスワードが LAN に出ていた。ServerSideApply では、マニフェストに書いていないフィールドを別の手が変えても ArgoCD は戻さないので、type を明示している
+- `server.insecure: "true"`（TLS なし）は残す。届くのはクラスターの中と port-forward だけで、port-forward は kubeconfig の TLS と ssh の上を通る
+- repo-server は SOPS の age の鍵を持つので、そこで動く ksops はイメージをダイジェストで固定し、アーカイブを sha256 で確かめてから展開する（`patches/repo-server-ksops.yaml`）。合わなければ init コンテナが失敗して repo-server は起動しない
 
 ## k3s の kubeconfig
 
