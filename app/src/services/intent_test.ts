@@ -31,6 +31,20 @@ test("analyze > stop, pause and resume are told apart, from what follows a corre
     assert.equal(analyze(text).audioOp, op, text);
 });
 
+test("analyze > only a bare 「音消して」 is about the sound playing; another thing's sound or a refusal is not", () => {
+  for (const text of [
+    "音消してほしくない",
+    "音消してはいけない",
+    "着信音消して",
+    "ゲームの音消して",
+    "アラームの音消して",
+    "タイマーの音消して",
+    "音と映像",
+    "音消すな",
+  ])
+    assert.equal(analyze(text).audioOp, null, text);
+});
+
 test("analyze > cancelling the timer needs words for it; 'never mind' after a timer is one", () => {
   const afterTimer = { ...NO_PREVIOUS, actions: new Set(["timer"] as const) };
   assert.equal(analyze("やっぱりなしで", afterTimer).stopsTimer, true);
