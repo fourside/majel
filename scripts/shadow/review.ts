@@ -44,7 +44,9 @@ function isEvent(x: unknown): x is Event {
 
 function isRecord(x: unknown): x is ShadowRecord {
   if (!isObject(x) || typeof x.at !== "string") return false;
-  return x.events === undefined || (Array.isArray(x.events) && x.events.every(isEvent));
+  const fake = x.executed_fake;
+  const fakeOk = fake === undefined || (Array.isArray(fake) && fake.every((e) => isObject(e) && typeof e.name === "string"));
+  return fakeOk && (x.events === undefined || (Array.isArray(x.events) && x.events.every(isEvent)));
 }
 
 export function readRecords(lines: readonly string[]): { records: ShadowRecord[]; skipped: number } {

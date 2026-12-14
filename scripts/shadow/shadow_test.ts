@@ -313,8 +313,10 @@ test("review > reads records of the current shape and counts the rest as skipped
     JSON.stringify(old),
     "not json",
     JSON.stringify({ at: "t", dropped: "stale" }),
+    JSON.stringify({ at: "t", events: [], executed_fake: [{ args: {} }] }),
+    JSON.stringify({ at: "t", events: [], executed_fake: "set_timer" }),
   ]);
-  assert.equal(skipped, 2);
+  assert.equal(skipped, 4);
   assert.deepEqual(
     records.map((r) => summarize(r).flags),
     [["partial"], ["dropped"]],
