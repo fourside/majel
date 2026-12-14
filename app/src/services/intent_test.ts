@@ -185,6 +185,11 @@ test("intent > the last duration wins in a corrected request", () => {
   assert.equal(analyze("タイマーかけて").lastDuration, null);
 });
 
+test("intent > 「1時間と30分」 is one duration and 「0.5時間」 is not read as 5時間", () => {
+  assert.equal(analyze("1時間と30分のタイマー").lastDuration, "1時間と30分");
+  assert.equal(analyze("0.5時間のタイマー").lastDuration, "0.5時間");
+});
+
 test("intent > stop, pause and resume are told apart", () => {
   assert.equal(
     analyze("あとで続き聞くから、いったん止めといて").audioOp,

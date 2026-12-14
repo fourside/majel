@@ -1,10 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
-import { toolDefinitions, toolsFor } from "./definitions.ts";
+import { isActionName, toolDefinitions, toolsFor } from "./definitions.ts";
 import { capabilitiesFor } from "./executor.ts";
-import { type Command, isAction, parseCall } from "../services/command.ts";
+import { type Command, parseCall } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
+import { cancelTimer, getTimerStatus } from "../services/timer.ts";
+import { getPlaybackState } from "../services/audio-player.ts";
 
 const readOnly = capabilitiesFor("read-only");
 
@@ -36,7 +38,9 @@ test("read-only > no proposal of any name or arguments parses into an action", (
       ),
       (name, args) => {
         const parsed = parseCall({ name, args }, readOnly.tools);
-        return parsed.kind !== "command" || !isAction(parsed.command);
+        return (
+          parsed.kind !== "proposal" || !isActionName(parsed.proposal.kind)
+        );
       },
     ),
     { numRuns: 300 },
@@ -66,4 +70,33 @@ test("read-only > the reads still run through the same executor", async () => {
   const r = await readOnly.run(authorized);
   assert.ok(r.kind === "read" && r.of === "time");
   assert.equal(typeof r.data.datetime, "string");
+});
+
+test("read-only > its executor changes neither the timer nor the audio, even for an action authorized in full mode", async () => {
+  cancelTimer();
+  const full = capabilitiesFor("full");
+  const action = fc.oneof(
+    fc.record({
+      kind: fc.constant("set_timer" as const),
+      seconds: fc.integer({ min: 1, max: 24 * 3600 - 1 }),
+      label: fc.option(fc.string()),
+    }),
+    fc.constantFrom<Command>(
+      { kind: "cancel_timer" },
+      { kind: "stop_audio" },
+      { kind: "pause_audio" },
+      { kind: "resume_audio" },
+    ),
+  );
+  await fc.assert(
+    fc.asyncProperty(action, async (command) => {
+      const authorized = admitWithoutGate(command, full);
+      assert.ok(authorized);
+      const before = [getTimerStatus(), getPlaybackState()];
+      const receipt = await readOnly.run(authorized);
+      assert.equal(receipt.kind, "failed");
+      assert.deepEqual([getTimerStatus(), getPlaybackState()], before);
+    }),
+    { numRuns: 300 },
+  );
 });

@@ -59,12 +59,24 @@ export function argsOf(c: Command): Record<string, unknown> {
   }
 }
 
+export type Duration =
+  | { kind: "words"; words: string }
+  | { kind: "seconds"; seconds: number };
+
+export type TimerProposal = {
+  kind: "set_timer";
+  duration: Duration;
+  label: string | null;
+};
+
+export type Proposal = Exclude<Command, { kind: "set_timer" }> | TimerProposal;
+
 export type Parsed =
-  | { kind: "command"; command: Command }
+  | { kind: "proposal"; proposal: Proposal }
   | { kind: "invalid"; tool: ToolName; hint: string }
   | { kind: "unavailable" };
 
-const command = (c: Command): Parsed => ({ kind: "command", command: c });
+const proposal = (p: Proposal): Parsed => ({ kind: "proposal", proposal: p });
 
 export function parseCall(
   call: { name: string; args: unknown },
@@ -77,36 +89,47 @@ export function parseCall(
   const a = v.args;
   switch (def.name) {
     case "get_current_time":
-      return command({ kind: "get_current_time" });
+      return proposal({ kind: "get_current_time" });
     case "get_environment":
-      return command({ kind: "get_environment", fields: "default" });
+      return proposal({ kind: "get_environment", fields: "default" });
     case "get_weather":
-      return command({
+      return proposal({
         kind: "get_weather",
         place: typeof a.location_name === "string" ? a.location_name : null,
       });
-    case "set_timer": {
-      const said = String(a.duration);
-      const seconds = parseDuration(said);
-      if (seconds === null) {
-        return {
-          kind: "invalid",
-          tool: def.name,
-          hint: `「${said}」を時間として解釈できませんでした。何分か聞き返してください。`,
-        };
-      }
-      return command({
+    case "set_timer":
+      return proposal({
         kind: "set_timer",
-        seconds,
+        duration: { kind: "words", words: String(a.duration) },
         label: typeof a.label === "string" ? a.label : null,
       });
-    }
     case "cancel_timer":
     case "stop_audio":
     case "pause_audio":
     case "resume_audio":
-      return command({ kind: def.name });
+      return proposal({ kind: def.name });
   }
+}
+
+export function asCommand(
+  p: Proposal,
+):
+  | { kind: "command"; command: Command }
+  | { kind: "invalid"; tool: ToolName; hint: string } {
+  if (p.kind !== "set_timer") return { kind: "command", command: p };
+  const timer = (seconds: number) => ({
+    kind: "command" as const,
+    command: { kind: "set_timer" as const, seconds, label: p.label },
+  });
+  if (p.duration.kind === "seconds") return timer(p.duration.seconds);
+  const seconds = parseDuration(p.duration.words);
+  return seconds === null
+    ? {
+        kind: "invalid",
+        tool: p.kind,
+        hint: `「${p.duration.words}」を時間として解釈できませんでした。何分か聞き返してください。`,
+      }
+    : timer(seconds);
 }
 
 export function commandKey(c: Command): string {

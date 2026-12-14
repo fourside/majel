@@ -76,6 +76,10 @@ export function parseDuration(input: string): number | null {
     .normalize("NFKC")
     .toLowerCase()
     .replace(/\band\b|,/g, "")
+    .replace(
+      /(?<=[時間分秒半んう])と(?=[0-9〇零一二三四五六七八九十百千])/g,
+      "",
+    )
     .replace(/\s+/g, "");
   let total = 0;
   let end = 0;

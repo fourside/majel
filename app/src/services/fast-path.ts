@@ -1,9 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { type Command, type EnvironmentField, envFields } from "./command.ts";
+import { type EnvironmentField, envFields, type Proposal } from "./command.ts";
 import { TIMER_MAX_SEC, TIMER_MIN_SEC } from "../tools/duration.ts";
 
 export type ParseResult =
-  | { kind: "matched"; intent: string; command: Command }
+  | { kind: "matched"; intent: string; proposal: Proposal }
   | { kind: "ambiguous" }
   | { kind: "unmatched" }
   | { kind: "error"; reason: string };
@@ -22,10 +22,10 @@ const FIELDS = new Set<EnvironmentField>([
   "light",
 ]);
 
-export function intentToCommand(
+export function intentToProposal(
   intent: unknown,
   slots: unknown,
-): Command | null {
+): Proposal | null {
   const s = (
     typeof slots === "object" && slots !== null ? slots : {}
   ) as Record<string, unknown>;
@@ -49,7 +49,11 @@ export function intentToCommand(
       const seconds = int(s.seconds, TIMER_MIN_SEC, TIMER_MAX_SEC);
       return seconds === null
         ? null
-        : { kind: "set_timer", seconds, label: null };
+        : {
+            kind: "set_timer",
+            duration: { kind: "seconds", seconds },
+            label: null,
+          };
     }
     case "CancelTimer":
       return { kind: "cancel_timer" };
@@ -75,11 +79,11 @@ export function decodeReply(
   if (typeof r !== "object" || r === null || r.v !== PROTOCOL) return null;
   switch (r.kind) {
     case "matched": {
-      const command = intentToCommand(r.intent, r.slots);
+      const proposal = intentToProposal(r.intent, r.slots);
       return {
         id: r.id,
-        result: command
-          ? { kind: "matched", intent: String(r.intent), command }
+        result: proposal
+          ? { kind: "matched", intent: String(r.intent), proposal }
           : { kind: "error", reason: `bad intent ${String(r.intent)}` },
       };
     }

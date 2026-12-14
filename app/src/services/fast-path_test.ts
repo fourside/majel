@@ -1,24 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeReply, intentToCommand, startParser } from "./fast-path.ts";
+import { decodeReply, intentToProposal, startParser } from "./fast-path.ts";
 
-test("intentToCommand > builds typed commands and refuses unexpected shapes", () => {
-  assert.deepEqual(intentToCommand("SetTimer", { seconds: 5400 }), {
+test("intentToProposal > builds typed proposals and refuses unexpected shapes", () => {
+  assert.deepEqual(intentToProposal("SetTimer", { seconds: 5400 }), {
     kind: "set_timer",
-    seconds: 5400,
+    duration: { kind: "seconds", seconds: 5400 },
     label: null,
   });
-  assert.deepEqual(intentToCommand("GetEnvironment", { fields: [] }), {
+  assert.deepEqual(intentToProposal("GetEnvironment", { fields: [] }), {
     kind: "get_environment",
     fields: "default",
   });
-  assert.equal(intentToCommand("SetTimer", { seconds: 0 }), null);
-  assert.equal(intentToCommand("SetTimer", { seconds: 90000 }), null);
-  assert.equal(intentToCommand("SetTimer", { seconds: "5400" }), null);
-  assert.equal(intentToCommand("BrightnessSet", { brightness: 150 }), null);
-  assert.equal(intentToCommand("BrightnessStep", { change: "sideways" }), null);
-  assert.equal(intentToCommand("GetEnvironment", { fields: ["co2"] }), null);
-  assert.equal(intentToCommand("HassUnlockDoor", {}), null);
+  assert.equal(intentToProposal("SetTimer", { seconds: 0 }), null);
+  assert.equal(intentToProposal("SetTimer", { seconds: 90000 }), null);
+  assert.equal(intentToProposal("SetTimer", { seconds: "5400" }), null);
+  assert.equal(intentToProposal("BrightnessSet", { brightness: 150 }), null);
+  assert.equal(
+    intentToProposal("BrightnessStep", { change: "sideways" }),
+    null,
+  );
+  assert.equal(intentToProposal("GetEnvironment", { fields: ["co2"] }), null);
+  assert.equal(intentToProposal("HassUnlockDoor", {}), null);
 });
 
 test("decodeReply > checks the protocol version and turns bad intents into errors", () => {
@@ -54,7 +57,7 @@ test("startParser > round trip by id", async () => {
     assert.deepEqual(await p.parse("音楽止めて"), {
       kind: "matched",
       intent: "StopAudio",
-      command: { kind: "stop_audio" },
+      proposal: { kind: "stop_audio" },
     });
     assert.deepEqual(await p.parse("こんにちは"), { kind: "unmatched" });
   } finally {
@@ -119,7 +122,11 @@ test(
       assert.deepEqual(await p.parse("1時間半のタイマーお願い"), {
         kind: "matched",
         intent: "SetTimer",
-        command: { kind: "set_timer", seconds: 5400, label: null },
+        proposal: {
+          kind: "set_timer",
+          duration: { kind: "seconds", seconds: 5400 },
+          label: null,
+        },
       });
       assert.deepEqual(await p.parse("画面を消さないで"), {
         kind: "unmatched",

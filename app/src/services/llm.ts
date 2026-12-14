@@ -17,6 +17,7 @@ import {
 } from "./intent.ts";
 import {
   argsOf,
+  asCommand,
   type Command,
   commandKey,
   type EnvFields,
@@ -163,7 +164,9 @@ export function ungroundedValues(
   attempts: Attempt[],
   weatherAsked = false,
 ): string[] {
-  const contents = attempts.map((a) => JSON.stringify(receiptValue(a.receipt)));
+  const contents = attempts
+    .filter((a) => a.kind === "executed")
+    .map((a) => JSON.stringify(receiptValue(a.receipt)));
   const known = new Set<string>();
   for (const src of contents) {
     for (const n of src.match(/\d+(?:\.\d+)?/g) ?? []) {
@@ -193,15 +196,25 @@ export function ungroundedValues(
     if (!results.includes(`${m[1]}曜`)) bad.push(m[0]);
   if (
     weatherAsked &&
-    !attempts.some((a) => toolOf(a) === "get_weather") &&
+    !readDomains(attempts).has("weather") &&
     /晴れ|曇|くもり|雨が|雪が|快晴/.test(text)
   )
     bad.push("weather");
   return bad;
 }
 
+function readDomains(attempts: Attempt[]): Set<Domain> {
+  return new Set<Domain>(
+    attempts.flatMap((a) =>
+      a.kind === "executed" && a.receipt.kind === "read"
+        ? [TOOL[a.command.kind].domain]
+        : [],
+    ),
+  );
+}
+
 function unreadDomains(domains: Set<Domain>, attempts: Attempt[]): Domain[] {
-  const read = new Set<Domain>(attempts.map((a) => TOOL[toolOf(a)].domain));
+  const read = readDomains(attempts);
   return (["time", "environment", "weather"] as Domain[]).filter(
     (d) => domains.has(d) && !read.has(d),
   );
@@ -668,8 +681,8 @@ export async function chat(
       ...(fp.kind === "error" && { reason: fp.reason }),
     });
     if (fp.kind === "matched") {
-      const name = fp.command.kind;
-      const d = authorize(fp.command, {
+      const name = fp.proposal.kind;
+      const d = authorize(fp.proposal, {
         analysis,
         allowed: plan.allowed,
         utterance: userMessage,
@@ -810,15 +823,18 @@ export async function chat(
         round.push({ kind: "denied", call, by: "capability" });
         continue;
       }
+      const refuse = (tool: ToolName, hint: string) => {
+        const receipt = { kind: "invalid", hint } as const;
+        emit({ type: "exec", name: tool, receipt, source: "llm" });
+        round.push({ kind: "refused", call, tool, receipt });
+      };
       if (parsed.kind === "invalid") {
-        const receipt = { kind: "invalid", hint: parsed.hint } as const;
-        emit({ type: "exec", name: parsed.tool, receipt, source: "llm" });
-        round.push({ kind: "refused", call, tool: parsed.tool, receipt });
+        refuse(parsed.tool, parsed.hint);
         continue;
       }
       let authorized: Authorized;
       if (opts.gate) {
-        const d = authorize(parsed.command, {
+        const d = authorize(parsed.proposal, {
           analysis,
           allowed: plan.allowed,
           utterance: userMessage,
@@ -842,7 +858,12 @@ export async function chat(
         }
         authorized = d.authorized;
       } else {
-        const admitted = admitWithoutGate(parsed.command, capabilities);
+        const ungated = asCommand(parsed.proposal);
+        if (ungated.kind === "invalid") {
+          refuse(ungated.tool, ungated.hint);
+          continue;
+        }
+        const admitted = admitWithoutGate(ungated.command, capabilities);
         if (!admitted) {
           round.push({ kind: "denied", call, by: "capability" });
           continue;
@@ -892,7 +913,7 @@ export async function chat(
       round.push({ kind: "executed", id: call.id, command, receipt });
     }
     const earlier = rounds.slice(0, -1);
-    if (round.every(isDenied)) {
+    if (round.every(isRejected)) {
       session.addToolResults(round);
       // 集合にないツールだけを提案したラウンド: 続けさせ、2 回続いたらツールなしで答えさせる
       if (round.every(isUnavailable)) {
@@ -902,7 +923,7 @@ export async function chat(
       // すべて拒否: 拒否されたことを伝えて 1 回だけ選び直させる（読み取りを間違えたなら正しい読み取りを）。
       // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
       if (
-        earlier.some((r) => r.every(isDenied) && !r.every(isUnavailable)) ||
+        earlier.some((r) => r.every(isRejected) && !r.every(isUnavailable)) ||
         (plan.kind === "answer" && plan.allowed.size === 0)
       ) {
         if (plan.kind !== "answer") {
@@ -966,8 +987,8 @@ export async function chat(
   );
 }
 
-function isDenied(d: Disposition): boolean {
-  return d.kind === "denied";
+function isRejected(d: Disposition): boolean {
+  return d.kind === "denied" || d.kind === "refused";
 }
 
 function isUnavailable(d: Disposition): boolean {

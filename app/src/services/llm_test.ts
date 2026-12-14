@@ -574,7 +574,7 @@ test("chat > fast path: a clear command runs through the gate without the model 
     fastPath: fakeParser({
       kind: "matched",
       intent: "StopAudio",
-      command: { kind: "stop_audio" },
+      proposal: { kind: "stop_audio" },
     }),
     onEvent: (e) => events.push(e),
   });
@@ -604,7 +604,7 @@ test("chat > fast path: a match the gate refuses (a grammar that missed the nega
     fastPath: fakeParser({
       kind: "matched",
       intent: "StopAudio",
-      command: { kind: "stop_audio" },
+      proposal: { kind: "stop_audio" },
     }),
   });
   assert.equal(reply, "わかりました、そのままにします。");
@@ -651,7 +651,7 @@ test("chat > fast path: a read answers only what was asked, and says when a valu
       fastPath: fakeParser({
         kind: "matched",
         intent: "GetEnvironment",
-        command: { kind: "get_environment", fields },
+        proposal: { kind: "get_environment", fields },
       }),
     });
     assert.equal(reply, want, text);
@@ -848,7 +848,7 @@ test("chat > verifier: the fast path's exact match is not sent to the verifier",
       fastPath: fakeParser({
         kind: "matched",
         intent: "StopAudio",
-        command: { kind: "stop_audio" },
+        proposal: { kind: "stop_audio" },
       }),
     },
   );
@@ -1454,7 +1454,7 @@ test("chat > an action that changed nothing is spoken as is but does not end as 
       fastPath: fakeParser({
         kind: "matched",
         intent: "StopAudio",
-        command: { kind: "stop_audio" },
+        proposal: { kind: "stop_audio" },
       }),
     },
   ]) {
@@ -1585,7 +1585,7 @@ test("chat > read-only capabilities never run an action, whether the model or th
       fastPath: fakeParser({
         kind: "matched",
         intent: "StopAudio",
-        command: { kind: "stop_audio" },
+        proposal: { kind: "stop_audio" },
       }),
     },
   ]) {
@@ -1620,7 +1620,11 @@ test("chat > fast path: a timer whose parsed seconds differ from what the user s
       fastPath: fakeParser({
         kind: "matched",
         intent: "SetTimer",
-        command: { kind: "set_timer", seconds: 300, label: null },
+        proposal: {
+          kind: "set_timer",
+          duration: { kind: "seconds", seconds: 300 },
+          label: null,
+        },
       }),
       onEvent: (e) => events.push(e),
     },
@@ -1643,45 +1647,97 @@ test("chat > fast path: the executor runs the seconds the grammar parsed", async
       fastPath: fakeParser({
         kind: "matched",
         intent: "SetTimer",
-        command: { kind: "set_timer", seconds: 5400, label: null },
+        proposal: {
+          kind: "set_timer",
+          duration: { kind: "seconds", seconds: 5400 },
+          label: null,
+        },
       }),
     },
   );
   assert.deepEqual(ran, [["set_timer", { duration: "1時間30分" }]]);
 });
 
-test("chat > gate: a timer proposed for other seconds than the user said is refused; the retry with the user's seconds runs", async () => {
-  clearHistory();
-  const ran: unknown[] = [];
-  const events: TraceEvent[] = [];
-  const { start, seen } = fakeProvider([
-    {
-      text: "",
-      calls: [{ id: "a", name: "set_timer", args: { duration: "5分" } }],
-    },
-    {
-      text: "",
-      calls: [{ id: "b", name: "set_timer", args: { duration: "180秒" } }],
-    },
-  ]);
-  const reply = await chat(
-    "5分、いや3分のタイマーで",
-    home(
-      async (name, args) => (
-        ran.push([name, args]),
-        done("タイマーを3分にセットしました。")
+test("chat > gate: the timer runs for the seconds the user said, whatever duration the model wrote", async () => {
+  for (const [text, words, want] of [
+    ["5分、いや3分のタイマーで", "5分", { duration: "3分" }],
+    ["3ぷんのタイマーをお願い", "3", { duration: "3分" }],
+  ] as const) {
+    clearHistory();
+    const ran: unknown[] = [];
+    const { start } = fakeProvider([
+      {
+        text: "",
+        calls: [{ id: "a", name: "set_timer", args: { duration: words } }],
+      },
+    ]);
+    const reply = await chat(
+      text,
+      home(
+        async (name, args) => (
+          ran.push([name, args]),
+          done("タイマーを3分にセットしました。")
+        ),
       ),
-    ),
-    start,
-    { router: true, gate: true, onEvent: (e) => events.push(e) },
-  );
-  assert.equal(reply, "タイマーを3分にセットしました。");
-  assert.deepEqual(ran, [["set_timer", { duration: "3分" }]]);
-  assert.deepEqual(
-    events.flatMap((e) => (e.type === "gate" ? [e.allow] : [])),
-    [false, true],
-  );
-  assert.match(seen.toolResults[0]![0]!.result, /3分/);
+      start,
+      { router: true, gate: true },
+    );
+    assert.equal(reply, "タイマーを3分にセットしました。", text);
+    assert.deepEqual(ran, [["set_timer", want]], text);
+  }
+});
+
+test("chat > gate: 「1時間と30分」 is one duration of 5400 seconds, and 「0.5時間」 is half an hour", async () => {
+  for (const [text, want] of [
+    ["1時間と30分のタイマーをセットして", "1時間30分"],
+    ["0.5時間のタイマーをセットして", "30分"],
+  ] as const) {
+    clearHistory();
+    const ran: unknown[] = [];
+    const { start } = fakeProvider([
+      {
+        text: "",
+        calls: [{ id: "a", name: "set_timer", args: { duration: "x" } }],
+      },
+    ]);
+    await chat(
+      text,
+      home(async (name, args) => (ran.push([name, args]), done("ok"))),
+      start,
+      { router: true, gate: true },
+    );
+    assert.deepEqual(ran, [["set_timer", { duration: want }]], text);
+  }
+});
+
+test("chat > a round of only invalid proposals gets one retry, then the turn ends like a gate denial", async () => {
+  clearHistory();
+  const invalid = {
+    text: "",
+    calls: [{ id: "a", name: "set_timer", args: { minutes: 3 } }],
+  };
+  const { start, seen } = fakeProvider([invalid]);
+  const reply = await chat("3分のタイマー", home(noTools), start);
+  assert.equal(reply, GATE_DENIED_REPLY);
+  assert.equal(seen.toolChoices.length, 2);
+});
+
+test("chat > a weather read refused as invalid never lets the model state the weather", async () => {
+  clearHistory();
+  const events: TraceEvent[] = [];
+  const { start } = fakeProvider([
+    {
+      text: "",
+      calls: [{ id: "a", name: "get_weather", args: { latitude: 35.5 } }],
+    },
+    { text: "今日は晴れです。", calls: [] },
+  ]);
+  const reply = await chat("今日の天気はどう？", home(noTools), start, {
+    router: true,
+    onEvent: (e) => events.push(e),
+  });
+  assert.notEqual(reply, "今日は晴れです。");
+  assert.notEqual(events.find((e) => e.type === "outcome")?.kind, "answered");
 });
 
 test("chat > gate: a proposal with fields outside the schema is refused with a retry hint and never run", async () => {

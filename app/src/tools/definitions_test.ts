@@ -4,16 +4,21 @@ import fc from "fast-check";
 import { type ToolSpec, toolDefinitions, validateArgs } from "./definitions.ts";
 import { capabilitiesFor } from "./executor.ts";
 import { isDisplayOn } from "../services/display.ts";
-import { parseCall, type Parsed } from "../services/command.ts";
+import { asCommand, parseCall, type Parsed } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
 import type { Settled } from "./receipt.ts";
 
 const full = capabilitiesFor("full");
 
-async function propose(name: string, args: unknown): Promise<Settled | Parsed> {
+async function propose(
+  name: string,
+  args: unknown,
+): Promise<Settled | Parsed | ReturnType<typeof asCommand>> {
   const parsed = parseCall({ name, args }, full.tools);
-  if (parsed.kind !== "command") return parsed;
-  const authorized = admitWithoutGate(parsed.command, full);
+  if (parsed.kind !== "proposal") return parsed;
+  const command = asCommand(parsed.proposal);
+  if (command.kind === "invalid") return command;
+  const authorized = admitWithoutGate(command.command, full);
   assert.ok(authorized);
   return full.run(authorized);
 }

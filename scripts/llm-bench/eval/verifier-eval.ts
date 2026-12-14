@@ -2,7 +2,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { llamaVerifier, verifyWithTimeout } from "../../../app/src/services/verifier.ts";
 import { jevVerifier } from "./jev-verifier.ts";
-import { parseCall } from "../../../app/src/services/command.ts";
+import { asCommand, parseCall } from "../../../app/src/services/command.ts";
 import { toolDefinitions } from "../../../app/src/tools/definitions.ts";
 
 const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/verifier-eval.ts --pairs P.jsonl --url URL --out O.jsonl \\
@@ -35,11 +35,12 @@ const ms: number[] = [];
 let unparsed = 0;
 for (const p of pairs) {
   const parsed = parseCall(p.call, toolDefinitions);
-  if (parsed.kind !== "command") {
+  const command = parsed.kind === "proposal" ? asCommand(parsed.proposal) : parsed;
+  if (command.kind !== "command") {
     unparsed++;
     continue;
   }
-  const input = { utterance: p.utterance, previousUtterance: p.previousUtterance, command: parsed.command };
+  const input = { utterance: p.utterance, previousUtterance: p.previousUtterance, command: command.command };
   const r = await verifyWithTimeout(verifier, input, Number(a["timeout-ms"]));
   table[p.expect][r.decision] = (table[p.expect][r.decision] ?? 0) + 1;
   ms.push(r.latencyMs);

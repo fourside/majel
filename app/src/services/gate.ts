@@ -1,5 +1,5 @@
 import type { Analysis } from "./intent.ts";
-import { type Command, isAction } from "./command.ts";
+import { type Command, isAction, type Proposal } from "./command.ts";
 import type { ActionName, ToolName } from "../tools/definitions.ts";
 import type { Capabilities } from "../tools/capabilities.ts";
 import { parseDuration } from "../tools/duration.ts";
@@ -13,7 +13,7 @@ export interface GateContext {
 
 let mint: (command: Command) => Authorized;
 
-export class Authorized {
+class Authorized {
   readonly #command: Command;
   private constructor(command: Command) {
     this.#command = command;
@@ -26,12 +26,14 @@ export class Authorized {
   }
 }
 
+export type { Authorized };
+
 export type GateDecision =
   | { allow: true; authorized: Authorized; rewritten?: string }
   | { allow: false; reason: string };
 
-export function operationsOf(c: Command): ActionName[] {
-  return isAction(c) ? [c.kind] : [];
+export function operationsOf(p: Proposal): ActionName[] {
+  return p.kind === "set_timer" || isAction(p) ? [p.kind] : [];
 }
 
 const AUDIO_LABEL: Record<
@@ -51,7 +53,7 @@ const allow = (command: Command, rewritten?: string): GateDecision => ({
   ...(rewritten && { rewritten }),
 });
 
-export function authorize(command: Command, ctx: GateContext): GateDecision {
+export function authorize(command: Proposal, ctx: GateContext): GateDecision {
   const { analysis: a } = ctx;
   if (!ctx.allowed.has(command.kind)) {
     return deny("この依頼の内容と合わないため実行しませんでした。");
@@ -99,9 +101,10 @@ export function authorize(command: Command, ctx: GateContext): GateDecision {
           `「${said}」を時間として解釈できませんでした。何分か聞き返してください。`,
         );
       }
-      if (seconds !== command.seconds) {
+      const { duration } = command;
+      if (duration.kind === "seconds" && duration.seconds !== seconds) {
         return deny(
-          `言われた時間は「${said}」です。duration に「${said}」を入れてください。`,
+          `言われた時間は「${said}」で、${duration.seconds}秒ではないので実行しませんでした。`,
         );
       }
       const timerClauses = text
@@ -122,9 +125,12 @@ export function authorize(command: Command, ctx: GateContext): GateDecision {
         !/[0-9]|明るさ|画面|音楽|天気|温度/.test(label)
           ? label
           : null;
+      const reworded = duration.kind === "words" && duration.words !== said;
       return allow(
         { kind: "set_timer", seconds, label: grounded },
-        grounded === label ? undefined : "label dropped",
+        reworded || grounded !== label
+          ? `duration=${said}${grounded !== label ? ", label dropped" : ""}`
+          : undefined,
       );
     }
     case "get_weather": {
@@ -145,7 +151,7 @@ export function authorize(command: Command, ctx: GateContext): GateDecision {
 
 export function admitWithoutGate(
   command: Command,
-  capabilities: Pick<Capabilities, "tools">,
+  capabilities: Capabilities,
 ): Authorized | null {
   return capabilities.tools.some((t) => t.name === command.kind)
     ? mint(command)
