@@ -1,6 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { geminiClient } from "./gemini.ts";
+import { geminiClient, geminiSessions } from "./gemini.ts";
 
 const ok = {
   candidates: [{ content: { role: "model", parts: [{ text: "hi" }] } }],
@@ -76,5 +76,21 @@ test("geminiClient > when every model is cooling down, it still tries the last o
   const res = await generate(["a", "b"], req);
   assert.equal(res.candidates?.[0]?.content?.parts[0].text, "hi");
   assert.deepEqual(calls, ["b"]);
+  mock.restoreAll();
+});
+
+test("geminiSessions > a model that was busy in one turn is skipped in the next", async () => {
+  let first: string | undefined;
+  const calls = fakeFetch((m) => {
+    first ??= m;
+    return m === first ? 503 : 200;
+  });
+  const start = geminiSessions("test-key");
+  const request = { system: "s", tools: [], history: [], utterance: "u" };
+  await start(request).next();
+  calls.length = 0;
+  await start(request).next();
+  assert.equal(calls.includes(first!), false);
+  assert.equal(calls.length, 1);
   mock.restoreAll();
 });

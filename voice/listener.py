@@ -129,7 +129,7 @@ def record_request(mic: Mic, speech_rms: float) -> tuple[np.ndarray, float] | No
 Phase = Literal["listening", "followup", "done"]
 
 
-def shown_on_dashboard(phase: Phase) -> bool:
+def show_phase(phase: Phase) -> bool:
     req = urllib.request.Request(
         f"{APP_URL}/api/voice/phase",
         data=json.dumps({"phase": phase}).encode(),
@@ -175,10 +175,11 @@ class Assistant:
         try:
             self._conversation(mic, speech_rms)
         finally:
-            shown_on_dashboard("done")
+            show_phase("done")
 
     def _conversation(self, mic: Mic, speech_rms: float) -> None:
-        if not shown_on_dashboard("listening"):
+        screen_on = show_phase("listening")
+        if not screen_on:
             play(self.beep)
             mic.discard(BEEP_ECHO_SEC)
         for turn in range(1 + FOLLOWUP_MAX_TURNS):
@@ -216,7 +217,7 @@ class Assistant:
             mic.discard(ECHO_COOLDOWN_SEC)
             if ends_talk or turn == FOLLOWUP_MAX_TURNS:
                 return
-            shown_on_dashboard("followup")
+            show_phase("followup")
 
 
 def main() -> None:
