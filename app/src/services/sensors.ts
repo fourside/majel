@@ -18,6 +18,7 @@ const NO_SENSORS: Sensors = { reading: null, lightHistory: [] };
 
 const LIGHT_HISTORY_SPAN_MS = 60 * 60 * 1000;
 export const LUX_MAX_AGE_MS = 2 * 60 * 1000;
+export const READING_MAX_AGE_MS = 5 * 60 * 1000;
 
 const measured = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -81,6 +82,18 @@ export function sensorReport({
 export function freshLux({ reading }: Sensors, now: number): number | null {
   if (reading === null || reading.light === null) return null;
   return now - msOf(reading.at) <= LUX_MAX_AGE_MS ? reading.light : null;
+}
+
+export type Room =
+  | { kind: "unread" }
+  | { kind: "stale"; at: Instant }
+  | { kind: "fresh"; reading: Reading };
+
+export function roomAt({ reading }: Sensors, now: number): Room {
+  if (reading === null) return { kind: "unread" };
+  return now - msOf(reading.at) <= READING_MAX_AGE_MS
+    ? { kind: "fresh", reading }
+    : { kind: "stale", at: reading.at };
 }
 
 export interface SensorFeed {

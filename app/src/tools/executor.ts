@@ -1,5 +1,5 @@
 import { forecastSummary, type Weather } from "../services/weather.ts";
-import type { Sensors } from "../services/sensors.ts";
+import type { Reading, Room } from "../services/sensors.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import type { Timer } from "../services/timer.ts";
 import { type Mode, timerMessage } from "./definitions.ts";
@@ -14,10 +14,13 @@ const done = (changed: boolean, spoken: string): Settled => ({
 });
 
 export interface World {
-  sensors(): Sensors;
+  room(): Room;
   timer: Timer;
   weather: Weather;
 }
+
+const nothingMeasured = (r: Reading) =>
+  [r.temperature, r.humidity, r.pressure, r.light].every((v) => v === null);
 
 async function execute(a: Authorized, world: World): Promise<Settled> {
   if (!isAuthorized(a)) {
@@ -60,18 +63,18 @@ async function execute(a: Authorized, world: World): Promise<Settled> {
       };
     }
     case "get_environment": {
-      const r = world.sensors().reading;
-      if (
-        r === null ||
-        [r.temperature, r.humidity, r.pressure, r.light].every(
-          (v) => v === null,
-        )
-      ) {
+      const room = world.room();
+      if (room.kind === "stale")
+        return {
+          kind: "failed",
+          reason: "環境センサーの値がしばらく更新されていません。",
+        };
+      if (room.kind === "unread" || nothingMeasured(room.reading))
         return {
           kind: "failed",
           reason: "環境センサーのデータが取得できませんでした。",
         };
-      }
+      const r = room.reading;
       const data: EnvironmentReading = {
         temperature: r.temperature,
         humidity: r.humidity,

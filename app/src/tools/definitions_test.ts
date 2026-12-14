@@ -5,7 +5,11 @@ import { capabilitiesFor } from "./executor.ts";
 import { asCommand, parseCall, type Parsed } from "../services/command.ts";
 import { admitWithoutGate } from "../services/gate.ts";
 import { receiptValue, type Settled } from "./receipt.ts";
-import { createSensorFeed } from "../services/sensors.ts";
+import {
+  createSensorFeed,
+  READING_MAX_AGE_MS,
+  roomAt,
+} from "../services/sensors.ts";
 import { alarmTimer } from "../services/timer.ts";
 import { createWeather } from "../services/weather.ts";
 
@@ -15,9 +19,11 @@ const room = createSensorFeed({
   pollIntervalMs: 30_000,
   onReport: () => {},
 });
+const LAST_READING_MS = Date.parse("2026-12-14T10:01:00+09:00");
+let clock = LAST_READING_MS;
 const kitchenTimer = alarmTimer(() => {});
 const full = capabilitiesFor("full", {
-  sensors: room.current,
+  room: () => roomAt(room.current(), clock),
   timer: kitchenTimer,
   weather: createWeather({ fetch: () => Promise.reject(new Error("offline")) }),
 });
@@ -185,6 +191,24 @@ test("executor > a reading in which every sensor failed is a failure, not a read
     }),
     '{"error":"環境センサーのデータが取得できませんでした。"}',
   );
+});
+
+test("executor > a reading older than five minutes is reported as not updated, not read out", async () => {
+  const file = {
+    temperature: 22.5,
+    humidity: 48.1,
+    pressure: 1013.25,
+    light: 320.4,
+    timestamp: "2026-12-14T10:01:00+09:00",
+  };
+  clock = LAST_READING_MS + READING_MAX_AGE_MS;
+  assert.match(await roomReads(file), /"temperature":22.5/);
+  clock = LAST_READING_MS + READING_MAX_AGE_MS + 1;
+  assert.equal(
+    await roomReads(file),
+    '{"error":"環境センサーの値がしばらく更新されていません。"}',
+  );
+  clock = LAST_READING_MS;
 });
 
 test("parseCall > invalid arguments are rejected before anything runs", async () => {
