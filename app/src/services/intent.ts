@@ -46,10 +46,13 @@ const TIMER_PLAY_VERB = /タイマー.{0,8}?かけ/g;
 const RESUME_WORD = /続き|つづき|再開|さいかい|さっきの|また/;
 const NOT_WANTED =
   /ないで|なくていい|なくて大丈夫|いらない|要らない|しなくて|不要|いいや|やっぱりいい/g;
-const WHAT_IF_OR_HOW =
-  /もし|例えば|たとえば|としたら|だったら|ときって|って何|ってなに|どうやって|どうすれば|なんて言え|何て言え|使い方|方法|説明して|意味|英語で|翻訳|って言ったら|と言ったら/;
 const HOW_TO =
   /どうやって|どうすれば|使い方|方法|説明して|意味|英語で|翻訳|って言ったら|と言ったら|なんて言え|何て言え/;
+const WHAT_IF_OR_WHAT_IS =
+  /もし|例えば|たとえば|としたら|だったら|ときって|って何|ってなに/;
+const WHAT_IF_OR_HOW = new RegExp(
+  `${WHAT_IF_OR_WHAT_IS.source}|${HOW_TO.source}`,
+);
 const OPERATION_VERB =
   /(消|け)し(て|と)|つけ(て|と)|止め(て|と)|とめ(て|と)|変えて|上げて|下げて|オフ|オン|戻して/;
 const CONTINUATION_WORD = /もっと|やっぱり|さっきの|それ|戻して|元に|続き/;
@@ -60,8 +63,9 @@ const ENDS_AS_CLEAR_REQUEST =
   /((て|で)(ください|くれる|くれない|くれ|もらえる|もらえない|ほしい|ちょうだい)|といて|ておいて|お願い|おねがい|頼む|たのむ|にして|して)$/;
 const ENDS_AS_QUESTION =
   /(かな|かね|のか|の|だっけ|っけ|か|でしょ|だろう|いい|何|なに|なん|誰|だれ|どこ|いつ|どう|なぜ|どれ|方法|は)(です|でしょう)?$/;
-const ENDS_IN_PAST =
-  /(?<!ん)(た|だ)(よ|ね|わ|な|の|もん|し|けど|けれど|のに|から)?$/;
+const PAST_TAIL = "(た|だ)(よ|ね|わ|な|の|もん|し|けど|けれど|のに|から)?$";
+const ENDS_IN_PAST = new RegExp(PAST_TAIL);
+const ENDS_AS_EXPLANATION = new RegExp(`ん${PAST_TAIL}`);
 const QUESTION_MARK_END = /[？?]\s*$/;
 const MISTAKE_WORD = /間違|まちが/;
 const QUOTED_SPEECH =
@@ -127,11 +131,14 @@ const NEGATED_VERB_OPS: [RegExp, ActionName[]][] = [
   [/(取り消さ|キャンセルし)$/, ["cancel_timer"]],
 ];
 
+const NEGATED_VERB_REACH = 8;
+const SHORT_FOLLOW_UP_MAX = 6;
+
 const NEGATION_TARGETS: Domain[] = ["audio", "timer", "display"];
 
-export type Speech =
-  | { kind: "request"; negated: ReadonlySet<ActionName> }
-  | { kind: "remark" };
+export type CanAct =
+  | { kind: "yes"; except: ReadonlySet<ActionName> }
+  | { kind: "no" };
 
 export type DirectRead = Extract<
   ReadCommand,
@@ -140,7 +147,7 @@ export type DirectRead = Extract<
 
 export interface Analysis {
   domains: ReadonlySet<Domain>;
-  speech: Speech;
+  canAct: CanAct;
   unsupported: boolean;
   vagueAction: boolean;
   lastDuration: string | null;
@@ -194,7 +201,7 @@ function withoutOtherDeviceClauses(scoped: string): {
 }
 
 function negatedOperations(t: string, at: number): ActionName[] {
-  const before = t.slice(Math.max(0, at - 8), at);
+  const before = t.slice(Math.max(0, at - NEGATED_VERB_REACH), at);
   const clause = t.slice(0, at).split(COMMA_OR_PERIOD).at(-1)!;
   const targets = NEGATION_TARGETS.filter((d) => DOMAIN_WORDS[d].test(clause));
   return NEGATED_VERB_OPS.filter(([re]) => re.test(before))
@@ -238,6 +245,7 @@ function isPastReport(t: string, end: string): boolean {
     !QUESTION_MARK_END.test(t) &&
     !ENDS_AS_REQUEST.test(end) &&
     ENDS_IN_PAST.test(end) &&
+    !ENDS_AS_EXPLANATION.test(end) &&
     !MISTAKE_WORD.test(t) &&
     !t
       .split(COMMA_OR_PERIOD)
@@ -299,6 +307,10 @@ function declinesScreen(
   );
 }
 
+function namesMissingFeatureNotTimer(t: string): boolean {
+  return MISSING_FEATURE.test(t) && !NAMES_TIMER.test(t);
+}
+
 function isUnsupported(
   t: string,
   said: readonly Domain[],
@@ -307,9 +319,7 @@ function isUnsupported(
   const onlyTheScreen =
     screenDeclined && !hasAction(said) && !asksReadOutsideScreenClause(t);
   return (
-    (MISSING_FEATURE.test(t) && !NAMES_TIMER.test(t)) ||
-    isPlayRequest(t, said) ||
-    onlyTheScreen
+    namesMissingFeatureNotTimer(t) || isPlayRequest(t, said) || onlyTheScreen
   );
 }
 
@@ -321,7 +331,8 @@ function inheritedDomains(
   if (!REFERS_BACK.test(t) && BARE_STOP.test(t)) return new Set(["audio"]);
   if (previous.actions.size > 0 && continuesPrevious(t))
     return previous.actions;
-  if (end.length <= 6 && SHORT_FOLLOW_UP_END.test(end)) return previous.reads;
+  if (end.length <= SHORT_FOLLOW_UP_MAX && SHORT_FOLLOW_UP_END.test(end))
+    return previous.reads;
   return new Set();
 }
 
@@ -372,15 +383,15 @@ export function analyze(
       ? new Set(named)
       : inheritedDomains(t, end, previous);
 
-  const told = !negation.whole && !reported && !pastReport;
+  const asksNow = !negation.whole && !reported && !pastReport;
   const reads = READ_DOMAINS.filter((d) => domains.has(d));
   const durations = [...t.matchAll(DURATION)].map((m) => m[0]);
   return {
     domains,
-    speech:
+    canAct:
       negation.whole || asksOrReports
-        ? { kind: "remark" }
-        : { kind: "request", negated: negation.operations },
+        ? { kind: "no" }
+        : { kind: "yes", except: negation.operations },
     unsupported,
     vagueAction:
       domains.size === 0 &&
@@ -392,10 +403,10 @@ export function analyze(
     audioOp: domains.has("audio") ? audioOperation(affirmative) : null,
     declinesScreen: screenDeclined,
     declinesOtherDevice,
-    readsAsked: new Set(told && !HOW_TO.test(t) ? reads : []),
+    readsAsked: new Set(asksNow && !HOW_TO.test(t) ? reads : []),
     roomNamed: NAMES_ROOM_READING.test(t),
     directRead:
-      told && !screenDeclined && !WHAT_IF_OR_HOW.test(t)
+      asksNow && !screenDeclined && !WHAT_IF_OR_HOW.test(t)
         ? directReadOf(t, domains)
         : null,
     taskRequest:

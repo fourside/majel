@@ -666,16 +666,16 @@ export async function chat(
         "answered",
       );
     }
-    case "unsupported":
-      if (planned.stage === "frame")
-        return finish(noted(UNSUPPORTED_REPLY), "unsupported");
-      break;
     case "lookup":
       return answerFromFrame(planned.asked);
+    case "unsupported":
+      return finish(noted(UNSUPPORTED_REPLY), "unsupported");
     case "clarify":
+      return finish(planned.ask, "clarification");
     case "chat":
-    case "consult":
-    case "tools":
+    case "answer":
+    case "act":
+    case "unrouted":
       break;
   }
 
@@ -720,24 +720,15 @@ export async function chat(
     }
   }
 
-  switch (planned.kind) {
-    case "unsupported":
-      return finish(UNSUPPORTED_REPLY, "unsupported");
-    case "clarify":
-      return finish(planned.ask, "clarification");
-  }
+  const scope = planned.kind === "unrouted" ? planned.scope.kind : planned.kind;
   const mustRead: ReadonlySet<ReadDomain> =
-    planned.kind === "chat" ? new Set() : planned.mustRead;
+    planned.kind === "answer" || planned.kind === "act"
+      ? planned.mustRead
+      : new Set();
   // 読み取りを尋ねているターンでは、最初の 1 回は必ずツールを呼ばせる（呼ばずに答える誤りを防ぐ。
   // どのツールをどの場所で呼ぶかはモデルが選ぶ）
   let toolChoice: ToolChoice =
-    planned.kind === "chat"
-      ? planned.tools === "withheld"
-        ? "none"
-        : "auto"
-      : mustRead.size > 0
-        ? "required"
-        : "auto";
+    planned.kind === "chat" ? "none" : mustRead.size > 0 ? "required" : "auto";
 
   const recalled = opts.recall?.(userMessage) ?? "";
   if (recalled)
@@ -937,9 +928,9 @@ export async function chat(
       // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
       if (
         earlier.some((r) => r.every(isRejected) && !r.every(isUnavailable)) ||
-        planned.kind === "chat"
+        scope === "chat"
       ) {
-        if (planned.kind === "tools") {
+        if (scope !== "chat" && scope !== "answer") {
           // すでに読めた結果は捨てない（「タイマー5分と、天気も」で天気を読んだあとに拒否が続いても）
           const reads = readsReply(attempts());
           return reads

@@ -17,24 +17,32 @@ export interface Asked {
   weather: boolean;
 }
 
+export type Scope =
+  | { kind: "chat" }
+  | { kind: "answer"; allowed: ReadonlySet<ReadName> }
+  | { kind: "act"; allowed: ReadonlySet<ToolName> }
+  | { kind: "unsupported" }
+  | { kind: "clarify"; ask: string };
+
 export type Plan =
   | { kind: "unavailable" }
   | { kind: "social"; reply: string }
   | { kind: "direct"; command: DirectRead }
   | { kind: "lookup"; asked: Asked }
-  | { kind: "unsupported"; stage: "frame" | "model" }
+  | { kind: "unsupported" }
   | { kind: "clarify"; ask: string }
-  | { kind: "chat"; tools: "withheld" | "offered" }
+  | { kind: "chat" }
   | {
-      kind: "consult";
+      kind: "answer";
       allowed: ReadonlySet<ReadName>;
       mustRead: ReadonlySet<ReadDomain>;
     }
   | {
-      kind: "tools";
+      kind: "act";
       allowed: ReadonlySet<ToolName>;
       mustRead: ReadonlySet<ReadDomain>;
-    };
+    }
+  | { kind: "unrouted"; scope: Scope };
 
 export const UNSUPPORTED_REPLY = "すみません、その操作はできません。";
 export const CLARIFY_REPLY = "どれのことですか？もう少し詳しく教えてください。";
@@ -42,8 +50,15 @@ export const TIMER_ASK = "何分のタイマーにしますか？";
 
 const ACTION_DOMAINS: Domain[] = ["audio", "timer"];
 
+function allowedIn(scope: Scope): ReadonlySet<ToolName> {
+  return scope.kind === "answer" || scope.kind === "act"
+    ? scope.allowed
+    : new Set();
+}
+
 export function allowedBy(p: Plan): ReadonlySet<ToolName> {
-  return p.kind === "consult" || p.kind === "tools" ? p.allowed : new Set();
+  if (p.kind === "unrouted") return allowedIn(p.scope);
+  return p.kind === "answer" || p.kind === "act" ? p.allowed : new Set();
 }
 
 export function unavailableDomains(a: Analysis, mode: Mode): Domain[] {
@@ -72,33 +87,34 @@ function asksTimerWithoutDuration(a: Analysis): boolean {
   );
 }
 
-function modelPlan(a: Analysis, mode: Mode, router: boolean): Plan {
+function scopeOf(a: Analysis, mode: Mode): Scope {
   const tools = toolsFor(mode);
-  const mustRead: ReadonlySet<ReadDomain> = router ? a.readsAsked : new Set();
-  const chat: Plan = { kind: "chat", tools: router ? "withheld" : "offered" };
-  const gateOnly: Plan = { kind: "tools", allowed: new Set(), mustRead };
   const actions = ACTION_DOMAINS.filter((d) => a.domains.has(d));
   const reads = [...a.domains].filter((d) => !ACTION_DOMAINS.includes(d));
-  const consulted = readTools(reads, tools);
-  if (a.speech.kind === "remark")
-    return consulted.size > 0
-      ? { kind: "consult", allowed: consulted, mustRead }
-      : chat;
-  if (asksTimerWithoutDuration(a))
-    return router ? { kind: "clarify", ask: TIMER_ASK } : gateOnly;
+  const readsAllowed = readTools(reads, tools);
+  if (a.canAct.kind === "no")
+    return readsAllowed.size > 0
+      ? { kind: "answer", allowed: readsAllowed }
+      : { kind: "chat" };
+  if (asksTimerWithoutDuration(a)) return { kind: "clarify", ask: TIMER_ASK };
   if (actions.length > 0)
-    return {
-      kind: "tools",
-      allowed: toolsIn([...actions, ...reads], tools),
-      mustRead,
-    };
-  if (a.unsupported)
-    return router ? { kind: "unsupported", stage: "model" } : gateOnly;
-  if (a.vagueAction)
-    return router ? { kind: "clarify", ask: CLARIFY_REPLY } : gateOnly;
-  if (reads.length > 0)
-    return { kind: "tools", allowed: toolsIn(reads, tools), mustRead };
-  return chat;
+    return { kind: "act", allowed: toolsIn([...actions, ...reads], tools) };
+  if (a.unsupported) return { kind: "unsupported" };
+  if (a.vagueAction) return { kind: "clarify", ask: CLARIFY_REPLY };
+  if (reads.length > 0) return { kind: "act", allowed: toolsIn(reads, tools) };
+  return { kind: "chat" };
+}
+
+function routed(scope: Scope, a: Analysis): Plan {
+  switch (scope.kind) {
+    case "answer":
+    case "act":
+      return { ...scope, mustRead: a.readsAsked };
+    case "chat":
+    case "unsupported":
+    case "clarify":
+      return scope;
+  }
 }
 
 export function plan(
@@ -110,13 +126,14 @@ export function plan(
   const unavailable = unavailableDomains(a, mode);
   if (unavailable.length > 0 && unavailable.length === a.domains.size)
     return { kind: "unavailable" };
-  if (!router) return modelPlan(a, mode, router);
+  const scope = scopeOf(a, mode);
+  if (!router) return { kind: "unrouted", scope };
   const social = socialReply(utterance);
   if (social) return { kind: "social", reply: social };
   if (a.directRead) return { kind: "direct", command: a.directRead };
   if (mode === "read-only")
-    return a.speech.kind === "request" && a.unsupported
-      ? { kind: "unsupported", stage: "frame" }
+    return scope.kind === "unsupported"
+      ? scope
       : {
           kind: "lookup",
           asked: {
@@ -125,5 +142,5 @@ export function plan(
             weather: a.readsAsked.has("weather"),
           },
         };
-  return modelPlan(a, mode, router);
+  return routed(scope, a);
 }

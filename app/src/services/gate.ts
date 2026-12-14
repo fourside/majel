@@ -65,10 +65,10 @@ export function authorize(command: Proposal, ctx: GateContext): GateDecision {
   if (!ctx.allowed.has(command.kind)) {
     return deny("この依頼の内容と合わないため実行しませんでした。");
   }
-  const { speech } = a;
+  const { canAct } = a;
   if (
-    speech.kind === "request" &&
-    operationsOf(command).some((o) => speech.negated.has(o))
+    canAct.kind === "yes" &&
+    operationsOf(command).some((o) => canAct.except.has(o))
   ) {
     return deny("しないでと言われた操作なので実行しませんでした。");
   }

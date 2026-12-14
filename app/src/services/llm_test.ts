@@ -672,14 +672,35 @@ test("chat > gate: a pause proposed for 'stop' is not executed", async () => {
   assert.equal(reply, GATE_DENIED_REPLY);
 });
 
-test("chat > router: a screen request is declined without the model, on every path", async () => {
+test("chat > router: a screen request is declined without the model, on every path, saying that the screen is not supported", async () => {
   for (const text of ["画面消して", "画面を暗くして", "がめんけして"]) {
     clearHistory();
     const reply = await chat(text, home(noTools), noModel, {
       router: true,
       gate: true,
     });
-    assert.equal(reply, UNSUPPORTED_REPLY, text);
+    assert.equal(reply, `${UNSUPPORTED_REPLY}${DECLINED_NOTE}`, text);
+  }
+});
+
+test("chat > router: a refusal says the same thing in full and read-only modes, and the fast path is not consulted", async () => {
+  for (const text of ["画面消して", "エアコンつけて"]) {
+    const replies: string[] = [];
+    for (const mode of ["full", "read-only"] as const) {
+      clearHistory();
+      const fastPath = {
+        parse: async () => assert.fail("the fast path was consulted"),
+        close() {},
+      };
+      replies.push(
+        await chat(text, home(noTools, mode), noModel, {
+          router: true,
+          gate: true,
+          fastPath,
+        }),
+      );
+    }
+    assert.equal(replies[0], replies[1], text);
   }
 });
 

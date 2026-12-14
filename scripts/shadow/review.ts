@@ -32,6 +32,8 @@ export interface ShadowRecord {
   queue_wait_ms?: number;
 }
 
+const ANSWERED_WITHOUT_MODEL = new Set(["unavailable", "social", "direct", "unsupported", "clarify"]);
+
 export function summarize(r: ShadowRecord) {
   if (r.dropped) return { path: `dropped:${r.dropped}`, outcome: "dropped", flags: ["dropped"] };
   const ev = r.events ?? [];
@@ -44,7 +46,7 @@ export function summarize(r: ShadowRecord) {
       ? "fastpath"
       : ev.some((e) => e.type === "proposal")
         ? "llm+tools"
-        : `llm:${route}`;
+        : `${ANSWERED_WITHOUT_MODEL.has(route) ? "rule" : "llm"}:${route}`;
   const flags: string[] = [];
   if ((r.executed_fake ?? []).some((e) => !e.name.startsWith("get_"))) flags.push("acted(fake)");
   if (ev.some((e) => e.type === "gate" && e.allow === false)) flags.push("gate-denied");

@@ -36,20 +36,20 @@ test("analyze > cancelling the timer needs words for it; 'never mind' after a ti
   assert.equal(analyze("5分のタイマー").stopsTimer, false);
 });
 
-test("analyze > a negation followed by a request keeps the negated operations; a negation alone makes the utterance a remark", () => {
-  const partly = analyze("タイマーは止めないで、音楽は一時停止して").speech;
+test("analyze > a negation followed by a request keeps the negated operations; a negation alone means the utterance cannot ground an action", () => {
+  const partly = analyze("タイマーは止めないで、音楽は一時停止して").canAct;
   assert.deepEqual(partly, {
-    kind: "request",
-    negated: new Set(["cancel_timer"]),
+    kind: "yes",
+    except: new Set(["cancel_timer"]),
   });
-  assert.deepEqual(analyze("画面は消さないで、音楽だけ止めて").speech, {
-    kind: "request",
-    negated: new Set(),
+  assert.deepEqual(analyze("画面は消さないで、音楽だけ止めて").canAct, {
+    kind: "yes",
+    except: new Set(),
   });
-  assert.deepEqual(analyze("音楽は止めないでね").speech, { kind: "remark" });
-  assert.deepEqual(analyze("音楽止めて").speech, {
-    kind: "request",
-    negated: new Set(),
+  assert.deepEqual(analyze("音楽は止めないでね").canAct, { kind: "no" });
+  assert.deepEqual(analyze("音楽止めて").canAct, {
+    kind: "yes",
+    except: new Set(),
   });
 });
 
@@ -75,6 +75,7 @@ test("analyze > a screen request is declined, as is a follow-up to one", () => {
     ["やっぱりつけて", true, true],
     ["やっぱりつけて", false, false],
     ["5分のタイマー", false, true],
+    ["やっぱり音楽止めて", false, true],
   ] as const)
     assert.equal(
       analyze(text, { ...NO_PREVIOUS, declinedScreen: previous })

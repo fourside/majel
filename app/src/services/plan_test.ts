@@ -17,10 +17,13 @@ const planOf = (
   router = true,
 ): Plan =>
   plan(text, analyze(text, { ...NO_PREVIOUS, ...previous }), mode, router);
+const unrouted = (text: string, previous: Partial<Previous> = {}) =>
+  planOf(text, previous, "full", false);
 const kindOf = (text: string, previous: Partial<Previous> = {}) =>
   planOf(text, previous).kind;
 const allowedOf = (text: string, previous: Partial<Previous> = {}) =>
   [...allowedBy(planOf(text, previous))].sort();
+const gateOf = (p: Plan) => [...allowedBy(p)].sort();
 const after = (...actions: Domain[]): Partial<Previous> => ({
   actions: new Set(actions),
 });
@@ -28,12 +31,17 @@ const after = (...actions: Domain[]): Partial<Previous> => ({
 const TIMER_TOOLS = ["cancel_timer", "set_timer"];
 const AUDIO_TOOLS = ["pause_audio", "resume_audio", "stop_audio"];
 
-test("plan > a clear request offers its own tools only", () => {
+test("plan > a clear request acts with its own tools only", () => {
   for (const [text, tools] of [
     ["10分のタイマー", TIMER_TOOLS],
     ["カップ麺用に3分お願い", TIMER_TOOLS],
+    ["5分のタイマーを設定して", TIMER_TOOLS],
+    ["5分タイマー", TIMER_TOOLS],
     ["音楽止めて", AUDIO_TOOLS],
+    ["音楽を止めて", AUDIO_TOOLS],
+    ["音楽止めといて", AUDIO_TOOLS],
     ["止めて", AUDIO_TOOLS],
+    ["ストップして", AUDIO_TOOLS],
     ["タイマー止めて", TIMER_TOOLS],
     ["おんがく とめて", AUDIO_TOOLS],
     ["タイマー 3ぷん", TIMER_TOOLS],
@@ -44,7 +52,7 @@ test("plan > a clear request offers its own tools only", () => {
       [...TIMER_TOOLS, "get_weather"],
     ],
   ] as const) {
-    assert.equal(kindOf(text), "tools", text);
+    assert.equal(kindOf(text), "act", text);
     assert.deepEqual(allowedOf(text), [...tools].sort(), text);
   }
 });
@@ -58,6 +66,7 @@ test("plan > the time or the room alone is read directly, naming only the fields
     kind: "direct",
     command: { kind: "get_environment", fields: ["humidity"] },
   });
+  assert.deepEqual(gateOf(unrouted("部屋の湿度は？")), ["get_environment"]);
   assert.deepEqual(planOf("部屋の気圧と明るさも知りたい"), {
     kind: "direct",
     command: { kind: "get_environment", fields: ["pressure", "light"] },
@@ -74,21 +83,52 @@ test("plan > the time or the room alone is read directly, naming only the fields
     assert.notEqual(kindOf(text), "direct", text);
 });
 
-test("plan > a greeting, thanks or goodbye on its own gets a fixed reply", () => {
-  assert.deepEqual(planOf("おはよう"), {
-    kind: "social",
-    reply: "おはようございます！",
-  });
-  assert.deepEqual(planOf("メイジェル、ありがとう"), {
-    kind: "social",
-    reply: "どういたしまして。",
-  });
-  assert.equal(kindOf("ストップ"), "tools");
+test("plan > a declined screen request next to a read is not read directly", () => {
+  for (const text of ["画面消して、今何時", "がめんけして、いま何時"])
+    assert.deepEqual(
+      planOf(text),
+      {
+        kind: "act",
+        allowed: new Set(["get_current_time"]),
+        mustRead: new Set(["time"]),
+      },
+      text,
+    );
 });
 
-test("plan > small talk is chat with tools withheld", () => {
-  for (const text of ["すごいね", "君の名前は？", "今日は疲れたなあ"])
-    assert.deepEqual(planOf(text), { kind: "chat", tools: "withheld" }, text);
+test("plan > naming the timer keeps MAJEL's own target next to a device it lacks", () => {
+  assert.deepEqual(allowedOf("電話するから5分タイマーかけて"), TIMER_TOOLS);
+  assert.equal(kindOf("電話するから5分待って"), "unsupported");
+});
+
+test("plan > 「…んだ」 explains rather than reports the past, so a request ending that way is still a request", () => {
+  assert.deepEqual(allowedOf("音楽、止めてほしいんだ"), AUDIO_TOOLS);
+  assert.equal(kindOf("音楽、止めた"), "chat");
+});
+
+test("plan > a greeting, thanks or goodbye gets a fixed reply; without the router it is chat with nothing the gate allows", () => {
+  for (const [text, reply] of [
+    ["おはよう", "おはようございます！"],
+    ["メイジェル、ありがとう", "どういたしまして。"],
+    ["おやすみ", "おやすみなさい。"],
+    ["ありがとね", "どういたしまして。"],
+  ] as const) {
+    assert.deepEqual(planOf(text), { kind: "social", reply }, text);
+    assert.deepEqual(
+      unrouted(text),
+      { kind: "unrouted", scope: { kind: "chat" } },
+      text,
+    );
+    assert.deepEqual(gateOf(unrouted(text)), [], text);
+  }
+  assert.equal(kindOf("ストップ"), "act");
+});
+
+test("plan > small talk is chat, with no tool the gate allows", () => {
+  for (const text of ["すごいね", "君の名前は？", "今日は疲れたなあ"]) {
+    assert.deepEqual(planOf(text), { kind: "chat" }, text);
+    assert.deepEqual(gateOf(planOf(text)), [], text);
+  }
 });
 
 test("plan > devices and features MAJEL lacks are unsupported, even next to a similar word", () => {
@@ -108,13 +148,9 @@ test("plan > devices and features MAJEL lacks are unsupported, even next to a si
     "十時に起こして",
     "この部屋の明るさを上げる",
   ])
-    assert.deepEqual(
-      planOf(text),
-      { kind: "unsupported", stage: "model" },
-      text,
-    );
-  assert.equal(kindOf("3分のタイマーかけて、それと音楽止めといて"), "tools");
-  assert.equal(kindOf("アラーム止めて"), "tools");
+    assert.deepEqual(planOf(text), { kind: "unsupported" }, text);
+  assert.equal(kindOf("3分のタイマーかけて、それと音楽止めといて"), "act");
+  assert.equal(kindOf("アラーム止めて"), "act");
   assert.equal(kindOf("この曲はなに"), "chat");
 });
 
@@ -161,10 +197,11 @@ test("plan > an action with no target asks back; after an action it follows that
   assert.deepEqual(allowedOf("やっぱりなしで", after("timer")), TIMER_TOOLS);
 });
 
-test("plan > a short follow-up question reuses what was just read", () => {
-  assert.deepEqual(allowedOf("明日は？", { reads: new Set(["weather"]) }), [
-    "get_weather",
-  ]);
+test("plan > a short follow-up question reuses what was just read; a longer one does not", () => {
+  const weather = { reads: new Set(["weather"] as const) };
+  assert.deepEqual(allowedOf("明日は？", weather), ["get_weather"]);
+  assert.deepEqual(allowedOf("大阪は？", weather), ["get_weather"]);
+  assert.deepEqual(planOf("じゃあ大阪のほうは？", weather), { kind: "chat" });
   assert.equal(kindOf("明日は？"), "chat");
 });
 
@@ -180,10 +217,10 @@ test("plan > a timer request without a usable duration asks for one, even with �
     "30分後にタイマー",
     "2時間半と10分のタイマー",
   ])
-    assert.equal(kindOf(text), "tools", text);
+    assert.equal(kindOf(text), "act", text);
 });
 
-test("plan > negations, questions, hypotheticals, reports and past tense offer no action", () => {
+test("plan > negations, questions, hypotheticals, reports and past tense are chat, with no tool the gate allows", () => {
   for (const text of [
     "画面は消さないでね",
     "タイマーはいらないよ",
@@ -208,13 +245,26 @@ test("plan > negations, questions, hypotheticals, reports and past tense offer n
     "タイマー止めといた",
     "5分のタイマー、さっき鳴ったけど",
   ]) {
-    const p = planOf(text);
-    assert.ok(p.kind === "chat" || p.kind === "consult", `${text}: ${p.kind}`);
+    assert.deepEqual(planOf(text), { kind: "chat" }, text);
+    assert.deepEqual(gateOf(unrouted(text)), [], text);
   }
+});
+
+test("plan > a question that needs a read is answered, reading what is needed and nothing that acts", () => {
   assert.deepEqual(planOf("もし雨なら画面を暗くして"), {
-    kind: "consult",
+    kind: "answer",
     allowed: new Set(["get_weather"]),
     mustRead: new Set(["weather"]),
+  });
+  assert.deepEqual(planOf("今日の天気は？"), {
+    kind: "answer",
+    allowed: new Set(["get_weather"]),
+    mustRead: new Set(["weather"]),
+  });
+  assert.deepEqual(planOf("天気って英語で何"), {
+    kind: "answer",
+    allowed: new Set(["get_weather"]),
+    mustRead: new Set(),
   });
 });
 
@@ -233,7 +283,7 @@ test("plan > a request after a negation, a quotation or a past-tense clause is s
     ["音楽ストップ", "stop_audio"],
   ] as const) {
     const p = planOf(text);
-    assert.equal(p.kind, "tools", text);
+    assert.equal(p.kind, "act", text);
     assert.ok(allowedBy(p).has(tool), text);
   }
 });
@@ -248,16 +298,11 @@ test("plan > a request for a device MAJEL lacks only declines its own clause", (
     assert.ok(allowedBy(planOf(text)).has(tool), text);
 });
 
-test("plan > a read that was asked must be read before answering", () => {
+test("plan > every read that was asked must be read before answering", () => {
   assert.deepEqual(planOf("部屋の中と外の温度を教えて"), {
-    kind: "tools",
+    kind: "act",
     allowed: new Set(["get_weather", "get_environment"]),
     mustRead: new Set(["environment", "weather"]),
-  });
-  assert.deepEqual(planOf("天気って英語で何"), {
-    kind: "consult",
-    allowed: new Set(["get_weather"]),
-    mustRead: new Set(),
   });
 });
 
@@ -272,13 +317,12 @@ test("plan > in read-only mode timers and audio are unavailable; mixed with a re
     asked: { time: false, room: false, weather: true },
   });
   assert.deepEqual(planOf("音楽止めて、あと天気", {}, "read-only", false), {
-    kind: "tools",
-    allowed: new Set(["get_weather"]),
-    mustRead: new Set(),
+    kind: "unrouted",
+    scope: { kind: "act", allowed: new Set(["get_weather"]) },
   });
 });
 
-test("plan > in read-only mode a frame is looked up, hinting the reads asked; requests MAJEL lacks are refused first", () => {
+test("plan > in read-only mode a frame is looked up, hinting the reads asked; a request MAJEL lacks is refused, a question about one is not", () => {
   assert.deepEqual(planOf("部屋寒い？あと外の天気", {}, "read-only"), {
     kind: "lookup",
     asked: { time: false, room: true, weather: true },
@@ -293,29 +337,26 @@ test("plan > in read-only mode a frame is looked up, hinting the reads asked; re
   });
   assert.deepEqual(planOf("画面消して", {}, "read-only"), {
     kind: "unsupported",
-    stage: "frame",
+  });
+  assert.deepEqual(planOf("エアコンってどうやって使うの", {}, "read-only"), {
+    kind: "lookup",
+    asked: { time: false, room: false, weather: false },
   });
   assert.equal(planOf("今何時？", {}, "read-only").kind, "direct");
 });
 
-test("plan > without the router the model always answers: tools are offered and the gate allows only what the words support", () => {
-  const off = (text: string) => planOf(text, {}, "full", false);
-  assert.deepEqual(off("おはよう"), { kind: "chat", tools: "offered" });
-  assert.deepEqual(off("今日は疲れたなあ"), { kind: "chat", tools: "offered" });
-  for (const text of ["エアコンつけて", "タイマーお願い", "あれ消して"])
-    assert.deepEqual(
-      off(text),
-      { kind: "tools", allowed: new Set(), mustRead: new Set() },
-      text,
-    );
-  assert.deepEqual(off("いま何時"), {
-    kind: "tools",
-    allowed: new Set(["get_current_time"]),
-    mustRead: new Set(),
-  });
-  assert.deepEqual(off("もし雨なら画面を暗くして"), {
-    kind: "consult",
-    allowed: new Set(["get_weather"]),
-    mustRead: new Set(),
-  });
+test("plan > without the router the model always answers, and the gate allows only what the words support", () => {
+  for (const [text, scope] of [
+    ["今日は疲れたなあ", { kind: "chat" }],
+    ["エアコンつけて", { kind: "unsupported" }],
+    ["タイマーお願い", { kind: "clarify", ask: TIMER_ASK }],
+    ["あれ消して", { kind: "clarify", ask: CLARIFY_REPLY }],
+    ["いま何時", { kind: "act", allowed: new Set(["get_current_time"]) }],
+    [
+      "もし雨なら画面を暗くして",
+      { kind: "answer", allowed: new Set(["get_weather"]) },
+    ],
+  ] as const)
+    assert.deepEqual(unrouted(text), { kind: "unrouted", scope }, text);
+  assert.deepEqual(gateOf(unrouted("エアコンつけて")), []);
 });

@@ -49,6 +49,9 @@ test("gate > an operation the user said not to do is denied, the rest runs; a ne
     gate("画面は消さないで、音楽だけ止めて", { kind: "stop_audio" }).allow,
     true,
   );
+  const keepMusic = "音楽は消さないで、タイマーを止めて";
+  assert.equal(gate(keepMusic, { kind: "stop_audio" }).allow, false);
+  assert.equal(gate(keepMusic, { kind: "cancel_timer" }).allow, true);
 });
 
 test("gate > stop, pause and resume must match what was said", () => {
