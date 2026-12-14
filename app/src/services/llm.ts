@@ -1,5 +1,4 @@
 import { config } from "../config.ts";
-import { socialReply } from "./social.ts";
 import { startGeminiSession } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import { claimsAction, withoutActionClaims } from "./claims.ts";
@@ -9,12 +8,15 @@ import {
   type SemanticVerifier,
   verifyWithTimeout,
 } from "./verifier.ts";
+import { analyze, type Previous } from "./intent.ts";
 import {
-  analyze,
-  GATE_DENIED_REPLY,
-  route,
+  allowedBy,
+  type Asked,
+  type Plan,
+  plan,
   UNSUPPORTED_REPLY,
-} from "./intent.ts";
+  unavailableDomains,
+} from "./plan.ts";
 import {
   argsOf,
   asCommand,
@@ -41,6 +43,7 @@ import {
   type Domain,
   isActionName,
   type Mode,
+  type ReadDomain,
   TOOL,
   type ToolName,
   type ToolSpec,
@@ -124,6 +127,8 @@ export type Turn =
   | { role: "assistant"; text: string; tools?: Attempt[] };
 
 export const NOT_DONE_REPLY = "すみません、その操作はできませんでした。";
+export const GATE_DENIED_REPLY =
+  "すみません、どうすればいいか分かりませんでした。もう一度言ってもらえますか？";
 
 export const EMPTY_REPLY =
   "すみません、うまく答えられませんでした。もう一度言ってもらえますか？";
@@ -213,11 +218,12 @@ function readDomains(attempts: Attempt[]): Set<Domain> {
   );
 }
 
-function unreadDomains(domains: Set<Domain>, attempts: Attempt[]): Domain[] {
+function unreadDomains(
+  mustRead: ReadonlySet<ReadDomain>,
+  attempts: Attempt[],
+): ReadDomain[] {
   const read = readDomains(attempts);
-  return (["time", "environment", "weather"] as Domain[]).filter(
-    (d) => domains.has(d) && !read.has(d),
-  );
+  return [...mustRead].filter((d) => !read.has(d));
 }
 
 export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
@@ -288,7 +294,12 @@ function trimHistory<T>(history: T[], max: number): void {
 
 /** 評価・デバッグ用に、1 ターンの中で起きたことを順に通知する */
 export type TraceEvent =
-  | { type: "route"; kind: string; allowed: string[]; domains: string[] }
+  | {
+      type: "route";
+      kind: Plan["kind"];
+      allowed: ToolName[];
+      domains: Domain[];
+    }
   /** このターンにモデルへ渡した記憶の件数と文字数（中身は残さない） */
   | { type: "memory"; count: number; chars: number }
   | { type: "proposal"; name: string; args: unknown }
@@ -361,11 +372,7 @@ export interface ChatOptions {
   onEvent?: (e: TraceEvent) => void;
 }
 
-function previousContext(history: Turn[]): {
-  actions: Set<Domain>;
-  reads: Set<Domain>;
-  declined: Set<Domain>;
-} {
+function previousContext(history: Turn[]): Previous {
   const actions = new Set<Domain>();
   const reads = new Set<Domain>();
   const last = history.findLast((t) => t.role === "assistant");
@@ -374,10 +381,12 @@ function previousContext(history: Turn[]): {
     (isActionName(tool) ? actions : reads).add(TOOL[tool].domain);
   }
   const lastUser = history.findLast((t) => t.role === "user");
-  const declined = lastUser
-    ? analyze(lastUser.text).declined
-    : new Set<Domain>();
-  return { actions, reads, declined };
+  return {
+    actions,
+    reads,
+    declinedScreen:
+      lastUser !== undefined && analyze(lastUser.text).declinesScreen,
+  };
 }
 
 const FIELD_LABEL: Record<EnvironmentField, [string, string]> = {
@@ -492,25 +501,27 @@ export async function chat(
   // 断った依頼（画面）の一言を添える。モデルの文がすでに断っていれば重ねない
   const noted = (raw: string) => {
     // 画面の依頼を断るターンでは、画面に触れる文は断りの文だけを残す（「画面を消しますね」と言わせない）
-    const text =
-      analysis.declined.size > 0
-        ? (raw.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
-            .filter((s) => !SCREEN_WORD.test(s) || SCREEN_DECLINED.test(s))
-            .join("")
-            .trim()
-        : raw;
-    return `${analysis.declined.size > 0 && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${analysis.declinedOther ? OTHER_DECLINED_NOTE : ""}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
+    const text = analysis.declinesScreen
+      ? (raw.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
+          .filter((s) => !SCREEN_WORD.test(s) || SCREEN_DECLINED.test(s))
+          .join("")
+          .trim()
+      : raw;
+    return `${analysis.declinesScreen && !SCREEN_DECLINED.test(text) ? `${text}${DECLINED_NOTE}` : text}${analysis.declinesOtherDevice ? OTHER_DECLINED_NOTE : ""}${unavailable.length > 0 ? UNAVAILABLE_NOTE : ""}`;
   };
   const tools = capabilities.tools;
-  // 能力の集合にない領域（read-only でのタイマーや音）。モデルにも実行部にも回さず、決まった文で断る
-  const unavailable = [...analysis.domains].filter(
-    (d) => !tools.some((t) => t.domain === d),
+  const unavailable = unavailableDomains(analysis, capabilities.mode);
+  const planned = plan(
+    userMessage,
+    analysis,
+    capabilities.mode,
+    opts.router ?? false,
   );
-  const plan = route(analysis, tools);
+  const allowed = allowedBy(planned);
   emit({
     type: "route",
-    kind: plan.kind,
-    allowed: [...plan.allowed],
+    kind: planned.kind,
+    allowed: [...allowed],
     domains: [...analysis.domains],
   });
 
@@ -567,36 +578,7 @@ export async function chat(
     return text;
   };
 
-  if (unavailable.length > 0 && unavailable.length === analysis.domains.size)
-    return finish(UNAVAILABLE_REPLY, "unsupported");
-
-  // 挨拶・お礼・別れの一言だけなら、モデルに回さずに決まった返事をする（social.ts）
-  const social = opts.router ? socialReply(userMessage) : null;
-  if (social) return finish(social, "answered");
-
-  // 時刻・室内環境だけを聞いているなら、モデルに任せずに読んで決まった文で答える（ツールを呼ばずに
-  // 値を作る誤りが構造的に起きない）。Router が有効なときだけ
-  if (opts.router && analysis.directRead) {
-    const command: ReadCommand =
-      analysis.directRead.domain === "time"
-        ? { kind: "get_current_time" }
-        : { kind: "get_environment", fields: analysis.directRead.fields };
-    const receipt = await read(command, "direct");
-    if (receipt) {
-      if (isFailure(receipt))
-        return finish(failureReply(command.kind), "failed");
-      return finish(
-        noted(readOrFailure(receipt, fieldsOf(command))),
-        "answered",
-      );
-    }
-  }
-
-  // 読み取り専用: モデルには何を読むかの枠だけを出させ、読むのも文を作るのもコードが行う（read-frame.ts）
-  if (opts.router && capabilities.mode === "read-only") {
-    // MAJEL にない機器への依頼は、雑談として扱わずに断る
-    if (plan.kind === "unsupported")
-      return finish(noted(UNSUPPORTED_REPLY), "unsupported");
+  const answerFromFrame = async (asked: Asked) => {
     const session = start({
       system: FRAME_PROMPT,
       tools: [LOOKUP_TOOL],
@@ -610,11 +592,7 @@ export async function chat(
       userMessage,
       previousUtterance,
       config.weatherLocationName,
-      {
-        time: analysis.readAsked && analysis.domains.has("time"),
-        room: analysis.readAsked && analysis.roomAsked,
-        weather: analysis.readAsked && analysis.domains.has("weather"),
-      },
+      asked,
     );
     const parts: string[] = [];
     if (frame.time) {
@@ -671,6 +649,34 @@ export async function chat(
       ),
       "answered",
     );
+  };
+
+  switch (planned.kind) {
+    case "unavailable":
+      return finish(UNAVAILABLE_REPLY, "unsupported");
+    case "social":
+      return finish(planned.reply, "answered");
+    case "direct": {
+      const { command } = planned;
+      const receipt = await read(command, "direct");
+      if (!receipt || isFailure(receipt))
+        return finish(failureReply(command.kind), "failed");
+      return finish(
+        noted(readOrFailure(receipt, fieldsOf(command))),
+        "answered",
+      );
+    }
+    case "lookup":
+      return answerFromFrame(planned.asked);
+    case "unsupported":
+      return finish(noted(UNSUPPORTED_REPLY), "unsupported");
+    case "clarify":
+      return finish(planned.ask, "clarification");
+    case "chat":
+    case "answer":
+    case "act":
+    case "unrouted":
+      break;
   }
 
   if (opts.fastPath) {
@@ -685,7 +691,7 @@ export async function chat(
       const name = fp.proposal.kind;
       const d = authorize(fp.proposal, {
         analysis,
-        allowed: plan.allowed,
+        allowed,
         utterance: userMessage,
         previousUtterance,
       });
@@ -714,18 +720,15 @@ export async function chat(
     }
   }
 
-  if (opts.router && plan.kind === "unsupported")
-    return finish(UNSUPPORTED_REPLY, "unsupported");
-  if (opts.router && plan.kind === "clarify")
-    return finish(plan.ask, "clarification");
+  const scope = planned.kind === "unrouted" ? planned.scope.kind : planned.kind;
+  const mustRead: ReadonlySet<ReadDomain> =
+    planned.kind === "answer" || planned.kind === "act"
+      ? planned.mustRead
+      : new Set();
   // 読み取りを尋ねているターンでは、最初の 1 回は必ずツールを呼ばせる（呼ばずに答える誤りを防ぐ。
   // どのツールをどの場所で呼ぶかはモデルが選ぶ）
   let toolChoice: ToolChoice =
-    opts.router && plan.kind === "answer" && plan.allowed.size === 0
-      ? "none"
-      : opts.router && analysis.readAsked && plan.allowed.size > 0
-        ? "required"
-        : "auto";
+    planned.kind === "chat" ? "none" : mustRead.size > 0 ? "required" : "auto";
 
   const recalled = opts.recall?.(userMessage) ?? "";
   if (recalled)
@@ -739,7 +742,7 @@ export async function chat(
     tools,
     history: withRecall(conversationHistory, recalled),
   });
-  console.log(`Thinking... (${config.llmProvider}, ${plan.kind})`);
+  console.log(`Thinking... (${config.llmProvider}, ${planned.kind})`);
 
   let requiredRounds = 0;
   for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
@@ -765,7 +768,7 @@ export async function chat(
       const ungrounded = ungroundedValues(
         reply.text,
         attempts(),
-        analysis.readAsked && analysis.domains.has("weather"),
+        analysis.readsAsked.has("weather"),
       );
       if (ungrounded.length > 0) {
         console.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
@@ -837,7 +840,7 @@ export async function chat(
       if (opts.gate) {
         const d = authorize(parsed.proposal, {
           analysis,
-          allowed: plan.allowed,
+          allowed,
           utterance: userMessage,
           previousUtterance,
         });
@@ -925,9 +928,9 @@ export async function chat(
       // 2 回目も拒否なら、答えるだけの依頼はツールなしで答えさせ、操作の依頼は聞き返す
       if (
         earlier.some((r) => r.every(isRejected) && !r.every(isUnavailable)) ||
-        (plan.kind === "answer" && plan.allowed.size === 0)
+        scope === "chat"
       ) {
-        if (plan.kind !== "answer") {
+        if (scope !== "chat" && scope !== "answer") {
           // すでに読めた結果は捨てない（「タイマー5分と、天気も」で天気を読んだあとに拒否が続いても）
           const reads = readsReply(attempts());
           return reads
@@ -970,12 +973,7 @@ export async function chat(
       );
     session.addToolResults(round);
     // 尋ねられた読み取りの領域（「部屋の中と外」なら室内環境と天気）を全部読むまで、ツールを呼ばせる
-    if (
-      opts.router &&
-      analysis.readAsked &&
-      requiredRounds < 2 &&
-      unreadDomains(analysis.domains, attempts()).length > 0
-    ) {
+    if (requiredRounds < 2 && unreadDomains(mustRead, attempts()).length > 0) {
       requiredRounds++;
       toolChoice = "required";
     }

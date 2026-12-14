@@ -149,6 +149,11 @@ export type ToolDefinition = (typeof toolDefinitions)[number];
 export type ToolName = ToolDefinition["name"];
 export type ReadName = Extract<ToolDefinition, { kind: "read" }>["name"];
 export type ActionName = Extract<ToolDefinition, { kind: "action" }>["name"];
+export type AudioActionName = Extract<
+  ToolDefinition,
+  { domain: "audio" }
+>["name"];
+export type ReadDomain = Extract<ToolDefinition, { kind: "read" }>["domain"];
 export type Mode = "full" | "read-only";
 
 export const TOOL = Object.fromEntries(

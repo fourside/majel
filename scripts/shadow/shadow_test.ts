@@ -275,9 +275,17 @@ test("review > classifies a turn by path and flags what needs a look", async () 
   const chatTurn = summarize({
     at: "t",
     events: [
-      { type: "route", kind: "answer" },
+      { type: "route", kind: "chat" },
       { type: "outcome", kind: "answered" },
     ],
   });
-  assert.deepEqual([chatTurn.path, chatTurn.flags], ["llm:answer", []]);
+  assert.deepEqual([chatTurn.path, chatTurn.flags], ["llm:chat", []]);
+  const socialTurn = summarize({
+    at: "t",
+    events: [
+      { type: "route", kind: "social" },
+      { type: "outcome", kind: "answered" },
+    ],
+  });
+  assert.deepEqual([socialTurn.path, socialTurn.flags], ["rule:social", []]);
 });
