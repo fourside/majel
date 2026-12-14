@@ -20,7 +20,12 @@ import { chatOptionsFor, type Provider } from "./services/llm.ts";
 import { alarmTimer } from "./services/timer.ts";
 import type { Config } from "./config.ts";
 import type { Weather } from "./services/weather.ts";
-import { hostOriginGuard, requireJsonBody } from "./security.ts";
+import {
+  hostOriginGuard,
+  type PeerOf,
+  podOnly,
+  requireJsonBody,
+} from "./security.ts";
 
 export interface AppDeps {
   provider: Provider;
@@ -28,6 +33,7 @@ export interface AppDeps {
   readSensors: () => Promise<string>;
   now: () => number;
   weather: Weather;
+  peerOf: PeerOf;
 }
 
 const SCHEDULE_INTERVAL_MS = 60_000;
@@ -49,6 +55,7 @@ export function createApp(config: Config, deps: AppDeps) {
   app.use("*", logger());
   app.use("*", hostOriginGuard(config.allowedHosts));
   app.use("/api/*", requireJsonBody);
+  app.use("/api/voice/*", podOnly(deps.peerOf));
 
   app.route(
     "/api",

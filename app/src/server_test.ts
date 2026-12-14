@@ -10,6 +10,7 @@ import { createApp } from "./server.ts";
 import { providerFor } from "./services/llm.ts";
 import { createWeather } from "./services/weather.ts";
 import type { ServerMessage } from "./messages.ts";
+import { nodePeer } from "./security.ts";
 
 const T0 = new Date(2026, 11, 14, 12, 0).getTime();
 
@@ -20,6 +21,7 @@ function majel(env: Record<string, string> = {}) {
   let sensorsFile = "";
   let clock = T0;
   let broken = false;
+  let peer: string | undefined = "127.0.0.1";
   const built = createApp(config, {
     provider: providerFor(config.llm),
     backlight: {
@@ -35,9 +37,13 @@ function majel(env: Record<string, string> = {}) {
     weather: createWeather({
       fetch: () => Promise.reject(new Error("offline")),
     }),
+    peerOf: () => peer,
   });
   return {
     ...built,
+    from: (address: string | undefined) => {
+      peer = address;
+    },
     writes,
     writeSensors: (content: object) => {
       sensorsFile = JSON.stringify(content);
@@ -545,5 +551,61 @@ test("server > a failing backlight write in the background loops is logged, neve
     mock.timers.reset();
     logged.mock.restore();
     process.off("unhandledRejection", onUnhandled);
+  }
+});
+
+test("server > voice requests come only from inside the Pod; the dashboard API stays open to the LAN", async () => {
+  const built = majel();
+  for (const peer of ["10.42.0.1", "192.168.1.20", undefined]) {
+    built.from(peer);
+    for (const path of ["/api/voice", "/api/voice/phase"]) {
+      const res = await built.app.request(
+        req(path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "ゴミの日は？", phase: "done" }),
+        }),
+      );
+      assert.equal(res.status, 403, `${path} from ${peer}`);
+    }
+    assert.equal((await built.app.request(req("/api/sensors"))).status, 200);
+  }
+  for (const peer of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+    built.from(peer);
+    const res = await built.app.request(
+      req("/api/voice/phase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phase: "done" }),
+      }),
+    );
+    assert.equal(res.status, 200, String(peer));
+  }
+});
+
+test("server > on a real socket the peer is the connecting address, so a request over loopback is let through", async () => {
+  const config = parseConfig({ GEMINI_API_KEY: "test-key" });
+  const { app } = createApp(config, {
+    provider: providerFor(config.llm),
+    backlight: { write: async () => {}, read: async () => null },
+    readSensors: async () => "",
+    now: () => T0,
+    weather: createWeather({
+      fetch: () => Promise.reject(new Error("offline")),
+    }),
+    peerOf: nodePeer,
+  });
+  const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/voice/phase`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phase: "done" }),
+    });
+    assert.equal(res.status, 200);
+  } finally {
+    server.close();
   }
 });
