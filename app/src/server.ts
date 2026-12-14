@@ -4,7 +4,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { createApiRoutes } from "./routes/api.ts";
 import { wsEvents } from "./routes/ws.ts";
-import { getSensorData } from "./services/sensors.ts";
+import { latestSensorReport } from "./services/sensors.ts";
 import { getTimerStatus } from "./services/timer.ts";
 import { config } from "./config.ts";
 import { SPRITES_DIR } from "./services/sprites.ts";
@@ -29,12 +29,10 @@ app.get(
   "/ws",
   upgradeWebSocket(() =>
     wsEvents(() => {
-      const sensors = getSensorData();
+      const sensors = latestSensorReport();
       return [
-        ...(sensors.timestamp
-          ? ([["sensors", sensors]] as [string, unknown][])
-          : []),
-        ["timer", getTimerStatus()],
+        ...(sensors ? [{ type: "sensors", data: sensors } as const] : []),
+        { type: "timer", data: getTimerStatus() },
       ];
     }),
   ),

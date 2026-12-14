@@ -10,7 +10,7 @@ import {
 
 function voiceRoutes(answer: (req: LocalSessionRequest) => Promise<string>) {
   const requests: LocalSessionRequest[] = [];
-  const phases: unknown[] = [];
+  const phases: string[] = [];
   const routes = createApiRoutes({
     provider: {
       kind: "local",
@@ -26,8 +26,8 @@ function voiceRoutes(answer: (req: LocalSessionRequest) => Promise<string>) {
       },
     },
     chatOptions: () => ({ log: SILENT_LOG }),
-    broadcast: (_type, data) =>
-      void phases.push((data as { phase: unknown }).phase),
+    broadcast: (message) =>
+      void (message.type === "status" && phases.push(message.data.phase)),
   });
   const say = (text: string, signal?: AbortSignal) =>
     routes.request("/voice", {

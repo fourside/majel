@@ -11,7 +11,7 @@
 | --- | --- |
 | `voice` | `voice/listener.py`（`post_phase`、`ask_app` の 60 秒の打ち切り、フォローアップ） |
 | `pending`、`history`、`chatSucceeds` / `chatFails` | `app/src/routes/api.ts` の `createApiRoutes()` の `/api/voice`（閉包の `conversation` と `record()`）と `/api/voice/phase`、`app/src/services/llm.ts` の `chat()`、`app/src/services/conversation.ts` の `record()` |
-| `ui`、`onPhase`、`uiCloses` | `app/ui/voice.ts` の `onVoicePhase` と `app/ui/ws.ts` の `handleWsMessage` |
+| `ui`、`reduce`、`uiCloses` | `app/ui/voice.ts` の `reduce`（`ui.view` と `asked` / `transcript` / `response` は `Voice` の各 view、`closeIn` は返す `closeAfterMs`）と `voiceDriver` のタイマー、`app/ui/ws.ts` の `handleWsMessage` |
 
 ### 時間
 
@@ -25,6 +25,8 @@
 - `chat()` の所要時間には上限を置かない（モデル呼び出し 1 回は 15〜30 秒で打ち切られるが、1 ターンに最大 5 ラウンドある）
 
 voice が待つのをやめた依頼（打ち切りで接続が閉じ、`c.req.raw.signal` が abort される）は、`chat()` が終わっても何も残さない。履歴に入れず、broadcast せず、残りのツールも実行しない（`chat()` の `abandoned`: `kept` は `nothing` になり、`/api/voice` も abort されていたら `record()` しない）。モデルでは `awaited(u)` が偽のときにあたる。履歴は、`chat()` が返した 1 つの `Exchange`（依頼と返事の組）を、`/api/voice` がそのとき持っている会話に `record()` で一度に加える（重なった依頼が互いの組を上書きしない）。
+
+画面に出る返事が最後の依頼への返事であること（`answerIsForLatestRequest`、`spokenReplyIsShown`）は、このサーバー側の abort による打ち切りに頼っている。モデルから `awaited(u)` の条件を外すと、この 2 つは破れる。画面は `speaking` の返事を、待っている依頼（`waiting` の `asked`）があるときだけ表示する。wake word と `done` は `asked` を空にするので、録音中に古い返事が出ることはない。これは録音中だけに効く二重の守りで、新しい依頼の `thinking` の後に古い依頼の `speaking` が届けば、新しい発話と古い返事が組になって表示される。
 
 WebSocket の broadcast はサーバーの送信順に届き、届くまでの時間は秒の単位より十分短いので、broadcast と同時に UI に反映する。
 

@@ -1,27 +1,14 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { lastTranscription, responseError, responseText } from "../signals.ts";
 import styles from "./Response.module.css";
-
-export function Response() {
-  return (
-    <ResponseView
-      user={lastTranscription.value}
-      text={responseText.value}
-      error={responseError.value}
-    />
-  );
-}
 
 export function ResponseView({
   user,
   text,
-  error,
   children,
 }: {
   user: string;
-  text: string | null;
-  error: string | null;
+  text: string;
   children?: ComponentChildren;
 }) {
   return (
@@ -34,7 +21,6 @@ export function ResponseView({
         </div>
       )}
       {text && <Typewriter text={text} />}
-      {error && <div class={styles.error}>{error}</div>}
       {children}
     </div>
   );

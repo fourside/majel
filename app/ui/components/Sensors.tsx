@@ -1,4 +1,5 @@
-import { type SensorData, sensorData } from "../signals.ts";
+import type { SensorReport } from "../../src/messages.ts";
+import { sensorData } from "../signals.ts";
 import { formatSensorParts } from "../../static/lib/format.ts";
 import { calculateBars } from "../../static/lib/graph.ts";
 import styles from "./Sensors.module.css";
@@ -7,7 +8,7 @@ export function Sensors() {
   return <SensorsView data={sensorData.value} />;
 }
 
-export function SensorsView({ data }: { data: SensorData | null }) {
+export function SensorsView({ data }: { data: SensorReport | null }) {
   const history = data?.lightHistory ?? null;
   const recent = history && history.length > 16 ? history.slice(-16) : history;
   const bars = calculateBars(recent);

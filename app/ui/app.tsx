@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "preact/hooks";
-import { handleWsClose, handleWsMessage, handleWsOpen } from "./ws.ts";
+import { handleWsMessage } from "./ws.ts";
 import { Clock } from "./components/Clock.tsx";
 import { Weather } from "./components/Weather.tsx";
 import { Sensors } from "./components/Sensors.tsx";
@@ -7,7 +7,7 @@ import { DateLabel } from "./components/DateLabel.tsx";
 import { Sprite } from "./components/Sprite.tsx";
 import { HourlyAnnounce } from "./components/HourlyAnnounce.tsx";
 import { VoicePanel } from "./components/VoicePanel.tsx";
-import { voiceView } from "./voice.ts";
+import { voice } from "./voice.ts";
 import { Countdown } from "./components/Timer.tsx";
 import { timerView } from "./timer.ts";
 
@@ -33,15 +33,13 @@ export function App() {
         }
         connectedOnce.current = true;
         retryDelay.current = 1000;
-        handleWsOpen();
       };
 
       ws.onmessage = (event) => {
-        handleWsMessage(JSON.parse(event.data));
+        handleWsMessage(String(event.data));
       };
 
       ws.onclose = () => {
-        handleWsClose();
         if (!disposed) {
           retryTimer = setTimeout(connect, retryDelay.current);
           retryDelay.current = Math.min(retryDelay.current * 2, WS_RETRY_MAX);
@@ -61,9 +59,10 @@ export function App() {
   }, []);
 
   const timerActive = timerView.value.kind !== "idle";
+  const current = voice.value;
 
   return (
-    <div class={voiceView.value === "idle" ? "dashboard" : "dashboard voice"}>
+    <div class={current.view === "idle" ? "dashboard" : "dashboard voice"}>
       <div class="left">
         <div class="top-line">
           <DateLabel />
@@ -74,7 +73,7 @@ export function App() {
       </div>
       <div class="right">
         <Weather />
-        {voiceView.value === "idle" ? <Sensors /> : <VoicePanel />}
+        {current.view === "idle" ? <Sensors /> : <VoicePanel voice={current} />}
       </div>
       <HourlyAnnounce />
     </div>

@@ -90,15 +90,6 @@
   animation: blinkCaret 0.7s step-end infinite;
 }
 
-.error {
-  font-size: var(--font-body);
-  color: var(--color-error-light);
-  background: rgba(244, 67, 54, 0.1);
-  border-left: 3px solid var(--color-error);
-  padding: 0.5rem 0.75rem;
-  border-radius: 0 var(--radius) var(--radius) 0;
-}
-
 @keyframes blinkCaret {
   0%,
   100% {

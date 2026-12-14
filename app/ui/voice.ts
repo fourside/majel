@@ -1,60 +1,76 @@
-import { signal } from "@preact/signals";
-import type { Phase } from "./signals.ts";
+import { type Signal, signal } from "@preact/signals";
+import type { VoiceStatus } from "../src/messages.ts";
 
-/**
- * What the dashboard shows for the voice assistant.
- * - idle: normal dashboard (sensors on the right)
- * - waiting: woken and waiting for the reply (loader; the transcript stays hidden)
- * - answer: the reply is in (transcript + typed-out reply); it stays while it is read
- *   aloud and while MAJEL listens for a follow-up (phase "followup")
- */
-export type VoiceView = "idle" | "waiting" | "answer";
+export type Voice =
+  | { view: "idle" }
+  | { view: "waiting"; asked: string | null }
+  | { view: "answer"; transcript: string; reply: string; listening: boolean };
 
-export const voiceView = signal<VoiceView>("idle");
+export interface Step {
+  state: Voice;
+  closeAfterMs: number | null;
+}
 
-/** After voice reports the conversation done (the reply was read aloud and nobody spoke
- *  in the follow-up window): a short beat, then back to the dashboard */
+export const IDLE: Voice = { view: "idle" };
+
 export const DONE_HOLD_MS = 3000;
-/** Woken but nothing was asked: close quickly */
 export const EMPTY_HOLD_MS = 800;
 export const PHASE_MAX_MS = 75_000;
 
-let closeTimer: ReturnType<typeof setTimeout> | null = null;
-/** Between the wake word (or a request) and voice's "done" */
-let open = false;
+const open = (state: Voice): Step => ({ state, closeAfterMs: PHASE_MAX_MS });
+const unchanged = (state: Voice): Step => ({ state, closeAfterMs: null });
 
-function closeAfter(ms: number): void {
-  if (closeTimer !== null) clearTimeout(closeTimer);
-  closeTimer = setTimeout(() => {
-    closeTimer = null;
-    open = false;
-    voiceView.value = "idle";
-  }, ms);
-}
-
-/** Apply a voice phase from the server (WebSocket "status" message). */
-export function onVoicePhase(phase: Phase): void {
-  if (phase === "done") {
-    open = false;
-    if (voiceView.value !== "idle")
-      closeAfter(voiceView.value === "answer" ? DONE_HOLD_MS : EMPTY_HOLD_MS);
-    return;
+export function reduce(state: Voice, status: VoiceStatus): Step {
+  switch (status.phase) {
+    case "listening":
+      return open({ view: "waiting", asked: null });
+    case "thinking":
+      return open({ view: "waiting", asked: status.transcription });
+    case "speaking":
+      return state.view === "waiting" && state.asked !== null
+        ? open({
+            view: "answer",
+            transcript: state.asked,
+            reply: status.response,
+            listening: false,
+          })
+        : unchanged(state);
+    case "followup":
+      return open(
+        state.view === "answer"
+          ? { ...state, listening: true }
+          : { view: "waiting", asked: null },
+      );
+    case "done":
+      switch (state.view) {
+        case "idle":
+          return unchanged(state);
+        case "waiting":
+          return {
+            state: { view: "waiting", asked: null },
+            closeAfterMs: EMPTY_HOLD_MS,
+          };
+        case "answer":
+          return {
+            state: { ...state, listening: false },
+            closeAfterMs: DONE_HOLD_MS,
+          };
+      }
   }
-  // A reply that arrives after voice already gave up on it (and said "done") stays closed
-  if (phase === "speaking" && !open) return;
-  open = true;
-  // "followup": the reply has been read aloud and MAJEL listens on; keep the reply up
-  const answering =
-    phase === "speaking" ||
-    (phase === "followup" && voiceView.value === "answer");
-  voiceView.value = answering ? "answer" : "waiting";
-  closeAfter(PHASE_MAX_MS);
 }
 
-/** For tests */
-export function _resetVoice(): void {
-  if (closeTimer !== null) clearTimeout(closeTimer);
-  closeTimer = null;
-  open = false;
-  voiceView.value = "idle";
+export function voiceDriver(
+  voice: Signal<Voice>,
+): (status: VoiceStatus) => void {
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  return (status) => {
+    const { state, closeAfterMs } = reduce(voice.value, status);
+    voice.value = state;
+    if (closeAfterMs === null) return;
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => (voice.value = IDLE), closeAfterMs);
+  };
 }
+
+export const voice = signal<Voice>(IDLE);
+export const onVoiceStatus = voiceDriver(voice);

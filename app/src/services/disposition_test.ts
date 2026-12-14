@@ -39,11 +39,10 @@ test("toolResultValue > the model sees each kind of result as the JSON text it h
             pressure: null,
             light: 320,
             timestamp: null,
-            co2_ppm: 600,
           },
         },
       },
-      '{"temperature":22.5,"humidity":45,"pressure":null,"light":320,"timestamp":null,"co2_ppm":600}',
+      '{"temperature":22.5,"humidity":45,"pressure":null,"light":320,"timestamp":null}',
     ],
     [
       {

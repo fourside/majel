@@ -1,13 +1,13 @@
 import type { WSContext, WSEvents } from "hono/ws";
+import type { ServerMessage } from "../messages.ts";
 
-/** 接続中の WebSocket クライアント */
 const clients = new Set<WSContext>();
 
 const READY_STATE_OPEN = 1;
 
-export function broadcast(type: string, data: unknown): void {
+export function broadcast(message: ServerMessage): void {
   if (clients.size === 0) return;
-  const text = message(type, data);
+  const text = JSON.stringify(message);
   for (const ws of clients) {
     if (ws.readyState === READY_STATE_OPEN) {
       ws.send(text);
@@ -15,19 +15,14 @@ export function broadcast(type: string, data: unknown): void {
   }
 }
 
-function message(type: string, data: unknown): string {
-  return JSON.stringify({ type, data, timestamp: new Date().toISOString() });
-}
-
-export type Snapshot = () => [string, unknown][];
+export type Snapshot = () => ServerMessage[];
 
 export function wsEvents(snapshot: Snapshot = () => []): WSEvents {
   return {
     onOpen(_event, ws) {
       clients.add(ws);
       console.log(`WebSocket connected (${clients.size} clients)`);
-      broadcast("connected", { message: "MAJEL WebSocket connected" });
-      for (const [type, data] of snapshot()) ws.send(message(type, data));
+      for (const message of snapshot()) ws.send(JSON.stringify(message));
     },
     onMessage(event) {
       console.log("WebSocket message:", event.data);

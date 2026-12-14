@@ -4,15 +4,14 @@ import { Clock } from "./components/Clock.tsx";
 import { ResponseView } from "./components/Response.tsx";
 import { FollowUp } from "./components/VoicePanel.tsx";
 import { SensorsView } from "./components/Sensors.tsx";
-import { StatusView } from "./components/Status.tsx";
 import { CountdownView } from "./components/Timer.tsx";
 import { WeatherView } from "./components/Weather.tsx";
 import { DateLabelView } from "./components/DateLabel.tsx";
 import { SpriteView } from "./components/Sprite.tsx";
-import type { Phase, SensorData } from "./signals.ts";
+import type { SensorReport } from "../src/messages.ts";
 import hourlyStyles from "./components/HourlyAnnounce.module.css";
 
-const mockSensors: SensorData = {
+const mockSensors: SensorReport = {
   temperature: 22.3,
   humidity: 48,
   pressure: 1013.2,
@@ -80,7 +79,6 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
       <ResponseView
         user="きょうのてんきは？"
         text="きょうのかわさきのてんきは、はれです。きおんは にじゅうにど、しつどは よんじゅうはちパーセントです。"
-        error={null}
       />
     ),
   },
@@ -90,20 +88,9 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
       <ResponseView
         user="きょうのてんきは？"
         text="きょうのかわさきのてんきは、はれです。"
-        error={null}
       >
         <FollowUp />
       </ResponseView>
-    ),
-  },
-  {
-    name: "Response (error)",
-    render: () => (
-      <ResponseView
-        user="テスト"
-        text={null}
-        error="すみません、接続に問題があるようです。"
-      />
     ),
   },
   {
@@ -114,65 +101,6 @@ const entries: { name: string; render: () => preact.ComponentChildren }[] = [
         <CountdownView face={{ text: "00:00", ringing: true }} />
       </div>
     ),
-  },
-  {
-    name: "Status",
-    render: () => {
-      const phases: Phase[] = [
-        "done",
-        "listening",
-        "transcribing",
-        "thinking",
-        "speaking",
-        "followup",
-      ];
-      return (
-        <div
-          style={{
-            display: "grid",
-            gap: "12px",
-          }}
-        >
-          {phases.map((p) => (
-            <div
-              key={p}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "80px auto",
-                alignItems: "center",
-              }}
-            >
-              <span
-                style={{
-                  color: "var(--color-text-muted)",
-                  fontSize: "0.7rem",
-                }}
-              >
-                {p}
-              </span>
-              <StatusView phase={p} disconnected={false} />
-            </div>
-          ))}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "80px auto",
-              alignItems: "center",
-            }}
-          >
-            <span
-              style={{
-                color: "var(--color-text-muted)",
-                fontSize: "0.7rem",
-              }}
-            >
-              disconnected
-            </span>
-            <StatusView phase="done" disconnected />
-          </div>
-        </div>
-      );
-    },
   },
   {
     name: "HourlyAnnounce",

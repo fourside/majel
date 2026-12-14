@@ -1,35 +1,6 @@
 import { signal } from "@preact/signals";
+import type { SensorReport } from "../src/messages.ts";
 
-export type Phase =
-  | "listening"
-  | "transcribing"
-  | "thinking"
-  | "speaking"
-  | "followup"
-  | "done";
-
-export interface SensorData {
-  temperature?: number;
-  humidity?: number;
-  pressure?: number;
-  light?: number;
-  lightHistory?: number[];
-}
-
-export const statusPhase = signal<Phase>("done");
-export const isDisconnected = signal(false);
-export const sensorData = signal<SensorData | null>(null);
-export const lastTranscription = signal("");
-export const responseText = signal<string | null>(null);
-export const responseError = signal<string | null>(null);
-
-export function resetSignals(): void {
-  statusPhase.value = "done";
-  isDisconnected.value = false;
-  sensorData.value = null;
-  lastTranscription.value = "";
-  responseText.value = null;
-  responseError.value = null;
-}
+export const sensorData = signal<SensorReport | null>(null);
 
 export const currentSprite = signal<string | null>(null);

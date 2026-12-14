@@ -70,7 +70,6 @@ async function execute(a: Authorized): Promise<Settled> {
         pressure: env.pressure,
         light: env.light,
         timestamp: env.timestamp,
-        ...(env.co2 !== null && { co2_ppm: env.co2 }),
       };
       return { kind: "read", of: "environment", data };
     }

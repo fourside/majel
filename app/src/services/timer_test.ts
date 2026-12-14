@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { createTimer, RING_MAX_MS, type TimerStatus } from "./timer.ts";
+import { createTimer, RING_MAX_MS } from "./timer.ts";
+import type { TimerStatus } from "../messages.ts";
 
 beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"] }));
 afterEach(() => mock.timers.reset());
