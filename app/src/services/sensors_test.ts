@@ -19,21 +19,6 @@ test("validateReading > valid data returns reading", () => {
   assert.deepStrictEqual(result?.light, 500);
 });
 
-test("validateReading > with optional co2 returns reading", () => {
-  const data = {
-    temperature: 25.0,
-    humidity: 60,
-    pressure: 1013.25,
-    light: 500,
-    co2: 823,
-    timestamp: "2025-01-01T00:00:00Z",
-  };
-
-  const result = _validateReading(data);
-
-  assert.deepStrictEqual(result?.co2, 823);
-});
-
 test("validateReading > missing temperature → null", () => {
   const data = {
     humidity: 60,

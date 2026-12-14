@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { broadcast } from "../routes/ws.ts";
+import type { SensorReport } from "../messages.ts";
 
 const SENSORS_FILE =
   process.env.SENSORS_FILE ?? "/tmp/majel/majel_sensors.json";
@@ -12,7 +13,6 @@ interface SensorReading {
   humidity: number;
   pressure: number;
   light: number;
-  co2?: number;
   timestamp: string;
 }
 
@@ -21,7 +21,6 @@ export interface SensorData {
   humidity: number | null;
   pressure: number | null;
   light: number | null;
-  co2: number | null;
   timestamp: string | null;
   lightHistory: number[];
 }
@@ -63,8 +62,23 @@ async function poll(): Promise<void> {
   if (reading) {
     current = reading;
     addToLightHistory(lightHistory, reading.light, HISTORY_SIZE);
-    broadcast("sensors", getSensorData());
+    broadcast({ type: "sensors", data: report(reading) });
   }
+}
+
+function report(reading: SensorReading): SensorReport {
+  const { temperature, humidity, pressure, light } = reading;
+  return {
+    temperature,
+    humidity,
+    pressure,
+    light,
+    lightHistory: [...lightHistory],
+  };
+}
+
+export function latestSensorReport(): SensorReport | null {
+  return current && report(current);
 }
 
 export function getSensorData(): SensorData {
@@ -73,7 +87,6 @@ export function getSensorData(): SensorData {
     humidity: current?.humidity ?? null,
     pressure: current?.pressure ?? null,
     light: current?.light ?? null,
-    co2: current?.co2 ?? null,
     timestamp: current?.timestamp ?? null,
     lightHistory: [...lightHistory],
   };

@@ -23,6 +23,7 @@ import { suppressAutoBrightness } from "../services/auto-brightness.ts";
 import { listSprites } from "../services/sprites.ts";
 import { config } from "../config.ts";
 import { broadcast } from "./ws.ts";
+import type { ServerMessage } from "../messages.ts";
 
 const apiRoutes = new Hono();
 
@@ -75,7 +76,7 @@ apiRoutes.post("/voice/phase", async (c) => {
   if (phase !== "listening" && phase !== "followup" && phase !== "done") {
     return c.json({ error: "phase must be listening, followup or done" }, 400);
   }
-  broadcast("status", { phase });
+  broadcast({ type: "status", data: { phase } });
   return c.json({ displayOn: isDisplayOn() });
 });
 
@@ -137,7 +138,7 @@ const MAX_VOICE_TEXT = 500;
 export interface ApiDeps {
   provider: Provider;
   chatOptions: () => ChatOptions;
-  broadcast: (type: string, data: unknown) => void;
+  broadcast: (message: ServerMessage) => void;
 }
 
 export function defaultApiDeps(): ApiDeps {
@@ -171,7 +172,10 @@ export function createApiRoutes(deps: ApiDeps = defaultApiDeps()): Hono {
 
     const abandoned = c.req.raw.signal;
     try {
-      deps.broadcast("status", { phase: "thinking", transcription: text });
+      deps.broadcast({
+        type: "status",
+        data: { phase: "thinking", transcription: text },
+      });
       const t0 = performance.now();
       const turn = await chat(
         conversation,
@@ -184,14 +188,14 @@ export function createApiRoutes(deps: ApiDeps = defaultApiDeps()): Hono {
       if (abandoned.aborted) return c.body(null, 204);
       conversation = record(conversation, turn.kept);
       const response = turn.reply;
-      deps.broadcast("status", { phase: "speaking", response });
+      deps.broadcast({ type: "status", data: { phase: "speaking", response } });
       const skipFollowup =
         audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
       return c.json({ transcription: text, response, skipFollowup });
     } catch (e) {
       console.error("voice error:", e);
       if (abandoned.aborted) return c.body(null, 204);
-      deps.broadcast("status", { phase: "done" });
+      deps.broadcast({ type: "status", data: { phase: "done" } });
       return c.json({ error: "LLM request failed" }, 502);
     }
   });

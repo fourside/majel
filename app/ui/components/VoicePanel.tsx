@@ -1,23 +1,17 @@
-import {
-  lastTranscription,
-  responseError,
-  responseText,
-  statusPhase,
-} from "../signals.ts";
-import { voiceView } from "../voice.ts";
+import type { Voice } from "../voice.ts";
 import { ResponseView } from "./Response.tsx";
 import styles from "./VoicePanel.module.css";
 
-export function VoicePanel() {
-  return voiceView.value === "waiting" ? (
+export function VoicePanel({
+  voice,
+}: {
+  voice: Exclude<Voice, { view: "idle" }>;
+}) {
+  return voice.view === "waiting" ? (
     <Waiting />
   ) : (
-    <ResponseView
-      user={lastTranscription.value}
-      text={responseText.value}
-      error={responseError.value}
-    >
-      {statusPhase.value === "followup" && <FollowUp />}
+    <ResponseView user={voice.transcript} text={voice.reply}>
+      {voice.listening && <FollowUp />}
     </ResponseView>
   );
 }

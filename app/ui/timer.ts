@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import type { TimerStatus } from "../src/messages.ts";
 
 export type TimerView =
   | { kind: "idle" }
@@ -7,18 +8,10 @@ export type TimerView =
 
 export const timerView = signal<TimerView>({ kind: "idle" });
 
-export function timerViewFrom(raw: unknown, now: number): TimerView | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const r = raw as Record<string, unknown>;
-  if (r.kind === "idle" || r.kind === "ringing") return { kind: r.kind };
-  if (
-    r.kind === "running" &&
-    typeof r.remainingMs === "number" &&
-    Number.isFinite(r.remainingMs) &&
-    r.remainingMs >= 0
-  )
-    return { kind: "running", endsAt: now + r.remainingMs };
-  return null;
+export function timerViewFrom(status: TimerStatus, now: number): TimerView {
+  return status.kind === "running"
+    ? { kind: "running", endsAt: now + status.remainingMs }
+    : status;
 }
 
 export interface TimerFace {

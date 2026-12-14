@@ -8,7 +8,6 @@ export interface EnvironmentReading {
   pressure: number | null;
   light: number | null;
   timestamp?: string | null;
-  co2_ppm?: number;
 }
 
 export interface WeatherReading {

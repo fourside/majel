@@ -7,18 +7,9 @@ test("timer view > a running timer counts down from the moment it was received",
   assert.deepEqual(view, { kind: "running", endsAt: 181_000 });
 });
 
-test("timer view > idle and ringing pass through; anything malformed is ignored", () => {
+test("timer view > idle and ringing pass through", () => {
   assert.deepEqual(timerViewFrom({ kind: "idle" }, 0), { kind: "idle" });
   assert.deepEqual(timerViewFrom({ kind: "ringing" }, 0), { kind: "ringing" });
-  for (const raw of [
-    null,
-    { kind: "running" },
-    { kind: "running", remainingMs: -1 },
-    { kind: "running", remainingMs: "180000" },
-    { active: true, label: "", remainingSec: 30 },
-  ]) {
-    assert.equal(timerViewFrom(raw, 0), null, JSON.stringify(raw));
-  }
 });
 
 test("timer face > nothing is shown without a timer", () => {

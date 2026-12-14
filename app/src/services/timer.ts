@@ -1,12 +1,8 @@
 import * as audioPlayer from "./audio-player.ts";
 import { broadcast } from "../routes/ws.ts";
+import type { TimerStatus } from "../messages.ts";
 
 const ALARM_FILE = new URL("../../static/alarm.mp3", import.meta.url).pathname;
-
-export type TimerStatus =
-  | { kind: "idle" }
-  | { kind: "running"; remainingMs: number }
-  | { kind: "ringing" };
 
 type TimerState =
   | { kind: "idle" }
@@ -104,7 +100,7 @@ export function createTimer({
 }
 
 const timer = createTimer({
-  notify: (status) => broadcast("timer", status),
+  notify: (status) => broadcast({ type: "timer", data: status }),
   ring: async () => {
     const { finished } = await audioPlayer.play(ALARM_FILE, "タイマー");
     await finished;
