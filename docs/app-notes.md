@@ -26,7 +26,7 @@ See also [docs/security.md](security.md) for the deployment side (NetworkPolicy,
 
 - HTML, JS and CSS are served with `Cache-Control: no-cache`. Leaving the lifetime to the browser once paired a new `index.html` with an old `main.js` after a deploy, and the kiosk went blank.
 - `/api/weather` takes coordinates for the dashboard; the assistant path resolves a place name with `resolvePlace()` instead.
-- `/api/voice` and `/api/voice/phase` answer only requests from loopback (the voice container in the same Pod); any other peer gets 403. The dashboard's other API stays open to the LAN.
+- `/api/voice` and `/api/voice/phase` answer only requests from loopback (the voice container in the same Pod); any other peer gets 403. The app itself is reachable only from the Pi (the kiosk), not from the LAN (see `docs/security.md`).
 - On start the app warms the local model's prompt cache: it sends the system prompt and tools once (`max_tokens: 1`), retrying while llama-server loads.
 - `/api/voice/phase` returns `displayOn`; when the display is off (or the app is unreachable) the voice container beeps instead.
 - The display is one state, off or on with a brightness that is automatic or set by hand until a time. The night schedule, the light sensor and `/api/display/*` are events into one reducer, and every event writes the result to the backlight. A brightness request turns the screen on; power on keeps a brightness set by hand within its 5 minutes. The assistant has no tool that reaches the display.
