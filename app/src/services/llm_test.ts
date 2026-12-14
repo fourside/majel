@@ -18,6 +18,7 @@ import {
   systemPromptFor,
   type TraceEvent,
   type LlmSession,
+  type LocalSessionRequest,
   type ModelReply,
   type SessionRequest,
   type Provider,
@@ -26,7 +27,7 @@ import {
 } from "./llm.ts";
 import { MemoryStore, memoryContext } from "./memory.ts";
 import { type Conversation, NEW_CONVERSATION, record } from "./conversation.ts";
-import { UNSUPPORTED_REPLY } from "./plan.ts";
+import { CLARIFY_REPLY, UNSUPPORTED_REPLY } from "./plan.ts";
 import type {
   Done,
   EnvironmentReading,
@@ -77,7 +78,7 @@ function home(run: FakeRun, mode: Mode = "full"): Capabilities {
   );
 }
 
-const turnsSent = (req: SessionRequest) => [
+const turnsSent = (req: LocalSessionRequest) => [
   ...req.history.flatMap((e) => [
     { role: "user", text: e.utterance },
     { role: "assistant", text: e.reply },
@@ -112,11 +113,11 @@ function conversing(from: Conversation = NEW_CONVERSATION) {
 
 function fakeProvider(replies: ModelReply[]) {
   const seen = {
-    requests: [] as SessionRequest[],
+    requests: [] as LocalSessionRequest[],
     toolResults: [] as { call: ToolCall; result: string }[][],
     toolChoices: [] as (string | undefined)[],
   };
-  const start = (req: SessionRequest): LlmSession => {
+  const start = (req: LocalSessionRequest): LlmSession => {
     seen.requests.push(req);
     let i = 0;
     return {
@@ -770,7 +771,7 @@ test("chat > router: a screen request is declined without the model, on every pa
   }
 });
 
-test("chat > router: every follow-up to a declined screen request stays declined, however long the chain", async () => {
+test("chat > router: a follow-up that can only mean the screen stays declined", async () => {
   for (const chain of [
     ["画面消して", "やっぱりつけて", "もっと"],
     ["画面消して", "やっぱりつけて", "あ、やっぱりつけて"],
@@ -788,6 +789,82 @@ test("chat > router: every follow-up to a declined screen request stays declined
         chain.join("→"),
       );
     }
+  }
+});
+
+test("chat > router: after a declined screen request, a stop request still stops", async () => {
+  for (const chain of [
+    ["画面消して", "止めて"],
+    ["画面消して", "ストップ"],
+    ["画面消して", "止めといて"],
+    ["画面消して", "やっぱりつけて", "止めて"],
+    ["画面消して", "もっと", "アラーム止めて"],
+    ["画面消して", "エアコンつけて", "電気消して", "止めて"],
+  ]) {
+    const talk = conversing();
+    const ran: string[] = [];
+    const { start } = fakeProvider([
+      { text: "", calls: [{ name: "stop_audio", args: {} }] },
+    ]);
+    let reply = "";
+    for (const text of chain)
+      reply = await talk.chat(
+        text,
+        home(async (name) => (ran.push(name), done("再生を停止しました。"))),
+        start,
+        { router: true, gate: true },
+      );
+    assert.deepEqual(ran, ["stop_audio"], chain.join("→"));
+    assert.equal(reply, "再生を停止しました。", chain.join("→"));
+  }
+});
+
+test("chat > router: a follow-up naming another device is declined for that device only, with no word about the screen", async () => {
+  const talk = conversing();
+  const opts = { router: true, gate: true };
+  await talk.chat("画面消して", home(noTools), noModel, opts);
+  for (const text of ["エアコンつけて", "電気消して"])
+    assert.equal(
+      await talk.chat(text, home(noTools), noModel, opts),
+      UNSUPPORTED_REPLY,
+      text,
+    );
+});
+
+test("chat > router: nothing carries over from a turn more than five minutes old", async () => {
+  const at = (minutes: number) => () => Date.UTC(2026, 11, 14, 9, minutes);
+  const declined = `${UNSUPPORTED_REPLY}${DECLINED_NOTE}`;
+  for (const [later, expected] of [
+    [4, declined],
+    [6, CLARIFY_REPLY],
+  ] as const) {
+    const talk = conversing();
+    await talk.chat("画面消して", home(noTools), noModel, {
+      router: true,
+      gate: true,
+      now: at(0),
+    });
+    const reply = await talk.chat("やっぱりつけて", home(noTools), noModel, {
+      router: true,
+      gate: true,
+      now: at(later),
+    });
+    assert.equal(reply, expected, `${later} minutes later`);
+  }
+  for (const [later, ran] of [
+    [4, ["stop_audio", "stop_audio"]],
+    [6, ["stop_audio"]],
+  ] as const) {
+    const talk = conversing();
+    const stops: string[] = [];
+    const { start } = fakeProvider([
+      { text: "", calls: [{ name: "stop_audio", args: {} }] },
+    ]);
+    const run = home(async (name) => (stops.push(name), done("止めました。")));
+    const opts = { router: true, gate: true };
+    await talk.chat("音楽止めて", run, start, { ...opts, now: at(0) });
+    await talk.chat("それ止めといて", run, start, { ...opts, now: at(later) });
+    assert.deepEqual(stops, ran, `${later} minutes later`);
   }
 });
 
@@ -1147,6 +1224,7 @@ test("chat > a greeting or thanks on its own gets a fixed reply without the mode
   assert.equal(seen.requests.length, 1);
 });
 
+const memoryVersion = new MemoryStore(":memory:").version();
 const remembered = (content: string) => ({
   recall: () =>
     memoryContext([
@@ -1162,7 +1240,6 @@ const remembered = (content: string) => ({
     ]),
   version: () => memoryVersion,
 });
-const memoryVersion = new MemoryStore(":memory:").version();
 
 test("chat > recalled memories reach this turn's model input only, never the kept history", async () => {
   const talk = conversing();
@@ -1173,15 +1250,17 @@ test("chat > recalled memories reach this turn's model input only, never the kep
       JSON.stringify({ choices: [{ message: { content: "紅茶ですね。" } }] }),
     );
   });
-  const local: Provider = {
-    kind: "local",
-    start: (req) => startLocalSession(req, "http://llm.test"),
-  };
+  const start = (req: LocalSessionRequest) =>
+    startLocalSession(req, "http://llm.test");
   try {
-    await talk.chat("朝の飲み物なんだっけ", home(noTools), local, {
+    await talk.chat("朝の飲み物なんだっけ", home(noTools), {
+      kind: "local",
+      start,
       memory: remembered("朝は紅茶を飲む"),
     });
-    await talk.chat("ほかには", home(noTools), local, {
+    await talk.chat("ほかには", home(noTools), {
+      kind: "local",
+      start,
       memory: { recall: () => null, version: () => memoryVersion },
     });
   } finally {
@@ -1208,12 +1287,12 @@ test("chat > a memory is never evidence for an action: only the user's words aut
   const reply = await talk.chat(
     "おはよう",
     home(async (name) => (ran.push(name), done("ok"))),
-    start,
     {
-      router: true,
-      gate: true,
+      kind: "local",
+      start,
       memory: remembered("毎朝5分のタイマーをセットして"),
     },
+    { router: true, gate: true },
   );
   assert.deepEqual(ran, []);
   assert.doesNotMatch(reply, /セットしました/);

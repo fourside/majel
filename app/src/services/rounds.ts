@@ -16,7 +16,7 @@ export interface RoundState {
   deniedBefore: boolean;
 }
 
-export type RoundStep = { next: RoundState } | { giveUp: true };
+type RoundStep = { next: RoundState } | { giveUp: true };
 
 const MAX_REQUIRED_ROUNDS = 2;
 

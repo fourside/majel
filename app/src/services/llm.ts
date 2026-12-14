@@ -8,7 +8,7 @@ import {
   type SemanticVerifier,
   verifyWithTimeout,
 } from "./verifier.ts";
-import { type Analysis, analyze, type DirectRead } from "./intent.ts";
+import type { DirectRead } from "./intent.ts";
 import {
   allowedBy,
   type Asked,
@@ -59,15 +59,18 @@ import {
 } from "../tools/receipt.ts";
 import { type Attempt, type Disposition, toolOf } from "./disposition.ts";
 import {
+  complete,
   type Conversation,
-  type Outcome,
-  previousOf,
+  type Ending,
+  type Heard,
+  hear,
   type Kept,
-  previousUtterance,
+  type Outcome,
   type Transcript,
   underMemory,
 } from "./conversation.ts";
-import type { LocalOnlyContext, MemoryAccess } from "./memory.ts";
+import type { MemoryAccess } from "./memory.ts";
+import type { LocalOnlyContext } from "./local-llm.ts";
 import {
   firstRound,
   isRejected,
@@ -295,12 +298,12 @@ export type StartSession = (request: SessionRequest) => LlmSession;
 export type StartLocalSession = (request: LocalSessionRequest) => LlmSession;
 
 export type Provider =
-  | { kind: "local"; start: StartLocalSession }
+  | { kind: "local"; start: StartLocalSession; memory?: MemoryAccess }
   | { kind: "external"; start: StartSession };
 
-function configuredProvider(): Provider {
+export function configuredProvider(memory?: MemoryAccess): Provider {
   return config.llmProvider === "local"
-    ? { kind: "local", start: startLocalSession }
+    ? { kind: "local", start: startLocalSession, ...(memory && { memory }) }
     : { kind: "external", start: startGeminiSession };
 }
 
@@ -370,8 +373,8 @@ export interface ChatOptions {
    */
   verifier?: SemanticVerifier;
   verifierTimeoutMs?: number;
-  memory?: MemoryAccess;
   abandoned?: AbortSignal;
+  now?: () => number;
   log?: Log;
   onEvent?: (e: TraceEvent) => void;
 }
@@ -468,9 +471,7 @@ export function configuredChatOptions(): ChatOptions {
 
 interface Turn {
   conversation: Conversation;
-  utterance: string;
-  previousUtterance: string;
-  analysis: Analysis;
+  heard: Heard;
   allowed: ReadonlySet<ToolName>;
   unavailable: boolean;
   capabilities: Capabilities;
@@ -478,12 +479,6 @@ interface Turn {
   opts: ChatOptions;
   log: Log;
   emit: (e: TraceEvent) => void;
-}
-
-interface Ending {
-  reply: string;
-  outcome: Outcome;
-  attempts: readonly Attempt[];
 }
 
 type Executed = Extract<Attempt, { kind: "executed" }>;
@@ -503,9 +498,11 @@ export async function chat(
 ): Promise<ChatResult> {
   const emit = opts.onEvent ?? (() => {});
   const log = opts.log ?? CONSOLE_LOG;
-  const memoryVersion = opts.memory?.version() ?? null;
+  const memory = provider.kind === "local" ? provider.memory : undefined;
+  const memoryVersion = memory?.version() ?? null;
   const continued = underMemory(conversation, memoryVersion);
-  const analysis = analyze(utterance, previousOf(continued));
+  const heard = hear(continued, utterance, (opts.now ?? Date.now)());
+  const { analysis } = heard;
   const planned = plan(
     utterance,
     analysis,
@@ -522,9 +519,7 @@ export async function chat(
   const t0 = performance.now();
   const ending = await follow(planned, {
     conversation: continued,
-    utterance,
-    previousUtterance: previousUtterance(continued),
-    analysis,
+    heard,
     allowed,
     unavailable: unavailableDomains(analysis, capabilities.mode).length > 0,
     capabilities,
@@ -540,14 +535,14 @@ export async function chat(
     return { reply: ending.reply, kept: { kind: "nothing" } };
   }
   log.info(`Response (${ms}ms): ${ending.reply}`);
-  if (opts.memory && opts.memory.version() !== memoryVersion)
+  if (memory && memory.version() !== memoryVersion)
     return { reply: ending.reply, kept: { kind: "nothing" } };
   return {
     reply: ending.reply,
     kept: {
       kind: "exchange",
       memoryVersion,
-      exchange: { utterance, analysis, ...ending },
+      exchange: complete(heard, ending),
     },
   };
 }
@@ -575,7 +570,7 @@ async function follow(planned: Plan, t: Turn): Promise<Ending> {
 }
 
 function noted(t: Turn, raw: string): string {
-  const { declinesScreen, declinesOtherDevice } = t.analysis;
+  const { declinesScreen, declinesOtherDevice } = t.heard.analysis;
   const text = declinesScreen
     ? (raw.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
         .filter((s) => !SCREEN_WORD.test(s) || SCREEN_DECLINED.test(s))
@@ -594,18 +589,20 @@ function sessionRequest(
     system,
     tools,
     history: t.conversation.exchanges,
-    utterance: t.utterance,
+    utterance: t.heard.utterance,
   };
 }
 
-function open(
-  t: Turn,
-  request: SessionRequest,
-  memory: LocalOnlyContext | null = null,
-): LlmSession {
-  return t.provider.kind === "local"
-    ? t.provider.start(memory ? { ...request, memory } : request)
-    : t.provider.start(request);
+function open(t: Turn, request: SessionRequest): LlmSession {
+  return t.provider.start(request);
+}
+
+function openWithMemory(t: Turn, request: SessionRequest): LlmSession {
+  if (t.provider.kind === "external") return t.provider.start(request);
+  const memory = t.provider.memory?.recall(t.heard.utterance) ?? null;
+  if (!memory) return t.provider.start(request);
+  t.emit({ type: "memory", count: memory.lines, chars: memory.chars });
+  return t.provider.start({ ...request, memory });
 }
 
 function run(t: Turn, authorized: Authorized): Promise<Settled> {
@@ -655,8 +652,8 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<Ending> {
   t.emit({ type: "proposal", name: "lookup", args: call?.args ?? null });
   const frame = normalizeFrame(
     call?.args,
-    t.utterance,
-    t.previousUtterance,
+    t.heard.utterance,
+    t.heard.previousUtterance,
     config.weatherLocationName,
     asked,
   );
@@ -681,7 +678,7 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<Ending> {
         : readOrFailure(r, frame.fields),
     );
   }
-  if (frame.weather && asksOtherDay(t.utterance)) {
+  if (frame.weather && asksOtherDay(t.heard.utterance)) {
     parts.push(OTHER_DAY_REPLY);
   } else if (frame.weather) {
     const r = await readFor({
@@ -723,7 +720,7 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<Ending> {
 
 async function runFastPath(t: Turn): Promise<Ending | null> {
   if (!t.opts.fastPath) return null;
-  const fp = await t.opts.fastPath.parse(t.utterance);
+  const fp = await t.opts.fastPath.parse(t.heard.utterance);
   t.emit({
     type: "fastpath",
     kind: fp.kind,
@@ -733,10 +730,10 @@ async function runFastPath(t: Turn): Promise<Ending | null> {
   if (fp.kind !== "matched") return null;
   const name = fp.proposal.kind;
   const d = authorize(fp.proposal, {
-    analysis: t.analysis,
+    analysis: t.heard.analysis,
     allowed: t.allowed,
-    utterance: t.utterance,
-    previousUtterance: t.previousUtterance,
+    utterance: t.heard.utterance,
+    previousUtterance: t.heard.previousUtterance,
   });
   t.emit({
     type: "gate",
@@ -766,24 +763,13 @@ async function runFastPath(t: Turn): Promise<Ending | null> {
 async function runModel(t: Turn, planned: ModelPlan): Promise<Ending> {
   const mustRead = mustReadOf(planned);
   let state = firstRound(planned);
-  const memory =
-    t.provider.kind === "local"
-      ? (t.opts.memory?.recall(t.utterance) ?? null)
-      : null;
-  if (memory)
-    t.emit({
-      type: "memory",
-      count: memory.split("\n").length - 1,
-      chars: memory.length,
-    });
-  const session = open(
+  const session = openWithMemory(
     t,
     sessionRequest(
       t,
       systemPromptFor(t.capabilities.mode),
       t.capabilities.tools,
     ),
-    memory,
   );
   t.log.info(`Thinking... (${t.provider.kind}, ${planned.kind})`);
   const rounds: Disposition[][] = [];
@@ -842,7 +828,7 @@ function spokenReply(
   const ungrounded = ungroundedValues(
     text,
     attempts,
-    t.analysis.readsAsked.has("weather"),
+    t.heard.analysis.readsAsked.has("weather"),
   );
   if (ungrounded.length > 0) {
     t.log.warn(`[llm] ungrounded values ${ungrounded.join(", ")}`);
@@ -856,14 +842,14 @@ function spokenReply(
   }
   const done = receiptsReply(attempts);
   if (done) {
-    const rest = withoutActionClaims(text, t.analysis.taskRequest);
+    const rest = withoutActionClaims(text, t.heard.analysis.taskRequest);
     if (rest !== text) t.log.warn(`[llm] dropped action claims from: ${text}`);
     return end(
       noted(t, `${done}${rest}`),
       actionOutcome(attempts.map((a) => a.receipt)),
     );
   }
-  if (claimsAction(text, t.analysis.taskRequest)) {
+  if (claimsAction(text, t.heard.analysis.taskRequest)) {
     t.log.warn(`[llm] claimed an action that did not run: ${text}`);
     const reads = readsReply(attempts);
     return end(
@@ -918,10 +904,10 @@ async function dispose(
   let authorized: Authorized;
   if (t.opts.gate) {
     const d = authorize(parsed.proposal, {
-      analysis: t.analysis,
+      analysis: t.heard.analysis,
       allowed: t.allowed,
-      utterance: t.utterance,
-      previousUtterance: t.previousUtterance,
+      utterance: t.heard.utterance,
+      previousUtterance: t.heard.previousUtterance,
     });
     t.emit({
       type: "gate",
@@ -934,7 +920,7 @@ async function dispose(
     });
     if (!d.allow) {
       t.log.warn(
-        `[llm] gate denied ${call.name} for "${t.utterance}": ${d.reason}`,
+        `[llm] gate denied ${call.name} for "${t.heard.utterance}": ${d.reason}`,
       );
       return { kind: "denied", call, by: "gate", reason: d.reason };
     }
@@ -951,8 +937,8 @@ async function dispose(
     const v = await verifyWithTimeout(
       t.opts.verifier,
       {
-        utterance: t.utterance,
-        previousUtterance: t.previousUtterance,
+        utterance: t.heard.utterance,
+        previousUtterance: t.heard.previousUtterance,
         command,
       },
       t.opts.verifierTimeoutMs ?? 10_000,
@@ -967,7 +953,7 @@ async function dispose(
     });
     if (v.decision !== "accept") {
       t.log.warn(
-        `[llm] verifier ${v.decision} ${call.name} for "${t.utterance}"`,
+        `[llm] verifier ${v.decision} ${call.name} for "${t.heard.utterance}"`,
       );
       return { kind: "denied", call, by: "verifier" };
     }
@@ -1009,7 +995,7 @@ function roundReply(
   const done = round.flatMap((d) =>
     d.kind !== "denied" && d.receipt.kind === "done" ? [d.receipt] : [],
   );
-  if (t.analysis.domains.size <= 1 && done.length === round.length)
+  if (t.heard.analysis.domains.size <= 1 && done.length === round.length)
     return ended(
       noted(t, spokenOnce(done.map((r) => r.spoken))),
       actionOutcome(done),

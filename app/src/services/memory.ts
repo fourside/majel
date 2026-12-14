@@ -1,5 +1,6 @@
 import { chmodSync, closeSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { LocalOnlyContext } from "./local-llm.ts";
 
 export type MemoryKind = "profile" | "preference" | "note";
 
@@ -15,8 +16,6 @@ export interface Memory {
 }
 
 export type MemoryVersion = string & { readonly brand: "MemoryVersion" };
-
-export type LocalOnlyContext = string & { readonly brand: "LocalOnlyContext" };
 
 export interface MemoryAccess {
   recall(utterance: string): LocalOnlyContext | null;
@@ -286,7 +285,7 @@ export function memoryContext(
     used += line.length;
   }
   if (lines.length === 0) return null;
-  return `${MEMORY_CONTEXT_HEADER}\n${lines.join("\n")}` as LocalOnlyContext;
+  return new LocalOnlyContext(MEMORY_CONTEXT_HEADER, lines);
 }
 
 export function isLoopbackUrl(url: string): boolean {
@@ -303,16 +302,15 @@ export function isLoopbackUrl(url: string): boolean {
  * 経路だけで、外部の Provider（gemini）、未知の Provider、外のホストを指す「local」には渡さない。
  * 外部へ送る選択肢は、利用者の承認・対象・範囲を決めるまで作らない
  */
-export function memoryOptions(
+export function memoryAccess(
   store: MemoryStore | null,
   provider: string,
   localLlmUrl: string,
-): { memory?: MemoryAccess } {
-  if (!store || provider !== "local" || !isLoopbackUrl(localLlmUrl)) return {};
+): MemoryAccess | undefined {
+  if (!store || provider !== "local" || !isLoopbackUrl(localLlmUrl))
+    return undefined;
   return {
-    memory: {
-      recall: (u) => memoryContext(store.search(u)),
-      version: () => store.version(),
-    },
+    recall: (u) => memoryContext(store.search(u)),
+    version: () => store.version(),
   };
 }

@@ -5,7 +5,9 @@ import {
   configuredChatOptions,
   type Provider,
   SILENT_LOG,
-  type StartSession,
+  type LlmSession,
+  type LocalSessionRequest,
+  type SessionRequest,
   type TraceEvent,
 } from "../../../app/src/services/llm.ts";
 import { NEW_CONVERSATION, record } from "../../../app/src/services/conversation.ts";
@@ -150,26 +152,30 @@ if (a["raw-log"] && a.provider === "local") {
 }
 
 let llmCalls: number[] = [];
-const start: StartSession = (req) => {
-  const r = variant.mode ? req : { ...req, system: variant.system, tools: variant.tools };
-  const s = a.provider === "gemini" ? startGeminiSession(r) : startLocalSession(r, a.url);
-  return {
-    async next(o) {
-      const wait = lastCall + minInterval - Date.now();
-      if (wait > 0) await new Promise((res) => setTimeout(res, wait));
-      lastCall = Date.now();
-      const t0 = performance.now();
-      try {
-        return await s.next(o);
-      } finally {
-        llmCalls.push(Math.round(performance.now() - t0));
-      }
-    },
-    addToolResults: s.addToolResults,
+function paced<R extends SessionRequest | LocalSessionRequest>(open: (r: R) => LlmSession) {
+  return (req: R): LlmSession => {
+    const s = open(variant.mode ? req : { ...req, system: variant.system, tools: variant.tools });
+    return {
+      async next(o) {
+        const wait = lastCall + minInterval - Date.now();
+        if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+        lastCall = Date.now();
+        const t0 = performance.now();
+        try {
+          return await s.next(o);
+        } finally {
+          llmCalls.push(Math.round(performance.now() - t0));
+        }
+      },
+      addToolResults: s.addToolResults,
+    };
   };
-};
+}
 
-const provider: Provider = { kind: "external", start };
+const provider: Provider =
+  a.provider === "gemini"
+    ? { kind: "external", start: paced(startGeminiSession) }
+    : { kind: "local", start: paced((r: LocalSessionRequest) => startLocalSession(r, a.url)) };
 
 for (let attempt = 0; ; attempt++) {
   try {

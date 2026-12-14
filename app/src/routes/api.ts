@@ -2,10 +2,16 @@ import { Hono } from "hono";
 import { endsConversation } from "../services/social.ts";
 import { getWeather } from "../services/weather.ts";
 import { getSensorData } from "../services/sensors.ts";
-import { chat, configuredChatOptions } from "../services/llm.ts";
+import {
+  chat,
+  type ChatOptions,
+  configuredChatOptions,
+  configuredProvider,
+  type Provider,
+} from "../services/llm.ts";
 import { NEW_CONVERSATION, record } from "../services/conversation.ts";
 import { capabilitiesFor } from "../tools/executor.ts";
-import { MemoryStore, memoryOptions } from "../services/memory.ts";
+import { MemoryStore, memoryAccess } from "../services/memory.ts";
 import * as audioPlayer from "../services/audio-player.ts";
 import {
   getBrightness,
@@ -18,7 +24,7 @@ import { listSprites } from "../services/sprites.ts";
 import { config } from "../config.ts";
 import { broadcast } from "./ws.ts";
 
-export const apiRoutes = new Hono();
+const apiRoutes = new Hono();
 
 apiRoutes.get("/health", (c) => {
   return c.json({ status: "ok", timestamp: new Date().toISOString() });
@@ -55,9 +61,6 @@ apiRoutes.get("/weather", async (c) => {
   return c.json(weather);
 });
 
-const memoryStore = config.memoryDb ? new MemoryStore(config.memoryDb) : null;
-let conversation = NEW_CONVERSATION;
-
 apiRoutes.get("/sprites", async (c) => {
   return c.json({ sprites: await listSprites() });
 });
@@ -74,56 +77,6 @@ apiRoutes.post("/voice/phase", async (c) => {
   }
   broadcast("status", { phase });
   return c.json({ displayOn: isDisplayOn() });
-});
-
-const MAX_VOICE_TEXT = 500;
-
-apiRoutes.post("/voice", async (c) => {
-  if (config.llmProvider === "gemini" && !config.geminiApiKey) {
-    return c.json({ error: "GEMINI_API_KEY is not set" }, 503);
-  }
-  const body = await c.req.json().catch(() => null);
-  const text: unknown = body?.text;
-  if (
-    typeof text !== "string" ||
-    !text.trim() ||
-    text.length > MAX_VOICE_TEXT
-  ) {
-    return c.json({ error: `text must be 1-${MAX_VOICE_TEXT} chars` }, 400);
-  }
-
-  const abandoned = c.req.raw.signal;
-  try {
-    broadcast("status", { phase: "thinking", transcription: text });
-    const t0 = performance.now();
-    const opts = {
-      ...configuredChatOptions(),
-      ...memoryOptions(memoryStore, config.llmProvider, config.localLlmUrl),
-      abandoned,
-    };
-    const turn = await chat(
-      conversation,
-      text,
-      capabilitiesFor(config.assistantMode),
-      undefined,
-      opts,
-    );
-    console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
-    if (abandoned.aborted) return c.body(null, 204);
-    conversation = record(conversation, turn.kept);
-    const response = turn.reply;
-    broadcast("status", { phase: "speaking", response });
-    const skipFollowup =
-      audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
-    return c.json({ transcription: text, response, skipFollowup });
-  } catch (e) {
-    console.error("voice error:", e);
-    if (abandoned.aborted) return c.body(null, 204);
-    broadcast("status", { phase: "done" });
-    return c.json({ error: "LLM request failed" }, 502);
-  }
-  // 成功時の会話終了（done）は voice が読み上げと聞き返しを終えてから /voice/phase で送る。
-  // ここで送ると、読み上げの途中で画面の返事が閉じる
 });
 
 apiRoutes.post("/display/brightness", async (c) => {
@@ -179,7 +132,74 @@ apiRoutes.post("/audio/unduck", async (c) => {
   return c.json({ ok: true });
 });
 
-apiRoutes.post("/clear", (c) => {
-  conversation = NEW_CONVERSATION;
-  return c.json({ status: "cleared" });
-});
+const MAX_VOICE_TEXT = 500;
+
+export interface ApiDeps {
+  provider: Provider;
+  chatOptions: () => ChatOptions;
+  broadcast: (type: string, data: unknown) => void;
+}
+
+export function defaultApiDeps(): ApiDeps {
+  const store = config.memoryDb ? new MemoryStore(config.memoryDb) : null;
+  return {
+    provider: configuredProvider(
+      memoryAccess(store, config.llmProvider, config.localLlmUrl),
+    ),
+    chatOptions: configuredChatOptions,
+    broadcast,
+  };
+}
+
+export function createApiRoutes(deps: ApiDeps = defaultApiDeps()): Hono {
+  const routes = new Hono();
+  let conversation = NEW_CONVERSATION;
+
+  routes.post("/voice", async (c) => {
+    if (deps.provider.kind === "external" && !config.geminiApiKey) {
+      return c.json({ error: "GEMINI_API_KEY is not set" }, 503);
+    }
+    const body = await c.req.json().catch(() => null);
+    const text: unknown = body?.text;
+    if (
+      typeof text !== "string" ||
+      !text.trim() ||
+      text.length > MAX_VOICE_TEXT
+    ) {
+      return c.json({ error: `text must be 1-${MAX_VOICE_TEXT} chars` }, 400);
+    }
+
+    const abandoned = c.req.raw.signal;
+    try {
+      deps.broadcast("status", { phase: "thinking", transcription: text });
+      const t0 = performance.now();
+      const turn = await chat(
+        conversation,
+        text,
+        capabilitiesFor(config.assistantMode),
+        deps.provider,
+        { ...deps.chatOptions(), abandoned },
+      );
+      console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
+      if (abandoned.aborted) return c.body(null, 204);
+      conversation = record(conversation, turn.kept);
+      const response = turn.reply;
+      deps.broadcast("status", { phase: "speaking", response });
+      const skipFollowup =
+        audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
+      return c.json({ transcription: text, response, skipFollowup });
+    } catch (e) {
+      console.error("voice error:", e);
+      if (abandoned.aborted) return c.body(null, 204);
+      deps.broadcast("status", { phase: "done" });
+      return c.json({ error: "LLM request failed" }, 502);
+    }
+  });
+
+  routes.post("/clear", (c) => {
+    conversation = NEW_CONVERSATION;
+    return c.json({ status: "cleared" });
+  });
+
+  return routes.route("/", apiRoutes);
+}

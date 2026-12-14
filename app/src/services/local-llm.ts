@@ -8,6 +8,24 @@ import {
   toolResultValue,
 } from "./disposition.ts";
 
+let renderedWith!: (memory: LocalOnlyContext, utterance: string) => string;
+
+export class LocalOnlyContext {
+  readonly #text: string;
+  readonly lines: number;
+  readonly chars: number;
+
+  constructor(header: string, lines: readonly string[]) {
+    this.#text = [header, ...lines].join("\n");
+    this.lines = lines.length;
+    this.chars = this.#text.length;
+  }
+
+  static {
+    renderedWith = (memory, utterance) => `${memory.#text}\n\n${utterance}`;
+  }
+}
+
 const TIMEOUT_MS = 30_000;
 const MAX_TOKENS = 100;
 
@@ -105,7 +123,10 @@ export function startLocalSession(
   const messages: Message[] = [
     { role: "system", content: system },
     ...history.flatMap(turnsOf).flatMap(toMessages),
-    { role: "user", content: memory ? `${memory}\n\n${utterance}` : utterance },
+    {
+      role: "user",
+      content: memory ? renderedWith(memory, utterance) : utterance,
+    },
   ];
   const toolSpecs = tools.map((t) => ({
     type: "function",

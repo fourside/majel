@@ -1,6 +1,11 @@
 import { isActionName, TOOL, type Domain } from "../tools/definitions.ts";
 import { type Attempt, toolOf } from "./disposition.ts";
-import { type Analysis, NO_PREVIOUS, type Previous } from "./intent.ts";
+import {
+  type Analysis,
+  analyze,
+  NO_PREVIOUS,
+  type Previous,
+} from "./intent.ts";
 import type { MemoryVersion } from "./memory.ts";
 
 export type Outcome =
@@ -14,19 +19,29 @@ export type Outcome =
   | "failed"
   | "error";
 
-export interface Exchange {
-  utterance: string;
-  analysis: Analysis;
-  attempts: readonly Attempt[];
-  reply: string;
-  outcome: Outcome;
+declare const heard: unique symbol;
+
+export interface Heard {
+  readonly utterance: string;
+  readonly analysis: Analysis;
+  readonly at: number;
+  readonly previousUtterance: string;
+  readonly [heard]: true;
 }
+
+export interface Ending {
+  readonly reply: string;
+  readonly outcome: Outcome;
+  readonly attempts: readonly Attempt[];
+}
+
+export type Exchange = Omit<Heard, "previousUtterance"> & Ending;
 
 export type Transcript = Pick<Exchange, "utterance" | "attempts" | "reply">;
 
 export interface Conversation {
-  memoryVersion: MemoryVersion | null;
-  exchanges: readonly Exchange[];
+  readonly memoryVersion: MemoryVersion | null;
+  readonly exchanges: readonly Exchange[];
 }
 
 export const NEW_CONVERSATION: Conversation = {
@@ -34,7 +49,9 @@ export const NEW_CONVERSATION: Conversation = {
   exchanges: [],
 };
 
-export const MAX_EXCHANGES = 10;
+const MAX_EXCHANGES = 10;
+
+export const CARRY_OVER_WINDOW_MS = 5 * 60_000;
 
 export type Kept =
   | {
@@ -62,8 +79,15 @@ export function record(conversation: Conversation, kept: Kept): Conversation {
   };
 }
 
-export function previousOf(conversation: Conversation): Previous {
+function recentExchange(
+  conversation: Conversation,
+  at: number,
+): Exchange | undefined {
   const last = conversation.exchanges.at(-1);
+  return last && at - last.at <= CARRY_OVER_WINDOW_MS ? last : undefined;
+}
+
+function previousOf(last: Exchange | undefined): Previous {
   if (!last) return NO_PREVIOUS;
   const actions = new Set<Domain>();
   const reads = new Set<Domain>();
@@ -78,6 +102,23 @@ export function previousOf(conversation: Conversation): Previous {
   };
 }
 
-export function previousUtterance(conversation: Conversation): string {
-  return conversation.exchanges.at(-1)?.utterance ?? "";
+export function hear(
+  conversation: Conversation,
+  utterance: string,
+  at: number,
+): Heard {
+  const last = recentExchange(conversation, at);
+  return {
+    utterance,
+    analysis: analyze(utterance, previousOf(last)),
+    at,
+    previousUtterance: last?.utterance ?? "",
+  } as Heard;
+}
+
+export function complete(
+  { utterance, analysis, at }: Heard,
+  ending: Ending,
+): Exchange {
+  return { utterance, analysis, at, ...ending } as Exchange;
 }
