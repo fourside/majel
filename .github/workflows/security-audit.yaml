@@ -1,0 +1,46 @@
+name: Security audit
+
+on:
+  schedule:
+    - cron: "0 21 * * 0"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "k8s/overlays/prod/kustomization.yaml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/package-lock.json"
+      - "sensors/uv.lock"
+      - "voice/uv.lock"
+      - "fastpath/requirements.txt"
+      - "scripts/audit-*.sh"
+      - ".github/workflows/security-audit.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Dependencies (npm audit, pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "26.14.0"
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: scripts/audit-dependencies.sh
+
+  images:
+    name: Deployed images (trivy)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/audit-images.sh

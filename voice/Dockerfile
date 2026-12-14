@@ -19,7 +19,8 @@ FROM python:3.14-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends alsa-utils \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall --yes --root-user-action=ignore pip
 
 WORKDIR /app
 COPY --from=build /app /app

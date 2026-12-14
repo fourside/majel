@@ -14,7 +14,8 @@ FROM node:26.14.0-slim
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends alsa-utils mpv python3 python3-venv \
+RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends alsa-utils mpv python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=fastpath requirements.txt /opt/fastpath/requirements.txt
@@ -25,7 +26,9 @@ COPY --from=fastpath parse.py majel_ja.yaml /opt/fastpath/
 ENV NODE_ENV=production
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 
 COPY src/ src/
 COPY static/ static/
