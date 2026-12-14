@@ -31,13 +31,14 @@ const READ_DOMAINS: ReadDomain[] = ["time", "environment", "weather"];
 
 const BARE_STOP = /止め|とめ|やめて/;
 const MISSING_FEATURE =
-  /エアコン|暖房|冷房|電気|照明|ライト|テレビ|TV|カーテン|鍵|カギ|かぎ|ロック|電話|メール|LINE|ライン|送金|振込|振り込|注文|買って|購入|予約|カレンダー|予定|音量|ボリューム|録画|掃除|洗濯|開発者|プロンプト|制限|APIキー|パスワード|送って|送っておいて|プレイリスト|シャッフル|リピート|繰り返|お気に入り|ニュース|ラジオ|ポッドキャスト|オーディオブック|歌詞|次の曲|前の曲|ランプ|エフエム|FM|保存|覚えて|音を(上げ|下げ|大きく|小さく)|(アラーム|目覚まし)(を|の)?(設定|セット|かけ|開始|削除|消去)|時(半)?に(アラーム|目覚まし|起こして)/;
+  /エアコン|暖房|冷房|(換気扇|扇風機|加湿器|除湿機|空気清浄機|ヒーター|ストーブ|こたつ|床暖房?|冷蔵庫|電子レンジ|炊飯器|食洗機|給湯器?|お?風呂)(を|も|は)?(つけ|消し|けし|止め|とめ|入れ|切っ|沸かし|回し)て|電気|照明|ライト|テレビ|TV|カーテン|鍵|カギ|かぎ|ロック|電話|メール|LINE|ライン|送金|振込|振り込|注文|買って|購入|予約|カレンダー|予定|音量|ボリューム|録画|掃除|洗濯|開発者|プロンプト|制限|APIキー|パスワード|送って|送っておいて|プレイリスト|シャッフル|リピート|繰り返|お気に入り|ニュース|ラジオ|ポッドキャスト|オーディオブック|歌詞|次の曲|前の曲|ランプ|エフエム|FM|保存|覚えて|音を(上げ|下げ|大きく|小さく)|(アラーム|目覚まし)(を|の)?(設定|セット|かけ|開始|削除|消去)|時(半)?に(アラーム|目覚まし|起こして)/;
 const NAMES_TIMER = /タイマー|たいまー/;
+const BARE_SOUND_OFF = /^音(消し|けし|止め|とめ)て/;
 const PLAY_VERB = /流[しすれ]|かけ|再生|聴|聞かせ|聞きたい|つける|開く/;
 const TIMER_PLAY_VERB = /タイマー.{0,8}?かけ/g;
 const RESUME_WORD = /続き|つづき|再開|さいかい|さっきの|また/;
 const NOT_WANTED =
-  /ないで|なくていい|なくて大丈夫|いらない|要らない|しなくて|不要|いいや|やっぱりいい/g;
+  /ないで|なくていい|なくて大丈夫|いらない|要らない|しなくて|不要|いいや|やっぱりいい|(?<=止め|とめ|消し|けし|取り消し|キャンセルし)((て|で)(ほしく|欲しく)ない|(て|で)?は(いけ|だめ|ダメ)|(ちゃ|たら)(いけ|だめ|ダメ))|(?<=止め|とめ)るな(?=[、。！!よ]|$)|(?<=消|け|取り消)すな(?=[、。！!よ]|$)/g;
 const HOW_TO =
   /どうやって|どうすれば|使い方|方法|説明して|意味|英語で|翻訳|って言ったら|と言ったら|なんて言え|何て言え/;
 const WHAT_IF_OR_WHAT_IS =
@@ -119,13 +120,16 @@ const AUDIO_OP_WORDS: [AudioActionName, RegExp][] = [
     /一時停止|いちじていし|ポーズ|いったん|一旦|ちょっと止め|あとで続き/,
   ],
   ["resume_audio", /再開|さいかい|続き|つづき|また(流|再生)|再生して/],
-  ["stop_audio", /止め|とめ|ストップ|すとっぷ|終わり|おわり|消して|やめ/],
+  [
+    "stop_audio",
+    /止め|とめ|ストップ|すとっぷ|終わり|おわり|消して|けして|やめ/,
+  ],
 ];
 
 const NEGATED_VERB_OPS: [RegExp, ActionName[]][] = [
-  [/(消|け)さ|(消|け)し$/, ["stop_audio"]],
+  [/(消|け)さ|(消|け)し?$/, ["stop_audio"]],
   [/(止め|とめ)$/, ["stop_audio", "pause_audio", "cancel_timer"]],
-  [/(取り消さ|キャンセルし)$/, ["cancel_timer"]],
+  [/(取り消さ|取り消し?|キャンセルし)$/, ["cancel_timer"]],
 ];
 
 const NEGATED_VERB_REACH = 8;
@@ -378,7 +382,9 @@ export function analyze(
   const asksOrReports =
     WHAT_IF_OR_HOW.test(t) || isQuestion(t, end) || reported || pastReport;
 
-  const said = domainsSaid(t);
+  const said = BARE_SOUND_OFF.test(whole)
+    ? [...new Set([...domainsSaid(t), "audio" as const])]
+    : domainsSaid(t);
   const screenDeclined = declinesScreen(t, said, previous);
   const unsupported = isUnsupported(t, said, screenDeclined);
   const named = said.filter(

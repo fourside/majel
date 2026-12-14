@@ -22,11 +22,72 @@ test("analyze > stop, pause and resume are told apart, from what follows a corre
     ["もう聞かないから音楽終わりにして", "stop_audio"],
     ["さっきの続き流して", "resume_audio"],
     ["音楽止めて", "stop_audio"],
+    ["音止めて", "stop_audio"],
     ["一時停止じゃなくて、完全に止めて", "stop_audio"],
     ["止めないで、むしろ一時停止して", "pause_audio"],
     ["タイマー5分", null],
   ] as const)
     assert.equal(analyze(text).audioOp, op, text);
+});
+
+test("analyze > another thing's sound is not the sound playing", () => {
+  for (const text of [
+    "着信音消して",
+    "ゲームの音消して",
+    "アラームの音消して",
+    "タイマーの音消して",
+    "音と映像",
+  ])
+    assert.equal(analyze(text).audioOp, null, text);
+});
+
+test("analyze > 「〜てほしくない」, 「〜てはいけない」 and 「〜るな」 refuse, with or without a particle or 音楽", () => {
+  for (const text of [
+    "音消してほしくない",
+    "音を消してほしくない",
+    "音楽消してほしくない",
+    "音楽を消してはいけない",
+    "音楽を止めてほしくない",
+    "音楽を止めるな",
+    "音楽消すな",
+    "音楽止めたらだめ",
+    "タイマー止めちゃだめ",
+  ])
+    assert.equal(analyze(text).canAct.kind, "no", text);
+});
+
+test("analyze > a refusal binds to the verb it follows: the other request still runs, and a reason clause negates nothing", () => {
+  for (const [text, except] of [
+    ["音楽は止めるな、タイマーは止めて", ["stop_audio", "pause_audio"]],
+    ["音楽は止めてほしくない、タイマーは止めて", ["stop_audio", "pause_audio"]],
+    ["タイマーを取り消してはいけない、音楽は止めて", ["cancel_timer"]],
+    ["タイマー3分かけて、忘れたらいけないから", []],
+    ["パスタ茹ですぎたらだめだから8分タイマー", []],
+    ["止めるならタイマー止めて", []],
+  ] as const) {
+    const canAct = analyze(text).canAct;
+    assert.ok(canAct.kind === "yes", text);
+    assert.deepEqual([...canAct.except].sort(), [...except].sort(), text);
+  }
+  assert.deepEqual(
+    [...analyze("明日の天気が気になるな。").readsAsked],
+    ["weather"],
+  );
+});
+
+test("analyze > 「音消して」 after another thing's name is that thing's sound", () => {
+  assert.equal(analyze("テレビ、音消して").audioOp, null);
+});
+
+test("analyze > 「音消して」 is about the sound playing however the request ends", () => {
+  for (const text of [
+    "音消して",
+    "音消して。",
+    "音消してくれる？",
+    "音消してよ",
+    "音けして",
+  ])
+    assert.equal(analyze(text).audioOp, "stop_audio", text);
 });
 
 test("analyze > cancelling the timer needs words for it; 'never mind' after a timer is one", () => {

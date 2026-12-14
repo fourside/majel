@@ -136,6 +136,9 @@ test("plan > devices and features MAJEL lacks are unsupported, even next to a si
     "エアコンつけて",
     "テレビの音量上げて",
     "カーテン開けて",
+    "換気扇止めて",
+    "扇風機つけて",
+    "お風呂沸かして",
     "キッチンの電気消して",
     "照明を明るくして",
     "電気を暗く",
@@ -152,6 +155,21 @@ test("plan > devices and features MAJEL lacks are unsupported, even next to a si
   assert.equal(kindOf("3分のタイマーかけて、それと音楽止めといて"), "act");
   assert.equal(kindOf("アラーム止めて"), "act");
   assert.equal(kindOf("この曲はなに"), "chat");
+});
+
+test("plan > an appliance named only as the reason keeps the request it explains", () => {
+  for (const [text, domains] of [
+    ["お風呂上がりに3分計って", ["timer"]],
+    ["電子レンジ使うから3分計って", ["timer"]],
+    ["お風呂入るから音楽止めて", ["audio"]],
+    ["ヒーターつけたから音楽止めて", ["audio"]],
+    ["換気扇うるさいから音楽止めて", ["audio"]],
+    ["お風呂の前に天気教えて", ["weather"]],
+    ["床暖入れたから室温教えて", ["environment"]],
+  ] as const) {
+    assert.equal(kindOf(text), "act", text);
+    assert.deepEqual([...analyze(text).domains], domains, text);
+  }
 });
 
 test("plan > the screen is not a capability: a request only about it is unsupported, others still run", () => {
