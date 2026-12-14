@@ -8,7 +8,7 @@ module voice {
   pure val WAKES = 2
   pure val MAX_U = WAKES * (1 + FOLLOWUPS)
 
-  type Ui = { view: str, open: bool, closeIn: int, transcript: int, response: int }
+  type Ui = { view: str, closeIn: int, asked: int, transcript: int, response: int }
   type Voice = { mode: str, turn: int, u: int, real: bool, skip: bool, t: int }
   type Entry = { role: str, u: int }
 
@@ -26,21 +26,26 @@ module voice {
   pure def reading(v: Voice, real: bool, skip: bool): Voice =
     { ...v, mode: "reading", real: real, skip: skip, t: 0 }
 
-  pure def onPhase(s: Ui, phase: str, transcription: int, response: int): Ui = {
-    val s1 = if (transcription > 0) { ...s, transcript: transcription, response: 0 } else s
-    val s2 = if (response > 0) { ...s1, response: response } else s1
-    if (phase == "done") {
-      if (s2.view == "idle") { ...s2, open: false } else { ...s2, open: false, closeIn: HOLD }
-    } else if (phase == "speaking" and not(s2.open)) {
-      s2
-    } else {
-      val answering = phase == "speaking" or (phase == "followup" and s2.view == "answer")
-      { ...s2, open: true, view: if (answering) "answer" else "waiting", closeIn: PHASE_MAX }
-    }
+  pure val idle: Ui = { view: "idle", closeIn: -1, asked: 0, transcript: 0, response: 0 }
+
+  pure def waiting(asked: int, closeIn: int): Ui = { ...idle, view: "waiting", asked: asked, closeIn: closeIn }
+
+  pure def reduce(s: Ui, phase: str, transcription: int, response: int): Ui = {
+    if (phase == "listening") waiting(0, PHASE_MAX)
+    else if (phase == "thinking") waiting(transcription, PHASE_MAX)
+    else if (phase == "speaking") {
+      if (s.view == "waiting" and s.asked > 0)
+        { ...idle, view: "answer", transcript: s.asked, response: response, closeIn: PHASE_MAX }
+      else s
+    } else if (phase == "followup") {
+      if (s.view == "answer") { ...s, closeIn: PHASE_MAX } else waiting(0, PHASE_MAX)
+    } else if (s.view == "idle") s
+    else if (s.view == "waiting") waiting(0, HOLD)
+    else { ...s, closeIn: HOLD }
   }
 
   action init = all {
-    ui' = { view: "idle", open: false, closeIn: -1, transcript: 0, response: 0 },
+    ui' = idle,
     voice' = asleep,
     pending' = Set(),
     history' = List(),
@@ -51,7 +56,7 @@ module voice {
   action wake = all {
     voice.mode == "asleep",
     wakes < WAKES,
-    ui' = onPhase(ui, "listening", 0, 0),
+    ui' = reduce(ui, "listening", 0, 0),
     voice' = recording(0),
     wakes' = wakes + 1,
     pending' = pending,
@@ -61,7 +66,7 @@ module voice {
 
   action hearNothing = all {
     voice.mode == "recording",
-    ui' = onPhase(ui, "done", 0, 0),
+    ui' = reduce(ui, "done", 0, 0),
     voice' = asleep,
     pending' = pending,
     history' = history,
@@ -71,7 +76,7 @@ module voice {
 
   action hearUtterance = all {
     voice.mode == "recording",
-    ui' = onPhase(ui, "thinking", nextU, 0),
+    ui' = reduce(ui, "thinking", nextU, 0),
     history' = history,
     pending' = pending.union(Set(nextU)),
     voice' = { ...voice, mode: "asking", u: nextU, t: 0 },
@@ -88,7 +93,7 @@ module voice {
       history' = if (awaited(u))
         history.append({ role: "user", u: u }).append({ role: "assistant", u: u })
       else history,
-      ui' = if (awaited(u)) onPhase(ui, "speaking", 0, u) else ui,
+      ui' = if (awaited(u)) reduce(ui, "speaking", 0, u) else ui,
       pending' = pending.exclude(Set(u)),
       voice' = if (awaited(u)) reading(voice, true, skip) else voice,
       nextU' = nextU,
@@ -98,7 +103,7 @@ module voice {
 
   action chatFails(u: int): bool = all {
     pending.contains(u),
-    ui' = if (awaited(u)) onPhase(ui, "done", 0, 0) else ui,
+    ui' = if (awaited(u)) reduce(ui, "done", 0, 0) else ui,
     pending' = pending.exclude(Set(u)),
     voice' = if (awaited(u)) reading(voice, false, true) else voice,
     history' = history,
@@ -121,7 +126,7 @@ module voice {
     voice.mode == "reading",
     val ends = voice.skip or voice.turn == FOLLOWUPS
     all {
-      ui' = onPhase(ui, if (ends) "done" else "followup", 0, 0),
+      ui' = reduce(ui, if (ends) "done" else "followup", 0, 0),
       voice' = if (ends) asleep else recording(voice.turn + 1),
     },
     pending' = pending,
@@ -132,7 +137,7 @@ module voice {
 
   action uiCloses = all {
     ui.closeIn == 0,
-    ui' = { ...ui, open: false, view: "idle", closeIn: -1 },
+    ui' = idle,
     voice' = voice,
     pending' = pending,
     history' = history,
