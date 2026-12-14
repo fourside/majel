@@ -226,6 +226,8 @@ function unreadDomains(
   return [...mustRead].filter((d) => !read.has(d));
 }
 
+const ABANDONED_RECEIPT: Settled = { kind: "failed", reason: "abandoned" };
+
 export const UNGROUNDED_REPLY = "すみません、その値は確認できませんでした。";
 
 export const UNAVAILABLE_REPLY =
@@ -369,6 +371,7 @@ export interface ChatOptions {
    * 変わったらこのターンを履歴に残さない（訂正・削除した記憶から作った返事が、履歴から戻らない）
    */
   memoryVersion?: () => string;
+  abandoned?: AbortSignal;
   onEvent?: (e: TraceEvent) => void;
 }
 
@@ -488,6 +491,10 @@ export async function chat(
   opts: ChatOptions = configuredChatOptions(),
 ): Promise<string> {
   const emit = opts.onEvent ?? (() => {});
+  const run = (authorized: Authorized): Promise<Settled> =>
+    opts.abandoned?.aborted
+      ? Promise.resolve(ABANDONED_RECEIPT)
+      : capabilities.run(authorized);
   const memoryVersion = opts.memoryVersion?.();
   if (memoryVersion !== historyMemoryVersion) {
     conversationHistory.length = 0;
@@ -525,12 +532,8 @@ export async function chat(
     domains: [...analysis.domains],
   });
 
-  conversationHistory.push({ role: "user", text: userMessage });
-  trimHistory(conversationHistory, MAX_HISTORY);
-  // 先頭は user でなければならない
-  while (conversationHistory[0]?.role === "assistant") {
-    conversationHistory.shift();
-  }
+  const request: Turn = { role: "user", text: userMessage };
+  const turnHistory = [...conversationHistory, request];
 
   const t0 = performance.now();
   const rounds: Disposition[][] = [];
@@ -545,7 +548,7 @@ export async function chat(
     source: "fastpath" | "llm" | "direct",
   ): Promise<Settled> => {
     const { command } = authorized;
-    const receipt = await capabilities.run(authorized);
+    const receipt = await run(authorized);
     emit({ type: "exec", name: command.kind, receipt, source });
     rounds.push([{ kind: "executed", command, receipt }]);
     return receipt;
@@ -559,6 +562,10 @@ export async function chat(
   };
   const finish = (text: string, outcome: Outcome) => {
     emit({ type: "outcome", kind: outcome });
+    if (opts.abandoned?.aborted) {
+      console.log(`Abandoned (${Math.round(performance.now() - t0)}ms)`);
+      return text;
+    }
     if (opts.memoryVersion && opts.memoryVersion() !== memoryVersion) {
       // 記憶がこのターンの途中で変わった: 古い記憶から作ったかもしれない返事を履歴に残さない
       conversationHistory.length = 0;
@@ -569,11 +576,12 @@ export async function chat(
       return text;
     }
     const tools = attempts();
-    conversationHistory.push({
+    conversationHistory.push(request, {
       role: "assistant",
       text,
       ...(tools.length > 0 && { tools }),
     });
+    trimHistory(conversationHistory, MAX_HISTORY);
     console.log(`Response (${Math.round(performance.now() - t0)}ms): ${text}`);
     return text;
   };
@@ -582,7 +590,7 @@ export async function chat(
     const session = start({
       system: FRAME_PROMPT,
       tools: [LOOKUP_TOOL],
-      history: [...conversationHistory],
+      history: [...turnHistory],
     });
     const first = await session.next({ toolChoice: "required" });
     const call = first.calls.find((c) => c.name === "lookup");
@@ -634,7 +642,7 @@ export async function chat(
     const second = await start({
       system: systemPromptFor(capabilities.mode),
       tools,
-      history: [...conversationHistory],
+      history: [...turnHistory],
     }).next({ toolChoice: "none" });
     const text = second.text.trim();
     return finish(
@@ -740,7 +748,7 @@ export async function chat(
   const session = start({
     system: systemPromptFor(capabilities.mode),
     tools,
-    history: withRecall(conversationHistory, recalled),
+    history: withRecall(turnHistory, recalled),
   });
   console.log(`Thinking... (${config.llmProvider}, ${planned.kind})`);
 
@@ -911,7 +919,7 @@ export async function chat(
       console.log(
         `Tool call: ${command.kind}(${JSON.stringify(argsOf(command))})`,
       );
-      const receipt = await capabilities.run(authorized);
+      const receipt = await run(authorized);
       console.log(`Tool result: ${JSON.stringify(receiptValue(receipt))}`);
       emit({ type: "exec", name: command.kind, receipt, source: "llm" });
       round.push({ kind: "executed", id: call.id, command, receipt });

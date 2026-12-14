@@ -90,12 +90,14 @@ apiRoutes.post("/voice", async (c) => {
     return c.json({ error: `text must be 1-${MAX_VOICE_TEXT} chars` }, 400);
   }
 
+  const abandoned = c.req.raw.signal;
   try {
     broadcast("status", { phase: "thinking", transcription: text });
     const t0 = performance.now();
     const opts = {
       ...configuredChatOptions(),
       ...memoryOptions(memoryStore, config.llmProvider, config.localLlmUrl),
+      abandoned,
     };
     const response = await chat(
       text,
@@ -104,12 +106,14 @@ apiRoutes.post("/voice", async (c) => {
       opts,
     );
     console.log(`[voice] chat: ${Math.round(performance.now() - t0)}ms`);
+    if (abandoned.aborted) return c.body(null, 204);
     broadcast("status", { phase: "speaking", response });
     const skipFollowup =
       audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
     return c.json({ transcription: text, response, skipFollowup });
   } catch (e) {
     console.error("voice error:", e);
+    if (abandoned.aborted) return c.body(null, 204);
     broadcast("status", { phase: "done" });
     return c.json({ error: "LLM request failed" }, 502);
   }
