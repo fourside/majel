@@ -127,13 +127,18 @@ test("config > the production manifests parse to what the app runs with: the kio
     "LLM_PROVIDER",
     "LLM_ROUTER",
     "LOCAL_LLM_URL",
+    "MEMORY_DB",
     "PORT",
     "TZ",
   ]);
   const config = parseConfig(env);
   assert.deepEqual(config, {
     port: 3000,
-    llm: { provider: "local", url: "http://127.0.0.1:8081", memoryDb: null },
+    llm: {
+      provider: "local",
+      url: "http://127.0.0.1:8081",
+      memoryDb: "/data/memory/memory.db",
+    },
     assistantMode: "full",
     router: true,
     gate: true,

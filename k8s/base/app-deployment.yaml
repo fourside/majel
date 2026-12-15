@@ -38,6 +38,8 @@ spec:
               value: local
             - name: LOCAL_LLM_URL
               value: http://127.0.0.1:8081
+            - name: MEMORY_DB
+              value: /data/memory/memory.db
             - name: LLM_ROUTER
               value: "on"
             - name: LLM_GATE
