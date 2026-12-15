@@ -54,6 +54,14 @@
 - ホストされた Jev（TypeSafe AI）は評価専用で（[docs/local-llm/eval-notes.md](local-llm/eval-notes.md)）、合成データと公開データのケースにだけ使う。家庭の発話は外部のサービスに送らないので、app/ からは決して import しない
 - API キーは呼ぶときに `~/.config/majel/jev.env`（`JEV_API_KEY=...`）から読み、ログには出さない
 
+## 依存とイメージの脆弱性
+
+- `scripts/audit-dependencies.sh`: app の npm と、sensors・voice・fastpath の固定した Python の依存を npm audit と pip-audit で調べる。依存のロックファイルを変える PR と、毎週（月曜 6 時 JST）の `.github/workflows/security-audit.yaml` で走る
+- `scripts/audit-images.sh`: `k8s/overlays/prod` が実際にデプロイしている arm64 のイメージを trivy で調べ、修正版のある HIGH と CRITICAL で失敗する。毎週と、イメージのタグが main で変わったときに走る。新しい脆弱性はコードを変えなくても出てくるので、PR だけでなく定期で見る
+- 実行に使わないパッケージマネージャーを消す: app のイメージからはベースイメージの npm と corepack（脆弱な tar を同梱していた）、sensors と voice からはベースイメージの pip（vendoring した記載が古い setuptools を示していた）。app の高速パスの venv の pip と Debian の python-wheels は残る
+- app は Debian の修正をベースイメージの更新を待たずに `apt-get upgrade` で入れる。ただし Build and Push はレイヤーをキャッシュするので、コードの変更だけではこの層が作り直されない。イメージの監査が落ちたら、Actions から Build and Push を手で実行する（既定で no-cache。タグの PR ができる）
+- イメージの監査はデプロイ後に走るので、入る前には止めない（見つけるための仕組み）。Dockerfile の変更を PR の時点では調べていない
+
 ## コンテナの権限（`k8s/base/app-deployment.yaml`）
 
 - app・sensors・voice・llm のどれも privileged ではない。uid 1000（llm は 65534）、ケーパビリティはすべて落とし、特権の昇格なし、seccomp は RuntimeDefault、ルートファイルシステムは読み取り専用。以前は 3 つが privileged で、中で動くコードがホストのすべてのデバイスに触れ、ホストを乗っ取れた
