@@ -3,7 +3,7 @@
 - 依頼: `majel-pr189-190-phase6-feedback.md` §7
 - 実装: `app/src/services/memory.ts`、管理 CLI `app/src/memory-cli.ts`、`ChatOptions.recall` / `memoryRevision`
 - P0 の安全対策: `majel-pr198-feedback.md` §2（§6 を参照）
-- 既定: 無効（`MEMORY_DB` が空）。本番では未使用
+- 既定: 無効（`MEMORY_DB` が空）。本番では 2026-12-15 から有効（`MEMORY_DB=/data/memory/memory.db`）
 
 ## 1. 決めたこと
 
@@ -126,11 +126,11 @@ kubectl -n majel exec deploy/majel -c app -- node src/memory-cli.ts remove <id>
 
 ### 本番での有効化
 
-まだしない（`MEMORY_DB` は空のまま）。前提はそろった。
+2026-12-15 に有効にした（利用者の承認）。`MEMORY_DB=/data/memory/memory.db`。前提は次のとおり。
 
 - 済: `/api/voice` を Pod の中からだけに絞った
 - 済: 置き場所。ホストの `/opt/majel/memory`（`sudo install -d -o 1000 -g 1000 -m 700 /opt/majel/memory` で作る。app は uid 1000 の `node`。2026-12-14 に作成済み）を app の `/data/memory` にマウント（`type: Directory` なので、ないと Pod が起動しない）。app はディレクトリがなければ 0700 で作り、あれば自分の所有で 0700 かを確かめ、違えば起動を止める（直さない）。有効にするなら `MEMORY_DB=/data/memory/memory.db`
 - 済: 記憶の文を裏付けに数える（そのターンの recall だけ）
 - 済: Pi での prefill の測定（§4）
-- 残り: 利用者の承認
+- 済: 利用者の承認（2026-12-15）
 - 済（2026-12-15）: 返事は WebSocket の全クライアントに配られるので、LAN から `/ws` につなげば記憶から作った返事を受け取れた。app を LAN に開くのをやめ、Pi 本体（キオスク）からだけにした（`docs/security.md` の NetworkPolicy の節）。将来ほかの入力経路を足すときは、認証つきの別の口にし、返事は頼んだ端末にだけ返す
