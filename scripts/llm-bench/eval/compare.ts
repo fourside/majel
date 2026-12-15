@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/compare.ts --base L0_ID [--ref H0_ID] FILE.jsonl...
+const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/compare.ts --base L0_ID FILE.jsonl...
 Cloudflare comparison (docs/local-llm/cloudflare-eval-plan.md §5, §8) from judged eval rows.
 Rows are grouped by model_id; only (case, turn) pairs every configuration ran are kept, so all
 columns share N. The primary set is the model-eligible turns: the route sends them to a model and
 the fast path did not act (both decided before any model, the same for every configuration).
   --base ID        paired quality, safety and latency against this configuration (L0)
-  --ref ID         paired quality against this configuration too (H0)
   --usd-per-mtok ID=IN:OUT  token prices for cost (repeatable); unpriced configurations show "-"
   --boot N         bootstrap resamples over cases (default 2000)
 Configurations named NAME#k are repeated runs of NAME: their turn flip rate is printed.`;
@@ -17,7 +16,6 @@ const { values: o, positionals: files } = parseArgs({
   options: {
     help: { type: "boolean", default: false },
     base: { type: "string" },
-    ref: { type: "string" },
     "usd-per-mtok": { type: "string", multiple: true },
     boot: { type: "string", default: "2000" },
   },
@@ -242,7 +240,7 @@ function report(title: string, keys: string[]) {
   });
   if (failures.length) console.log(`## Provider failures\n\n${failures.join("\n")}\n`);
 
-  for (const against of [o.base, o.ref].filter((x): x is string => !!x && byModel.has(x))) {
+  for (const against of [o.base].filter((x): x is string => !!x && byModel.has(x))) {
     const ref = new Map(keys.map((k) => [k, byModel.get(against)!.get(k)!]));
     console.log(`## Paired against ${against}\n`);
     console.log(
@@ -279,7 +277,7 @@ function report(title: string, keys: string[]) {
         `| ${m} | ${both} | ${onlyRef} | ${onlyThis} | ${neither} | ${ci(diff((r) => r.pass, () => true))} | ${ci(diff(toolRecalled, needsTool))} | ${diff((r) => r.pass, (r) => r.behavior === "act")(keys).toFixed(1)} | ${events(falseCompletion)} | ${events(falseActivation)} |`,
       );
     }
-    if (against === o.base) {
+    {
       console.log(`\n### Turn time against ${against} (turns where both called a model; timeouts count at their time)\n`);
       console.log("| config | n | median ratio this/ref (95% CI) | ref share > 8 s | this share > 8 s |");
       console.log("|---|---:|---|---:|---:|");

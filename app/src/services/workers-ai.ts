@@ -20,21 +20,6 @@ export const WORKERS_AI_MODELS: Readonly<Record<string, WorkersAiModel>> = {
     body: NO_THINKING,
     maxTokens: 100,
   },
-  "qwen3.8-27b": {
-    id: "@cf/qwen/qwen3.8-27b",
-    body: NO_THINKING,
-    maxTokens: 100,
-  },
-  "gpt-oss-20b": {
-    id: "@cf/openai/gpt-oss-20b",
-    body: { reasoning_effort: "low" },
-    maxTokens: 1024,
-  },
-  "deepseek-v4.1-flash": {
-    id: "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
-    body: { reasoning_effort: "none" },
-    maxTokens: 100,
-  },
 };
 
 const TIMEOUT_MS = 30_000;

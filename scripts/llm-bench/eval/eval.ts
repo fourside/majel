@@ -13,7 +13,6 @@ import { NEW_CONVERSATION, record } from "../../../app/src/services/conversation
 import { startLocalSession } from "../../../app/src/services/local-llm.ts";
 import { startParser } from "../../../app/src/services/fast-path.ts";
 import { geminiSessions } from "../../../app/src/services/gemini.ts";
-import { anthropicSessions, HAIKU } from "../../../app/src/services/anthropic.ts";
 import { WORKERS_AI_MODELS, workersAiSessions } from "../../../app/src/services/workers-ai.ts";
 import { ProviderError } from "../../../app/src/services/provider-error.ts";
 import { llamaVerifier } from "../../../app/src/services/verifier.ts";
@@ -29,10 +28,9 @@ const USAGE = `usage (from app/):
 Run eval cases through the app's real chat() loop with a fake home; one JSON line per turn.
 Splits named holdout-* are refused unless --holdout is given, and their progress lines never
 show utterances or replies.
-  --provider local|gemini|workers-ai|anthropic
+  --provider local|gemini|workers-ai
                             local: llama-server at --url / gemini: the production Gemini client (GEMINI_API_KEY)
                             workers-ai: --cf-model on Cloudflare (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN)
-                            anthropic: Claude Haiku through the Messages API (ANTHROPIC_API_KEY)
                             cloud providers are billed: --max-calls is required and the run stops there
   --cf-model ID             a key of WORKERS_AI_MODELS (app/src/services/workers-ai.ts)
   --max-calls N             most model requests this run may send (cloud providers)
@@ -132,9 +130,9 @@ const fastPath = a["fast-path"]
 
 const log = console.log;
 
-const PROVIDERS = ["local", "gemini", "workers-ai", "anthropic"];
+const PROVIDERS = ["local", "gemini", "workers-ai"];
 if (!PROVIDERS.includes(a.provider!)) throw new Error(`unknown provider ${a.provider}`);
-const cloud = a.provider === "workers-ai" || a.provider === "anthropic";
+const cloud = a.provider === "workers-ai";
 const maxCalls = a["max-calls"] === undefined ? Infinity : Number(a["max-calls"]);
 if (cloud && !Number.isInteger(maxCalls))
   throw new Error(`--provider ${a.provider} is billed: give --max-calls N to cap the run`);
@@ -240,9 +238,7 @@ const provider: Provider =
             ),
           ),
         }
-      : a.provider === "anthropic"
-        ? { kind: "external", start: paced(anthropicSessions(required("ANTHROPIC_API_KEY"), { ...HAIKU, ...maxTokens })) }
-        : { kind: "local", start: paced((r: LocalSessionRequest) => startLocalSession(r, a.url)) };
+      : { kind: "local", start: paced((r: LocalSessionRequest) => startLocalSession(r, a.url)) };
 
 for (let attempt = 0; ; attempt++) {
   try {

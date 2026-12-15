@@ -5,8 +5,7 @@ export type Failure =
   | "server"
   | "auth"
   | "bad_request"
-  | "bad_response"
-  | "refused";
+  | "bad_response";
 
 export class ProviderError extends Error {
   readonly failure: Failure;

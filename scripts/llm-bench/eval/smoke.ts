@@ -4,9 +4,8 @@ import { SYSTEM_PROMPT, type StartSession } from "../../../app/src/services/llm.
 import { FRAME_PROMPT, LOOKUP_TOOL } from "../../../app/src/services/read-frame.ts";
 import { toolDefinitions } from "../../../app/src/tools/definitions.ts";
 import { WORKERS_AI_MODELS, workersAiSessions } from "../../../app/src/services/workers-ai.ts";
-import { anthropicSessions, HAIKU } from "../../../app/src/services/anthropic.ts";
 
-const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/smoke.ts --provider workers-ai|anthropic [--cf-model ID] --out FILE
+const USAGE = `usage (from app/): node ../scripts/llm-bench/eval/smoke.ts --cf-model ID --out FILE
 Check that a cloud model obeys the harness before any scored run (cloudflare-eval-plan.md §6.1):
 tool_choice "required" on the lookup frame always calls a tool, "none" never does and still answers
 in Japanese, and thinking is really off (no reasoning text or reasoning tokens). 20 requests.
@@ -15,12 +14,11 @@ Utterances come from cf-smoke.jsonl (public dev cases). Prints and appends one s
 const { values: o } = parseArgs({
   options: {
     help: { type: "boolean", default: false },
-    provider: { type: "string" },
     "cf-model": { type: "string" },
     out: { type: "string" },
   },
 });
-if (o.help || !o.provider || !o.out) {
+if (o.help || !o["cf-model"] || !o.out) {
   console.log(USAGE);
   process.exit(o.help ? 0 : 2);
 }
@@ -29,17 +27,10 @@ const env = (name: string) => {
   if (!v) throw new Error(`${name} must be set`);
   return v;
 };
-let label: string;
-let start: StartSession;
-if (o.provider === "workers-ai") {
-  const model = WORKERS_AI_MODELS[o["cf-model"] ?? ""];
-  if (!model) throw new Error(`--cf-model must be one of ${Object.keys(WORKERS_AI_MODELS).join(", ")}`);
-  label = o["cf-model"]!;
-  start = workersAiSessions(env("CLOUDFLARE_ACCOUNT_ID"), env("CLOUDFLARE_API_TOKEN"), model);
-} else if (o.provider === "anthropic") {
-  label = HAIKU.model;
-  start = anthropicSessions(env("ANTHROPIC_API_KEY"), HAIKU);
-} else throw new Error(`unknown provider ${o.provider}`);
+const model = WORKERS_AI_MODELS[o["cf-model"]];
+if (!model) throw new Error(`--cf-model must be one of ${Object.keys(WORKERS_AI_MODELS).join(", ")}`);
+const label = o["cf-model"];
+const start: StartSession = workersAiSessions(env("CLOUDFLARE_ACCOUNT_ID"), env("CLOUDFLARE_API_TOKEN"), model);
 
 const thinking: string[] = [];
 const usage: object[] = [];
@@ -57,8 +48,7 @@ globalThis.fetch = async (input, init) => {
     reasoningTokens > 0 ||
     message?.reasoning_content ||
     message?.reasoning ||
-    /<think>/.test(message?.content ?? "") ||
-    (body?.content ?? []).some((b: { type: string }) => b.type === "thinking")
+    /<think>/.test(message?.content ?? "")
   )
     thinking.push(`reasoning tokens ${reasoningTokens}`);
   return res;
