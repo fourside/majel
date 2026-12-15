@@ -33,7 +33,7 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 cd "$ROOT/app"
 
 for split in "${SPLITS[@]}"; do
-  used=$( { grep -h "\"model_id\":\"$MODEL\"" "$OUT" 2>/dev/null || true; } | python3 -c '
+  used=$( { grep -hF "\"model_id\":\"${MODEL_ID:-$MODEL}\"" "$OUT" 2>/dev/null || true; } | python3 -c '
 import json, sys
 print(sum(len(json.loads(l)["llm_calls_ms"]) for l in sys.stdin if l.strip()))')
   left=$((BUDGET - used))
