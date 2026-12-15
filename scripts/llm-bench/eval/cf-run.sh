@@ -11,7 +11,9 @@ Environment:
   CF_ENV         file with CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (default ~/.config/majel/cloudflare.env)
   NODE           node binary (default: node on PATH)
   FASTPATH_PY    python with hassil (default ~/majel-shadow/venv/bin/python)
-  EVAL_FLAGS     extra eval.ts flags
+  EVAL_FLAGS     extra eval.ts flags (e.g. --variant t6ro, --cases ../scripts/llm-bench/eval/cf-200.jsonl)
+  HARNESS        harness flags (default: --router --gate --fast-path FASTPATH_PY; "--gate" for the gate-only arm)
+  MODEL_ID       model_id recorded in each row (a repeated run: NAME#2)
 EOF
 }
 case ${1:-} in -h | --help) usage; exit 0 ;; esac
@@ -37,8 +39,8 @@ print(sum(len(json.loads(l)["llm_calls_ms"]) for l in sys.stdin if l.strip()))')
   left=$((BUDGET - used))
   (( left > 0 )) || { echo "budget of $BUDGET calls spent"; exit 3; }
   echo "== $split ($left calls left)"
-  "${NODE:-node}" ../scripts/llm-bench/eval/eval.ts --provider workers-ai --cf-model "$MODEL" --model-id "$MODEL" \
+  "${NODE:-node}" ../scripts/llm-bench/eval/eval.ts --provider workers-ai --cf-model "$MODEL" --model-id "${MODEL_ID:-$MODEL}" \
     --case-set v5 --cases ../scripts/llm-bench/eval/massive/massive-dev.jsonl --split "$split" --holdout \
-    --router --gate --fast-path "${FASTPATH_PY:-$HOME/majel-shadow/venv/bin/python}" \
+    ${HARNESS:---router --gate --fast-path ${FASTPATH_PY:-$HOME/majel-shadow/venv/bin/python}} \
     --max-calls "$left" --resume --out "$OUT" ${EVAL_FLAGS:-}
 done

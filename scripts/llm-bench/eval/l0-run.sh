@@ -13,7 +13,9 @@ Environment:
   BENCH        llm-bench directory (default ~/llm-bench)
   NODE         node binary (default: node on PATH)
   FASTPATH_PY  python with hassil (default ~/majel-shadow/venv/bin/python)
-  EVAL_FLAGS   extra eval.ts flags
+  EVAL_FLAGS   extra eval.ts flags (e.g. --variant t6ro, --cases ../scripts/llm-bench/eval/cf-200.jsonl)
+  HARNESS      harness flags (default: --router --gate --fast-path FASTPATH_PY; "--gate" for the gate-only arm)
+  MODEL_ID     model_id recorded in each row (default lfm3-qadq40)
 EOF
 }
 case ${1:-} in -h | --help) usage; exit 0 ;; esac
@@ -45,8 +47,8 @@ for _ in $(seq 120); do curl -sf "http://127.0.0.1:$PORT/health" > /dev/null && 
 cd "$ROOT/app"
 for split in "${SPLITS[@]}"; do
   echo "== $split"
-  "${NODE:-node}" ../scripts/llm-bench/eval/eval.ts --provider local --url "http://127.0.0.1:$PORT" --model-id lfm3-qadq40 \
+  "${NODE:-node}" ../scripts/llm-bench/eval/eval.ts --provider local --url "http://127.0.0.1:$PORT" --model-id "${MODEL_ID:-lfm3-qadq40}" \
     --case-set v5 --cases ../scripts/llm-bench/eval/massive/massive-dev.jsonl --split "$split" --holdout \
-    --router --gate --fast-path "${FASTPATH_PY:-$HOME/majel-shadow/venv/bin/python}" \
+    ${HARNESS:---router --gate --fast-path ${FASTPATH_PY:-$HOME/majel-shadow/venv/bin/python}} \
     --resume --out "$OUT" ${EVAL_FLAGS:-}
 done
