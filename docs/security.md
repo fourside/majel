@@ -61,3 +61,10 @@
 - 実行に使わないパッケージマネージャーを消す: app のイメージからはベースイメージの npm と corepack（脆弱な tar を同梱していた）、sensors と voice からはベースイメージの pip（vendoring した記載が古い setuptools を示していた）。app の高速パスの venv の pip と Debian の python-wheels は残る
 - app は Debian の修正をベースイメージの更新を待たずに `apt-get upgrade` で入れる。ただし Build and Push はレイヤーをキャッシュするので、コードの変更だけではこの層が作り直されない。イメージの監査が落ちたら、Actions から Build and Push を手で実行する（既定で no-cache。タグの PR ができる）
 - イメージの監査はデプロイ後に走るので、入る前には止めない（見つけるための仕組み）。Dockerfile の変更を PR の時点では調べていない
+
+## コンテナの権限（`k8s/base/app-deployment.yaml`）
+
+- app・sensors・voice・llm のどれも privileged ではない。uid 1000（llm は 65534）、ケーパビリティはすべて落とし、特権の昇格なし、seccomp は RuntimeDefault、ルートファイルシステムは読み取り専用。以前は 3 つが privileged で、中で動くコードがホストのすべてのデバイスに触れ、ホストを乗っ取れた
+- デバイスは generic-device-plugin（`k8s/base/device-plugin.yaml`）が、要るものだけを資源として渡す（音は `/dev/snd`、センサーは `/dev/i2c-1`）。プラグイン自身も privileged ではなく、ケーパビリティを落とした root で、`/dev` を読み取り専用で見る。書けるのは kubelet の `/var/lib/kubelet/device-plugins`（プラグインの登録のため）だけ
+- Pod の `supplementalGroups`（audio と i2c）は llm にも付く
+- 詳しい事情（グループの GID、バックライトのパス、挿し直し）は [docs/ops/pi-host.md](ops/pi-host.md)

@@ -17,7 +17,12 @@ spec:
         app: majel
     spec:
       securityContext:
-        supplementalGroups: [29]
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        supplementalGroups: [29, 988]
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: app
           image: ghcr.io/fourside/majel-app:latest
@@ -47,8 +52,6 @@ spec:
           volumeMounts:
             - name: shared
               mountPath: /tmp/majel
-            - name: snd
-              mountPath: /dev/snd
             - name: backlight
               mountPath: /sys/class/backlight
             - name: alsa-conf
@@ -67,8 +70,12 @@ spec:
             limits:
               memory: "640Mi"
               cpu: "500m"
+              devic.es/audio: 1
           securityContext:
-            privileged: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
 
         - name: llm
           image: debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
@@ -130,8 +137,6 @@ spec:
           volumeMounts:
             - name: shared
               mountPath: /tmp/majel
-            - name: i2c
-              mountPath: /dev/i2c-1
           resources:
             requests:
               memory: "128Mi"
@@ -139,14 +144,18 @@ spec:
             limits:
               memory: "512Mi"
               cpu: "500m"
+              devic.es/i2c: 1
           securityContext:
-            privileged: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
 
         - name: voice
           image: ghcr.io/fourside/majel-voice:latest
           volumeMounts:
-            - name: snd
-              mountPath: /dev/snd
+            - name: voice-tmp
+              mountPath: /tmp
             - name: alsa-conf
               mountPath: /etc/asound.conf
               subPath: asound.conf
@@ -161,23 +170,21 @@ spec:
             limits:
               memory: "1536Mi"
               cpu: "4000m"
+              devic.es/audio: 1
           securityContext:
-            privileged: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
 
       volumes:
         - name: shared
           emptyDir: {}
-        - name: snd
-          hostPath:
-            path: /dev/snd
-            type: Directory
-        - name: i2c
-          hostPath:
-            path: /dev/i2c-1
-            type: CharDevice
+        - name: voice-tmp
+          emptyDir: {}
         - name: backlight
           hostPath:
-            path: /sys/class/backlight
+            path: /sys/devices/platform/axi/1000120000.pcie/1f00088000.i2c/i2c-10/10-0045/backlight
             type: Directory
         - name: alsa-conf
           configMap:

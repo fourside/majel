@@ -6,6 +6,7 @@ namespace: majel
 resources:
   - namespace.yaml
   - app-deployment.yaml
+  - device-plugin.yaml
   - app-service.yaml
   - configmap.yaml
   - alsa-conf.yaml
