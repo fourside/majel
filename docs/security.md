@@ -57,5 +57,6 @@
 ## コンテナの権限（`k8s/base/app-deployment.yaml`）
 
 - app・sensors・voice・llm のどれも privileged ではない。uid 1000（llm は 65534）、ケーパビリティはすべて落とし、特権の昇格なし、seccomp は RuntimeDefault、ルートファイルシステムは読み取り専用。以前は 3 つが privileged で、中で動くコードがホストのすべてのデバイスに触れ、ホストを乗っ取れた
-- デバイスは generic-device-plugin（`k8s/base/device-plugin.yaml`）が、要るものだけを資源として渡す（音は `/dev/snd`、センサーは `/dev/i2c-1`）。プラグイン自身も privileged ではなく、`/dev` を読み取り専用で見る
+- デバイスは generic-device-plugin（`k8s/base/device-plugin.yaml`）が、要るものだけを資源として渡す（音は `/dev/snd`、センサーは `/dev/i2c-1`）。プラグイン自身も privileged ではなく、ケーパビリティを落とした root で、`/dev` を読み取り専用で見る。書けるのは kubelet の `/var/lib/kubelet/device-plugins`（プラグインの登録のため）だけ
+- Pod の `supplementalGroups`（audio と i2c）は llm にも付く
 - 詳しい事情（グループの GID、バックライトのパス、挿し直し）は [docs/ops/pi-host.md](ops/pi-host.md)
