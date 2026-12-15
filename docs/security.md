@@ -53,3 +53,9 @@
 
 - ホストされた Jev（TypeSafe AI）は評価専用で（[docs/local-llm/eval-notes.md](local-llm/eval-notes.md)）、合成データと公開データのケースにだけ使う。家庭の発話は外部のサービスに送らないので、app/ からは決して import しない
 - API キーは呼ぶときに `~/.config/majel/jev.env`（`JEV_API_KEY=...`）から読み、ログには出さない
+
+## コンテナの権限（`k8s/base/app-deployment.yaml`）
+
+- app・sensors・voice・llm のどれも privileged ではない。uid 1000（llm は 65534）、ケーパビリティはすべて落とし、特権の昇格なし、seccomp は RuntimeDefault、ルートファイルシステムは読み取り専用。以前は 3 つが privileged で、中で動くコードがホストのすべてのデバイスに触れ、ホストを乗っ取れた
+- デバイスは generic-device-plugin（`k8s/base/device-plugin.yaml`）が、要るものだけを資源として渡す（音は `/dev/snd`、センサーは `/dev/i2c-1`）。プラグイン自身も privileged ではなく、`/dev` を読み取り専用で見る
+- 詳しい事情（グループの GID、バックライトのパス、挿し直し）は [docs/ops/pi-host.md](ops/pi-host.md)

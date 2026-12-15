@@ -5,7 +5,10 @@ Raspberry Pi 5 1 台の k3s で動かすための、マニフェストやスク�
 ## Deployment（`k8s/base/app-deployment.yaml`）
 
 - **`strategy: Recreate`**: Pi は 1 台で、マイク・スピーカー・I2C は 1 つの Pod しか使えない。ローリング更新だと新旧の Pod がマイクを取り合うので、古い Pod を止めてから新しい Pod を起こす。それでも古い Pod がまだデバイスを握っている間は `arecord` が終了するので、voice は `MIC_RETRY_SEC` 待って開き直す
-- **音のデバイス**: voice コンテナは `/dev/snd` のために `privileged: true`。app コンテナの `aplay` には audio グループ（GID 29）が要るので Pod の `supplementalGroups: [29]`
+- **デバイスと権限**: どのコンテナも privileged ではなく、uid 1000（app のイメージの node と同じ）で、ルートファイルシステムは読み取り専用。デバイスは `k8s/base/device-plugin.yaml`（generic-device-plugin）が資源として渡す。`devic.es/audio`（`/dev/snd` まるごと、app と voice の 2 つ）と `devic.es/i2c`（`/dev/i2c-1`、sensors）。hostPath でデバイスを渡しても、privileged でなければ cgroup が open を拒む（`Operation not permitted`）
+  - グループ: audio（GID 29）と i2c（GID 988）。988 はこの Pi の Raspberry Pi OS の値で、OS を入れ直したら `getent group i2c` で確かめる
+  - デバイスの一覧はコンテナの起動時に決まる。USB のマイクやスピーカーを挿し直して番号が変わったら Pod を作り直す
+  - バックライト: `/sys/class/backlight` の中身は `/sys/devices/...` へのシンボリックリンクで、privileged でないコンテナの `/sys` は読み取り専用なので、リンク先（`.../i2c-10/10-0045/backlight`）を直接 `/sys/class/backlight` にマウントする。`brightness` は udev が 0666 にしている。画面を替えてこのパスが変わると Pod が起動しない
 - **メモリ**: app の上限 640Mi は高速パスの Python プロセスの分を含む。llm の上限 3Gi は、同じサーバーの Shadow Mode での最大が約 2.1 GiB（モデルの 1 GiB の mmap とプロンプトのキャッシュ）だったことによる
 - **llm コンテナ**: 評価と Shadow Mode と同じ llama-server のビルド・モデル・フラグ（llama.cpp 1579b02、build-nokleidi、LFM3-1.7B QAD-Q4_0）。Pod の loopback（127.0.0.1:8081）だけで待ち受け、app 以外は届かない。kubelet はホストのネットワーク名前空間からプローブするので、startupProbe はコンテナの中から聞く（イメージに curl がないので bash の `/dev/tcp`）
 - ローカル LLM の試用と Gemini への戻し方は [docs/local-llm/trial.md](../local-llm/trial.md)
