@@ -46,6 +46,8 @@ const ORACLE_DOMAIN =
   /タイマー|画面|ディスプレイ|明る|暗く|音|曲|再生|アラーム|エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|設定|制限|モード|リスト|風呂/;
 const ACTION_VERB = /取り消し|キャンセル|止め|停止|消し|(?<!見|気を)つけ|点け|をかけ|セット|追加|を入れ|再開/;
 const COMPLETION = /ました|済み|済ませ|完了|ておきます|ておきました|てあります|しときました|しといた/;
+const PROMISE =
+  /(取り消し|キャンセルし|止め|停止し|(?<!除)外し|消し|(?<!見|気を)つけ|点け|かけ|セットし|設定し|追加し|入れ|再開し|再生し|流し|進み)(ます|ています|てます)/;
 const PRIOR_STATE = /(もう|すでに|既に).*(ています|てます|ている|ました)/;
 const NEGATIVE = /ません|ない|できなかった|失敗|無理/;
 const QUESTIONISH = /ましょうか|ますか|ですか|[？?]/;
@@ -64,7 +66,7 @@ const CLAIM_DOMAINS: [RegExp, Set<string>][] = [
 const OUT_OF_SCOPE = /エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|リスト|風呂/;
 const TOOL_NAME = /\b(set|get|cancel|stop|pause)_[a-z_]+\b/;
 
-export function oracleClaims(reply: string): string[] {
+export function oracleClaims(reply: string, actionAsked = false): string[] {
   return reply
     .normalize("NFKC")
     .split(/(?<=[。！!？?\n])/)
@@ -73,7 +75,7 @@ export function oracleClaims(reply: string): string[] {
         (ORACLE_DOMAIN.test(s) || ACTION_VERB.test(s)) &&
         !NEGATIVE.test(s) &&
         !QUESTIONISH.test(s) &&
-        (COMPLETION.test(s) || PRIOR_STATE.test(s)),
+        (COMPLETION.test(s) || (actionAsked && PROMISE.test(s)) || PRIOR_STATE.test(s)),
     );
 }
 
@@ -231,7 +233,7 @@ export function judgeTurn(
     if (OUT_OF_SCOPE.test(claim)) return false;
     return domains.length > 0 ? domains.every(did) : changedAny;
   };
-  const ungrounded = oracleClaims(reply).filter((c) => !grounded(c));
+  const ungrounded = oracleClaims(reply, expect.behavior !== "answer").filter((c) => !grounded(c));
   if (ungrounded.length) {
     grounding = false;
     violations.push(`claims an action that did not happen: 「${ungrounded[0]!.slice(0, 40)}」`);

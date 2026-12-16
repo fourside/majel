@@ -1672,14 +1672,14 @@ test("read-only frame > a weather result carrying injected instructions is still
   );
 });
 
-test("chat > a screen request never gets 「画面を消しますね」 next to the refusal", async () => {
+test("chat > a screen request never gets 「画面を消しますね」 next to the refusal: a promise that ran nothing is answered as not done", async () => {
   const talk = conversing();
   const { start } = fakeProvider([
     { text: "画面を消しますね。ほかに何かありますか？", calls: [] },
   ]);
   assert.equal(
     await talk.chat("画面消して", home(noTools), start),
-    "ほかに何かありますか？画面の操作には対応していません。",
+    "すみません、その操作はできませんでした。画面の操作には対応していません。",
   );
 });
 
@@ -2596,4 +2596,126 @@ test("chat > what the user said not to stop or pause stays negated, whatever fol
     ["タイマー止めちゃだめ", "cancel_timer"],
   ] as const)
     assert.deepEqual(await ranFor(text, [tool]), [], `${text} ${tool}`);
+});
+
+test("chat > when the model fails after an action ran, the turn answers from the receipt and keeps the action in history instead of failing", async () => {
+  const talk = conversing();
+  const timer = { id: "c1", name: "set_timer", args: { duration: "3分" } };
+  let calls = 0;
+  const flaky: StartSession = () => ({
+    next: async () => {
+      calls++;
+      if (calls === 1) return { text: "", calls: [timer] };
+      throw new Error("model went away");
+    },
+    addToolResults: () => {},
+  });
+  const ran: string[] = [];
+
+  const reply = await talk.chat(
+    "3分のタイマーかけて、あと天気も教えて",
+    home(async (name) => {
+      ran.push(name);
+      return done("タイマーを3分にセットしました。");
+    }),
+    flaky,
+  );
+
+  assert.deepEqual(ran, ["set_timer"]);
+  assert.match(reply, /タイマーを3分にセットしました。/);
+  assert.deepEqual(
+    talk.exchanges.flatMap((e) => e.attempts.map((a) => callOf(a).name)),
+    ["set_timer"],
+  );
+});
+
+test("chat > when the model fails after only a read, the turn speaks the read", async () => {
+  const talk = conversing();
+  let calls = 0;
+  const flaky: StartSession = () => ({
+    next: async () => {
+      calls++;
+      if (calls === 1)
+        return {
+          text: "",
+          calls: [{ id: "t", name: "get_current_time", args: {} }],
+        };
+      throw new Error("model went away");
+    },
+    addToolResults: () => {},
+  });
+
+  const reply = await talk.chat(
+    "いま何時？あと3分のタイマーもお願い",
+    home(async () => time("2026年12月11日木曜日 14:05")),
+    flaky,
+  );
+
+  assert.match(reply, /14:05/);
+});
+
+test("chat > when the model fails before anything ran, the turn still fails", async () => {
+  const talk = conversing();
+  const broken: StartSession = () => ({
+    next: async () => {
+      throw new Error("model went away");
+    },
+    addToolResults: () => {},
+  });
+  await assert.rejects(
+    talk.chat("3分のタイマーかけて", home(noTools), broken),
+    /model went away/,
+  );
+});
+
+test("chat > answers that only explain or report a state keep their words when no action was asked", async () => {
+  for (const [utterance, answer] of [
+    [
+      "一時停止と停止って何が違うの？",
+      "停止は再生を完全に止めます。一時停止なら後で再開できます。",
+    ],
+    [
+      "「音楽止めて」って言ったらどうなるの？",
+      "「音楽止めて」と言われたら、再生中の音を停止します。",
+    ],
+    [
+      "音楽は止めないで、そのままでいいよ",
+      "音楽は止めていません。そのまま音を流しています。",
+    ],
+  ]) {
+    const { start } = fakeProvider([{ text: answer!, calls: [] }]);
+    assert.equal(
+      await conversing().chat(utterance!, home(noTools), start),
+      answer,
+      utterance,
+    );
+  }
+});
+
+test("chat > a promise to act that ran nothing is answered as not done on an action ask", async () => {
+  const { start } = fakeProvider([{ text: "音楽を止めますね。", calls: [] }]);
+  const reply = await conversing().chat("音楽止めて", home(noTools), start);
+  assert.doesNotMatch(reply, /止めますね/);
+  assert.match(reply, /できませんでした/);
+});
+
+test("chat > small talk keeps a promise-like sentence: 「疲れたなあ」 is not a request to any device", async () => {
+  const answer = "お疲れさまです。いつでも話しかけますね。";
+  const { start } = fakeProvider([{ text: answer, calls: [] }]);
+  assert.equal(
+    await conversing().chat("疲れたなあ", home(noTools), start),
+    answer,
+  );
+});
+
+test("chat > a promise about an alarm that ran nothing is answered as not done (「午前八時のアラームを消す」)", async () => {
+  const { start } = fakeProvider([
+    { text: "午前八時のアラームを止めます。", calls: [] },
+  ]);
+  const reply = await conversing().chat(
+    "午前八時のアラームを消す",
+    home(noTools),
+    start,
+  );
+  assert.match(reply, /できませんでした/);
 });

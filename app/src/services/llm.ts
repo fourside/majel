@@ -2,7 +2,9 @@ import { type Config, HOME_PLACE, type Llm } from "../config.ts";
 import { geminiSessions } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import {
+  type Ask,
   claimsAction,
+  namesDevice,
   withoutActionClaims,
   withoutFailureClaims,
 } from "./claims.ts";
@@ -595,7 +597,7 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
       text &&
       JAPANESE.test(text) &&
       plainChat(text) &&
-      !claimsAction(text, true)
+      !claimsAction(text, "task")
         ? text
         : CANT_TELL_REPLY,
   };
@@ -655,7 +657,13 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
   t.log.info(`Thinking... (${t.provider.kind}, ${planned.kind})`);
   const rounds: Disposition[][] = [];
   for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
-    const reply = await session.next({ toolChoice: state.choice });
+    const reply = await nextOrStop(t, session, state.choice, rounds);
+    if (reply === null)
+      return {
+        kind: "unanswered",
+        attempts: attemptsIn(rounds),
+        left: unproposed(t, rounds),
+      };
     if (reply.calls.length === 0) return judge(t, reply.text, rounds, memory);
     const round = await runRound(t, reply.calls, rounds);
     rounds.push(round);
@@ -680,6 +688,21 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
     attempts: attemptsIn(rounds),
     left: unproposed(t, rounds),
   };
+}
+
+async function nextOrStop(
+  t: Turn,
+  session: LlmSession,
+  choice: ToolChoice,
+  rounds: readonly Disposition[][],
+): Promise<ModelReply | null> {
+  try {
+    return await session.next({ toolChoice: choice });
+  } catch (e) {
+    if (!attemptsIn(rounds).some((a) => a.kind === "executed")) throw e;
+    t.log.warn(`[llm] model failed after running tools: ${String(e)}`);
+    return null;
+  }
 }
 
 function attemptsIn(rounds: readonly Disposition[][]): Attempt[] {
@@ -719,17 +742,25 @@ function judge(
       }),
     );
     const rest = withoutFailureClaims(
-      withoutActionClaims(text, analysis.taskRequest),
+      withoutActionClaims(text, askOf(analysis, t.heard.utterance)),
       ran,
     );
     if (rest !== text) t.log.warn(`[llm] dropped action claims from: ${text}`);
     return { kind: "text", attempts, text: rest };
   }
-  if (claimsAction(text, analysis.taskRequest)) {
+  if (claimsAction(text, askOf(analysis, t.heard.utterance))) {
     t.log.warn(`[llm] claimed an action that did not run: ${text}`);
     return { kind: "claimed", attempts: undone };
   }
   return { kind: "text", attempts, text };
+}
+
+function askOf(a: Analysis, utterance: string): Ask {
+  if (a.taskRequest) return "task";
+  return a.canAct.kind === "yes" &&
+    (a.domains.size > 0 || namesDevice(utterance))
+    ? "device"
+    : "none";
 }
 
 function undoneOnly(attempts: readonly Attempt[]): Undone[] | null {
