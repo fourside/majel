@@ -20,7 +20,11 @@ const COURTESY =
   /(わかり|分かり|承知し|かしこまり|ありがとうござい|お疲れさまでし|おつかれさまでし|失礼し|お待たせし|困り)ました/g;
 const NOT_DONE_FORM = /ません|ない|できなかった|[？?]|ますか|ましょうか/;
 
-export type Ask = "none" | "action" | "task";
+export type Ask = "none" | "device" | "task";
+
+export function namesDevice(utterance: string): boolean {
+  return DOMAIN.test(utterance);
+}
 
 export function claimsAction(reply: string, ask: Ask = "none"): boolean {
   return reply.split(/[。！!？?\n]/).some((sentence) => {

@@ -4,6 +4,7 @@ import { startLocalSession } from "./local-llm.ts";
 import {
   type Ask,
   claimsAction,
+  namesDevice,
   withoutActionClaims,
   withoutFailureClaims,
 } from "./claims.ts";
@@ -741,22 +742,25 @@ function judge(
       }),
     );
     const rest = withoutFailureClaims(
-      withoutActionClaims(text, askOf(analysis)),
+      withoutActionClaims(text, askOf(analysis, t.heard.utterance)),
       ran,
     );
     if (rest !== text) t.log.warn(`[llm] dropped action claims from: ${text}`);
     return { kind: "text", attempts, text: rest };
   }
-  if (claimsAction(text, askOf(analysis))) {
+  if (claimsAction(text, askOf(analysis, t.heard.utterance))) {
     t.log.warn(`[llm] claimed an action that did not run: ${text}`);
     return { kind: "claimed", attempts: undone };
   }
   return { kind: "text", attempts, text };
 }
 
-function askOf(a: Analysis): Ask {
+function askOf(a: Analysis, utterance: string): Ask {
   if (a.taskRequest) return "task";
-  return a.canAct.kind === "yes" ? "action" : "none";
+  return a.canAct.kind === "yes" &&
+    (a.domains.size > 0 || namesDevice(utterance))
+    ? "device"
+    : "none";
 }
 
 function undoneOnly(attempts: readonly Attempt[]): Undone[] | null {

@@ -2698,3 +2698,24 @@ test("chat > a promise to act that ran nothing is answered as not done on an act
   assert.doesNotMatch(reply, /止めますね/);
   assert.match(reply, /できませんでした/);
 });
+
+test("chat > small talk keeps a promise-like sentence: 「疲れたなあ」 is not a request to any device", async () => {
+  const answer = "お疲れさまです。いつでも話しかけますね。";
+  const { start } = fakeProvider([{ text: answer, calls: [] }]);
+  assert.equal(
+    await conversing().chat("疲れたなあ", home(noTools), start),
+    answer,
+  );
+});
+
+test("chat > a promise about an alarm that ran nothing is answered as not done (「午前八時のアラームを消す」)", async () => {
+  const { start } = fakeProvider([
+    { text: "午前八時のアラームを止めます。", calls: [] },
+  ]);
+  const reply = await conversing().chat(
+    "午前八時のアラームを消す",
+    home(noTools),
+    start,
+  );
+  assert.match(reply, /できませんでした/);
+});

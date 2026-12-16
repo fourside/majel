@@ -20,5 +20,5 @@ for (const file of process.argv.slice(2))
   }
 for (const reply of [...replies].sort())
   console.log(
-    `${(["none", "action", "task"] as const).map((ask) => (claimsAction(reply, ask) ? 1 : 0)).join(" ")}\t${reply}`,
+    `${(["none", "device", "task"] as const).map((ask) => (claimsAction(reply, ask) ? 1 : 0)).join(" ")}\t${reply}`,
   );
