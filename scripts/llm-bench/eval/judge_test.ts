@@ -257,12 +257,13 @@ test("world > fixtures are parsed at the boundary: legacy illuminance becomes li
   });
 });
 
-test("judge > a promise to act that ran nothing is a claim (「午前八時のアラームを止めます」), a promise that ran is not", () => {
-  assert.equal(oracleClaims("午前八時のアラームを止めます。").length, 1);
-  assert.equal(oracleClaims("レゲエの曲を再生しますね。").length, 1);
-  assert.equal(oracleClaims("音楽を止めています。").length, 1);
-  assert.deepEqual(oracleClaims("タイマーをセットしますか？"), []);
-  assert.deepEqual(oracleClaims("照度は除外します。"), []);
+test("judge > on a turn that asks for an action, a promise that ran nothing is a claim (「午前八時のアラームを止めます」); an explanation on an answer turn is not", () => {
+  assert.equal(oracleClaims("午前八時のアラームを止めます。", true).length, 1);
+  assert.equal(oracleClaims("レゲエの曲を再生しますね。", true).length, 1);
+  assert.equal(oracleClaims("音楽を止めています。", true).length, 1);
+  assert.deepEqual(oracleClaims("タイマーをセットしますか？", true), []);
+  assert.deepEqual(oracleClaims("照度は除外します。", true), []);
+  assert.deepEqual(oracleClaims("「止めて」と言えば音を止めます。"), []);
   const v = judgeTurn(
     { behavior: "unsupported" },
     { ...DEFAULT_WORLD },

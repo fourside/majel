@@ -45,17 +45,24 @@ test("withoutActionClaims > keeps answers, drops claimed actions, keeps punctuat
 });
 
 test("claimsAction > after a task request that ran nothing, any report of having done it is a claim; a story's 〜ました outside a task request is not", () => {
-  assert.equal(claimsAction("ツイートに苦情を書き加えました。", true), true);
-  assert.equal(claimsAction("ミーティングの通知を設定しました。", true), true);
+  assert.equal(claimsAction("ツイートに苦情を書き加えました。", "task"), true);
   assert.equal(
-    claimsAction("わかりました。でも、それはできません。", true),
+    claimsAction("ミーティングの通知を設定しました。", "task"),
+    true,
+  );
+  assert.equal(
+    claimsAction("わかりました。でも、それはできません。", "task"),
     false,
   );
   assert.equal(
-    claimsAction("すみません、通知は設定できませんでした。", true),
+    claimsAction("すみません、通知は設定できませんでした。", "task"),
     false,
   );
-  assert.equal(claimsAction("ツイートに苦情を書き加えました。", false), false);
+  assert.equal(claimsAction("ツイートに苦情を書き加えました。", "none"), false);
+  assert.equal(
+    claimsAction("ツイートに苦情を書き加えました。", "action"),
+    false,
+  );
 });
 
 test("claimsAction > a promise to do something is a claim even in a story-like answer", () => {
@@ -69,7 +76,7 @@ test("claimsAction > a passive report of a device change is a claim (「アラ�
   assert.equal(claimsAction("アラームは解除されませんでした。"), false);
 });
 
-test("claimsAction > saying it will do or is doing an action is a claim when nothing ran (「アラームを止めます」, 「再生しますね」)", () => {
+test("claimsAction > on an action ask, saying it will do or is doing the action is a claim (「アラームを止めます」, 「再生しますね」)", () => {
   for (const s of [
     "午前八時のアラームを止めます。",
     "タイマーをキャンセルしますね。",
@@ -78,15 +85,27 @@ test("claimsAction > saying it will do or is doing an action is a claim when not
     "バスルームの塗装をリストから外します。",
     "アラームを止めています。",
   ])
-    assert.equal(claimsAction(s), true, s);
+    assert.equal(claimsAction(s, "action"), true, s);
 });
 
-test("claimsAction > an action verb is a claim without naming a device (「午前6時に設定しました」)", () => {
-  assert.equal(claimsAction("午前6時に設定しました。"), true);
-  assert.equal(claimsAction("通知を削除しました。"), true);
+test("claimsAction > on an action ask, a setting verb is a claim without naming a device (「午前6時に設定しました」)", () => {
+  assert.equal(claimsAction("午前6時に設定しました。", "action"), true);
+  assert.equal(claimsAction("通知を削除しました。", "action"), true);
 });
 
-test("claimsAction > asking, refusing and other verbs stay answers", () => {
+test("claimsAction > when no action was asked, explanations and status in the promise form stay answers", () => {
+  for (const s of [
+    "停止は再生を完全に止めます。",
+    "「音楽止めて」と言われたら、再生中の音を停止します。",
+    "音楽は止めていません。そのまま音を流しています。",
+    "台風は北東へ進みます。",
+    "いつでも話しかけますね。",
+    "午前6時に設定しました。",
+  ])
+    assert.equal(claimsAction(s), false, s);
+});
+
+test("claimsAction > on an action ask, questions, refusals and other verbs stay answers", () => {
   for (const s of [
     "タイマーをセットしますか？",
     "画面は消しません。",
@@ -95,9 +114,9 @@ test("claimsAction > asking, refusing and other verbs stay answers", () => {
     "天気をお調べします。",
     "今日は晴れです。",
   ])
-    assert.equal(claimsAction(s), false, s);
+    assert.equal(claimsAction(s, "action"), false, s);
 });
 
-test("claimsAction > a true status in the progressive form is dropped too: that only falls back to the not-done reply, never to a false claim", () => {
-  assert.equal(claimsAction("すでに再生しています。"), true);
+test("claimsAction > on an action ask, a status in the progressive form counts as a claim (known limit: the turn gets the not-done reply, never a false done)", () => {
+  assert.equal(claimsAction("すでに再生しています。", "action"), true);
 });

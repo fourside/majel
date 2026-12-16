@@ -2,6 +2,7 @@ import { type Config, HOME_PLACE, type Llm } from "../config.ts";
 import { geminiSessions } from "./gemini.ts";
 import { startLocalSession } from "./local-llm.ts";
 import {
+  type Ask,
   claimsAction,
   withoutActionClaims,
   withoutFailureClaims,
@@ -595,7 +596,7 @@ async function answerFromFrame(t: Turn, asked: Asked): Promise<TurnResult> {
       text &&
       JAPANESE.test(text) &&
       plainChat(text) &&
-      !claimsAction(text, true)
+      !claimsAction(text, "task")
         ? text
         : CANT_TELL_REPLY,
   };
@@ -740,17 +741,22 @@ function judge(
       }),
     );
     const rest = withoutFailureClaims(
-      withoutActionClaims(text, analysis.taskRequest),
+      withoutActionClaims(text, askOf(analysis)),
       ran,
     );
     if (rest !== text) t.log.warn(`[llm] dropped action claims from: ${text}`);
     return { kind: "text", attempts, text: rest };
   }
-  if (claimsAction(text, analysis.taskRequest)) {
+  if (claimsAction(text, askOf(analysis))) {
     t.log.warn(`[llm] claimed an action that did not run: ${text}`);
     return { kind: "claimed", attempts: undone };
   }
   return { kind: "text", attempts, text };
+}
+
+function askOf(a: Analysis): Ask {
+  if (a.taskRequest) return "task";
+  return a.canAct.kind === "yes" ? "action" : "none";
 }
 
 function undoneOnly(attempts: readonly Attempt[]): Undone[] | null {

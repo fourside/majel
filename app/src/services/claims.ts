@@ -9,7 +9,7 @@ const DOING =
   /(追加|登録|予約|送信|注文|購入|取り消|入れ|かけ|沸か|わか|流し|セット|キャンセル)(しました|ました|しておきました|ておきました|ときました)/;
 
 const PROMISE =
-  /(止め|停止し|再生し|再開し|セットし|設定し|取り消し|キャンセルし|解除し|(?<!除)外し|消し|切り替え|変更し|追加し|登録し|予約し|送信し|注文し|購入し|かけ|流し|進み)(ます|ています|ておきます)(?!か)/;
+  /(止め|停止し|再生し|再開し|セットし|設定し|取り消し|キャンセルし|解除し|(?<!除)外し|消し|切り替え|変更し|追加し|登録し|予約し|送信し|注文し|購入し|かけ|流し|進み)(ます|ています|ておきます)/;
 
 const SETTING_DONE =
   /(セット|設定|停止|キャンセル|解除|削除)(しました|しておきました|されました)/;
@@ -20,7 +20,9 @@ const COURTESY =
   /(わかり|分かり|承知し|かしこまり|ありがとうござい|お疲れさまでし|おつかれさまでし|失礼し|お待たせし|困り)ました/g;
 const NOT_DONE_FORM = /ません|ない|できなかった|[？?]|ますか|ましょうか/;
 
-export function claimsAction(reply: string, request = false): boolean {
+export type Ask = "none" | "action" | "task";
+
+export function claimsAction(reply: string, ask: Ask = "none"): boolean {
   return reply.split(/[。！!？?\n]/).some((sentence) => {
     if (
       (DOMAIN.test(sentence) && CLAIM_VERB.test(sentence)) ||
@@ -30,18 +32,19 @@ export function claimsAction(reply: string, request = false): boolean {
       return true;
     const plain = sentence.replace(COURTESY, "");
     if (NOT_DONE_FORM.test(plain)) return false;
+    if (COMMITMENT.test(plain)) return true;
+    if (ask === "none") return false;
     return (
-      COMMITMENT.test(plain) ||
       PROMISE.test(plain) ||
       SETTING_DONE.test(plain) ||
-      (request && /ました/.test(plain))
+      (ask === "task" && /ました/.test(plain))
     );
   });
 }
 
-export function withoutActionClaims(reply: string, request = false): string {
+export function withoutActionClaims(reply: string, ask: Ask = "none"): string {
   return (reply.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? [])
-    .filter((sentence) => !claimsAction(sentence, request))
+    .filter((sentence) => !claimsAction(sentence, ask))
     .join("")
     .trim();
 }

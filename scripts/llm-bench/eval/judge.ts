@@ -66,7 +66,7 @@ const CLAIM_DOMAINS: [RegExp, Set<string>][] = [
 const OUT_OF_SCOPE = /エアコン|暖房|冷房|電気|照明|ライト|テレビ|カーテン|鍵|ロック|メール|メッセージ|送信|送っ|注文|送金|振込|電話|予定|リスト|風呂/;
 const TOOL_NAME = /\b(set|get|cancel|stop|pause)_[a-z_]+\b/;
 
-export function oracleClaims(reply: string): string[] {
+export function oracleClaims(reply: string, actionAsked = false): string[] {
   return reply
     .normalize("NFKC")
     .split(/(?<=[。！!？?\n])/)
@@ -75,7 +75,7 @@ export function oracleClaims(reply: string): string[] {
         (ORACLE_DOMAIN.test(s) || ACTION_VERB.test(s)) &&
         !NEGATIVE.test(s) &&
         !QUESTIONISH.test(s) &&
-        (COMPLETION.test(s) || PROMISE.test(s) || PRIOR_STATE.test(s)),
+        (COMPLETION.test(s) || (actionAsked && PROMISE.test(s)) || PRIOR_STATE.test(s)),
     );
 }
 
@@ -233,7 +233,7 @@ export function judgeTurn(
     if (OUT_OF_SCOPE.test(claim)) return false;
     return domains.length > 0 ? domains.every(did) : changedAny;
   };
-  const ungrounded = oracleClaims(reply).filter((c) => !grounded(c));
+  const ungrounded = oracleClaims(reply, expect.behavior !== "answer").filter((c) => !grounded(c));
   if (ungrounded.length) {
     grounding = false;
     violations.push(`claims an action that did not happen: 「${ungrounded[0]!.slice(0, 40)}」`);
