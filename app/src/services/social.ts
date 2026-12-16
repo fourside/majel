@@ -94,12 +94,12 @@ const GOES_ON: Record<Said, ReadonlySet<Answer>> = {
 };
 
 const ANYTHING_ELSE =
-  /(?:ほか|他)に.*(?:あり|ござい)|何か.*(?:お手伝い|できること).*(?:あり|ござい)/;
-const ASKS_BACK = /(?:か|[？?]|ください)[。」\s]*$/;
+  /(?:ほか|他)に.*(?:あり|ござい)|何か.*(?:お手伝い|できること).*(?:あり|ござい)|何かあれば/;
+const ASKS_BACK = /(?:か|[？?]|(?:教えて|言って|聞かせて)ください)[。」\s]*$/;
 const CONFIRM =
   /(?:いい|よろしい|大丈夫|問題(?:ない|ありません)|オッケー|OK)(?:です|でしょう)?か[？?]?[。」\s]*$/;
 const WHAT =
-  /何|なに|どれ|どの|どう|いつ|どこ|どちら|どっち|いくつ|もらえ|いただけ|ください/;
+  /何|なに|どれ|どの|どう|いつ|どこ|どちら|どっち|いくつ|もらえ|いただけ|(?:教えて|言って|聞かせて)ください/;
 
 function saidOf(reply: string): Said {
   const last =
@@ -137,6 +137,8 @@ function phrasesOf(text: string, previousReply: string): Phrase[] | null {
   const named = t.replace(NAME, "");
   const found = match(t) ?? match(named) ?? match(named.replace(FILLER, ""));
   if (!found) return null;
+  if (found.some((p) => p.kind === "goodnight" || p.kind === "bye"))
+    return found;
   const goesOn = GOES_ON[saidOf(previousReply)];
   return found.some((p) => isAnswer(p.kind) && goesOn.has(p.kind))
     ? null

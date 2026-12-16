@@ -199,3 +199,20 @@ test("social > thanks with a decline closes once, thanks first", () => {
     "おやすみなさい。",
   );
 });
+
+test("social > a sign-off or an instruction from MAJEL is not something to answer: 「OK」 closes after it", () => {
+  for (const previous of [
+    "何かあれば教えてください。",
+    "傘を持っていってください。",
+  ])
+    assert.equal(socialReply("OK", previous), CLOSING, previous);
+});
+
+test("social > good night and goodbye end the conversation whatever MAJEL asked last", () => {
+  assert.equal(socialReply("OK、おやすみ", TIMER_ASK), "おやすみなさい。");
+  assert.equal(endsConversation("OK、おやすみ", TIMER_ASK), true);
+  assert.equal(
+    endsConversation("了解、またね", "3分のタイマーをセットしましょうか？"),
+    true,
+  );
+});
