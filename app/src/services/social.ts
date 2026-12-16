@@ -4,51 +4,115 @@ import {
   toolsFor,
 } from "../tools/definitions.ts";
 
+type Kind =
+  | "greeting"
+  | "thanks"
+  | "goodnight"
+  | "bye"
+  | "no"
+  | "fine"
+  | "ack"
+  | "done"
+  | "stop";
+
+type Answer = Extract<Kind, "no" | "fine" | "ack">;
+
 interface Phrase {
   re: RegExp;
+  kind: Kind;
   reply: string | null;
-  ends: boolean;
-  acceptsOffer?: true;
 }
 
-const CLOSING = "わかりました。また何かあれば呼んでくださいね。";
+export const CLOSING = "わかりました。また何かあれば呼んでくださいね。";
+const THANKED_CLOSING = "どういたしまして。また何かあれば呼んでくださいね。";
 
 const PHRASES: Phrase[] = [
   {
     re: /^(?:おはよう(?:ございます)?|おはよー)$/,
+    kind: "greeting",
     reply: "おはようございます！",
-    ends: false,
   },
-  { re: /^(?:こんにち[はわ])$/, reply: "こんにちは！", ends: false },
-  { re: /^(?:こんばん[はわ]|今晩は)$/, reply: "こんばんは！", ends: false },
+  { re: /^(?:こんにち[はわ])$/, kind: "greeting", reply: "こんにちは！" },
+  {
+    re: /^(?:こんばん[はわ]|今晩は)$/,
+    kind: "greeting",
+    reply: "こんばんは！",
+  },
   {
     re: /^(?:ありがとう(?:ございます|ございました)?(?:ね|よ)?|ありがと[うね]?|(?:有難|有り難)う(?:ございます|ございました)?|サンキュー?|どうもありがとう(?:ございます|ございました)?)$/,
+    kind: "thanks",
     reply: "どういたしまして。",
-    ends: true,
   },
   {
     re: /^(?:おやすみ|お休み)(?:なさい)?$/,
+    kind: "goodnight",
     reply: "おやすみなさい。",
-    ends: true,
   },
-  { re: /^(?:バイバイ|じゃあね|またね)$/, reply: "またね。", ends: true },
+  { re: /^(?:バイバイ|じゃあね|またね)$/, kind: "bye", reply: "またね。" },
   {
-    re: /^(?:もういい(?:よ|や|です)?|(?:もう|今は|いまは|特に)?大丈夫(?:です|だよ|よ)?|結構(?:です)?|いらない(?:です)?|(?:特に)?ない(?:です|よ)?|特になし|なし|いいえ|おしまい|以上(?:です)?|終わり|おわり)$/,
+    re: /^(?:もういい(?:よ|や|です)?|結構(?:です)?|いらない(?:です)?|(?:特に)?ない(?:です|よ)?|(?:特に)?ありません|特になし|なし|いいえ|ううん)$/,
+    kind: "no",
     reply: CLOSING,
-    ends: true,
   },
   {
-    re: /^(?:ok|okay|オーケー?|オッケー?|おっけー?|了解(?:です)?|りょうかい|わかった|分かった|わかりました|分かりました)$/i,
+    re: /^(?:(?:もう|今は|いまは|特に)?大丈夫(?:です|だよ|よ)?)$/,
+    kind: "fine",
     reply: CLOSING,
-    ends: true,
-    acceptsOffer: true,
   },
-  { re: /^ストップ$/, reply: null, ends: true },
+  {
+    re: /^(?:ok|okay|オーケー?|オッケー?|おっけー?)(?:です)?$|^(?:了解(?:です)?|りょうかい|わかった|分かった|わかりました|分かりました)$/i,
+    kind: "ack",
+    reply: CLOSING,
+  },
+  {
+    re: /^(?:おしまい|以上(?:です)?|終わり|おわり)$/,
+    kind: "done",
+    reply: CLOSING,
+  },
+  { re: /^ストップ$/, kind: "stop", reply: null },
 ];
+
+const ENDS: ReadonlySet<Kind> = new Set([
+  "thanks",
+  "goodnight",
+  "bye",
+  "no",
+  "fine",
+  "ack",
+  "done",
+  "stop",
+]);
+
+type Said = "offer" | "confirm" | "ask" | "anythingElse" | "statement";
+
+const GOES_ON: Record<Said, ReadonlySet<Answer>> = {
+  offer: new Set(["ack"]),
+  confirm: new Set(["fine", "ack"]),
+  ask: new Set(["ack"]),
+  anythingElse: new Set(),
+  statement: new Set(),
+};
+
+const ANYTHING_ELSE =
+  /(?:ほか|他)に.*(?:あり|ござい)|何か.*(?:お手伝い|できること).*(?:あり|ござい)/;
+const ASKS_BACK = /(?:か|[？?]|ください)[。」\s]*$/;
+const CONFIRM =
+  /(?:いい|よろしい|大丈夫|問題(?:ない|ありません)|オッケー|OK)(?:です|でしょう)?か[？?]?[。」\s]*$/;
+const WHAT =
+  /何|なに|どれ|どの|どう|いつ|どこ|どちら|どっち|いくつ|もらえ|いただけ|ください/;
+
+function saidOf(reply: string): Said {
+  const last =
+    (reply.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? []).at(-1)?.trim() ?? "";
+  if (ANYTHING_ELSE.test(last)) return "anythingElse";
+  if (!ASKS_BACK.test(last)) return "statement";
+  if (CONFIRM.test(last)) return "confirm";
+  return WHAT.test(last) ? "ask" : "offer";
+}
 
 const NAME = /^(?:メイジェル|メージェル|めいじぇる)[、,\s]*/;
 const FILLER =
-  /^(?:それじゃあ|それじゃ|じゃあ|じゃ|えっと|あー|うん|はい|ええ|いや|いえ|あ)[、,\s]*/;
+  /^(?:それじゃあ|それじゃ|じゃあ|じゃ|えっと|あー|うん|はい|ええ|ううん|いや|いえ|あ)[、,\s]*/;
 
 function match(text: string): Phrase[] | null {
   const words = text
@@ -65,32 +129,40 @@ function match(text: string): Phrase[] | null {
   return found;
 }
 
-const OFFER_ANYTHING_ELSE = /ほか|他に|何か(?:あれば|ありますか|お手伝い)/;
-const QUESTION_END = /(?:か|[？?])[。」\s]*$/;
-
-export function offersSomething(reply: string): boolean {
-  const last = (reply.match(/[^。！!？?\n]+[。！!？?\n]*/g) ?? []).at(-1) ?? "";
-  return QUESTION_END.test(last.trim()) && !OFFER_ANYTHING_ELSE.test(last);
-}
+const isAnswer = (k: Kind): k is Answer =>
+  k === "no" || k === "fine" || k === "ack";
 
 function phrasesOf(text: string, previousReply: string): Phrase[] | null {
   const t = text.normalize("NFKC").trim();
   const named = t.replace(NAME, "");
   const found = match(t) ?? match(named) ?? match(named.replace(FILLER, ""));
-  if (found?.some((p) => p.acceptsOffer) && offersSomething(previousReply))
-    return null;
-  return found;
+  if (!found) return null;
+  const goesOn = GOES_ON[saidOf(previousReply)];
+  return found.some((p) => isAnswer(p.kind) && goesOn.has(p.kind))
+    ? null
+    : found;
+}
+
+function replyOf(found: readonly Phrase[]): string | null {
+  if (found.some((p) => p.reply === null)) return null;
+  const kinds = new Set(found.map((p) => p.kind));
+  const closes = found.some((p) => p.reply === CLOSING);
+  const parting = kinds.has("goodnight") || kinds.has("bye");
+  if (closes && !parting)
+    return kinds.has("thanks") ? THANKED_CLOSING : CLOSING;
+  return [
+    ...new Set(found.filter((p) => p.reply !== CLOSING).map((p) => p.reply)),
+  ].join("");
 }
 
 export function socialReply(text: string, previousReply = ""): string | null {
   const found = phrasesOf(text, previousReply);
-  if (!found || found.some((p) => p.reply === null)) return null;
-  return [...new Set(found.map((p) => p.reply))].join("");
+  return found ? replyOf(found) : null;
 }
 
 export function endsConversation(text: string, previousReply = ""): boolean {
   const found = phrasesOf(text, previousReply);
-  return found !== null && found.some((p) => p.ends);
+  return found !== null && found.some((p) => ENDS.has(p.kind));
 }
 
 const CAN_DO: Record<ToolDefinition["domain"], string> = {

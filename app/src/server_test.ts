@@ -280,6 +280,26 @@ test("server > images keep default caching", async () => {
   assert.deepStrictEqual(res.headers.get("Cache-Control"), null);
 });
 
+test("voice > 「OK」 after MAJEL offers something keeps listening for the follow-up", async () => {
+  const { app } = majel();
+  mock.method(globalThis, "fetch", async () =>
+    Response.json({
+      candidates: [
+        {
+          content: {
+            role: "model",
+            parts: [{ text: "3分のタイマーをセットしましょうか？" }],
+          },
+        },
+      ],
+    }),
+  );
+  await app.request(postVoice({ text: "暇だなあ" }));
+  const body = await (await app.request(postVoice({ text: "OK" }))).json();
+  assert.equal(body.skipFollowup, false);
+  mock.restoreAll();
+});
+
 test("voice > a closing word gets its reply but no follow-up", async () => {
   mock.method(globalThis, "fetch", async () =>
     Response.json({
@@ -295,6 +315,8 @@ test("voice > a closing word gets its reply but no follow-up", async () => {
     ["あ、ありがとう", true],
     ["うん、大丈夫", true],
     ["バイバイ", true],
+    ["OK", true],
+    ["いいえ", true],
     ["大丈夫？", false],
     ["ありがとう、タイマーも止めて", false],
     ["ありがとう、明日の天気は？", false],
