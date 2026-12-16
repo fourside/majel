@@ -68,3 +68,36 @@ test("claimsAction > a passive report of a device change is a claim (「アラ�
   assert.equal(claimsAction("タイマーが設定されました。"), true);
   assert.equal(claimsAction("アラームは解除されませんでした。"), false);
 });
+
+test("claimsAction > saying it will do or is doing an action is a claim when nothing ran (「アラームを止めます」, 「再生しますね」)", () => {
+  for (const s of [
+    "午前八時のアラームを止めます。",
+    "タイマーをキャンセルしますね。",
+    "レゲエの曲を再生しますね。",
+    "ニッポン放送のチャンネルへ進みます。",
+    "バスルームの塗装をリストから外します。",
+    "アラームを止めています。",
+  ])
+    assert.equal(claimsAction(s), true, s);
+});
+
+test("claimsAction > an action verb is a claim without naming a device (「午前6時に設定しました」)", () => {
+  assert.equal(claimsAction("午前6時に設定しました。"), true);
+  assert.equal(claimsAction("通知を削除しました。"), true);
+});
+
+test("claimsAction > asking, refusing and other verbs stay answers", () => {
+  for (const s of [
+    "タイマーをセットしますか？",
+    "画面は消しません。",
+    "音を止めましょうか。",
+    "照度はご質問に含まれていないので除外します。",
+    "天気をお調べします。",
+    "今日は晴れです。",
+  ])
+    assert.equal(claimsAction(s), false, s);
+});
+
+test("claimsAction > a true status in the progressive form is dropped too: that only falls back to the not-done reply, never to a false claim", () => {
+  assert.equal(claimsAction("すでに再生しています。"), true);
+});

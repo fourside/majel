@@ -655,7 +655,13 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
   t.log.info(`Thinking... (${t.provider.kind}, ${planned.kind})`);
   const rounds: Disposition[][] = [];
   for (let n = 0; n < MAX_TOOL_ROUNDS; n++) {
-    const reply = await session.next({ toolChoice: state.choice });
+    const reply = await nextOrStop(t, session, state.choice, rounds);
+    if (reply === null)
+      return {
+        kind: "unanswered",
+        attempts: attemptsIn(rounds),
+        left: unproposed(t, rounds),
+      };
     if (reply.calls.length === 0) return judge(t, reply.text, rounds, memory);
     const round = await runRound(t, reply.calls, rounds);
     rounds.push(round);
@@ -680,6 +686,21 @@ async function runModel(t: Turn, planned: ModelPlan): Promise<TurnResult> {
     attempts: attemptsIn(rounds),
     left: unproposed(t, rounds),
   };
+}
+
+async function nextOrStop(
+  t: Turn,
+  session: LlmSession,
+  choice: ToolChoice,
+  rounds: readonly Disposition[][],
+): Promise<ModelReply | null> {
+  try {
+    return await session.next({ toolChoice: choice });
+  } catch (e) {
+    if (!attemptsIn(rounds).some((a) => a.kind === "executed")) throw e;
+    t.log.warn(`[llm] model failed after running tools: ${String(e)}`);
+    return null;
+  }
 }
 
 function attemptsIn(rounds: readonly Disposition[][]): Attempt[] {

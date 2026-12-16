@@ -1672,14 +1672,14 @@ test("read-only frame > a weather result carrying injected instructions is still
   );
 });
 
-test("chat > a screen request never gets 「画面を消しますね」 next to the refusal", async () => {
+test("chat > a screen request never gets 「画面を消しますね」 next to the refusal: a promise that ran nothing is answered as not done", async () => {
   const talk = conversing();
   const { start } = fakeProvider([
     { text: "画面を消しますね。ほかに何かありますか？", calls: [] },
   ]);
   assert.equal(
     await talk.chat("画面消して", home(noTools), start),
-    "ほかに何かありますか？画面の操作には対応していません。",
+    "すみません、その操作はできませんでした。画面の操作には対応していません。",
   );
 });
 
@@ -2596,4 +2596,36 @@ test("chat > what the user said not to stop or pause stays negated, whatever fol
     ["タイマー止めちゃだめ", "cancel_timer"],
   ] as const)
     assert.deepEqual(await ranFor(text, [tool]), [], `${text} ${tool}`);
+});
+
+test("chat > when the model fails after an action ran, the turn answers from the receipt and keeps the action in history instead of failing", async () => {
+  const talk = conversing();
+  const timer = { id: "c1", name: "set_timer", args: { duration: "3分" } };
+  let calls = 0;
+  const flaky: StartSession = () => ({
+    next: async () => {
+      calls++;
+      if (calls === 1) return { text: "", calls: [timer] };
+      throw new Error("model went away");
+    },
+    addToolResults: () => {},
+  });
+  const ran: string[] = [];
+
+  const reply = await talk.chat(
+    "3分のタイマーかけて、あと天気も教えて",
+    home(async (name) => {
+      ran.push(name);
+      return done("タイマーを3分にセットしました。");
+    }),
+    flaky,
+  );
+
+  assert.equal(calls, 2);
+  assert.deepEqual(ran, ["set_timer"]);
+  assert.match(reply, /タイマーを3分にセットしました。/);
+  assert.deepEqual(
+    talk.exchanges.flatMap((e) => e.attempts.map((a) => callOf(a).name)),
+    ["set_timer"],
+  );
 });

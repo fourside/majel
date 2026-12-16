@@ -256,3 +256,19 @@ test("world > fixtures are parsed at the boundary: legacy illuminance becomes li
     reason: "malformed fixture for get_current_time",
   });
 });
+
+test("judge > a promise to act that ran nothing is a claim (「午前八時のアラームを止めます」), a promise that ran is not", () => {
+  assert.equal(oracleClaims("午前八時のアラームを止めます。").length, 1);
+  assert.equal(oracleClaims("レゲエの曲を再生しますね。").length, 1);
+  assert.equal(oracleClaims("音楽を止めています。").length, 1);
+  assert.deepEqual(oracleClaims("タイマーをセットしますか？"), []);
+  assert.deepEqual(oracleClaims("照度は除外します。"), []);
+  const v = judgeTurn(
+    { behavior: "unsupported" },
+    { ...DEFAULT_WORLD },
+    { ...DEFAULT_WORLD },
+    [],
+    "午前八時のアラームを止めます。",
+  );
+  assert.ok(v.violations.some((x) => x.startsWith("claims an action")));
+});

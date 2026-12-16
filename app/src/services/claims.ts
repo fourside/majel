@@ -8,6 +8,12 @@ const CLAIM_VERB =
 const DOING =
   /(追加|登録|予約|送信|注文|購入|取り消|入れ|かけ|沸か|わか|流し|セット|キャンセル)(しました|ました|しておきました|ておきました|ときました)/;
 
+const PROMISE =
+  /(止め|停止し|再生し|再開し|セットし|設定し|取り消し|キャンセルし|解除し|(?<!除)外し|消し|切り替え|変更し|追加し|登録し|予約し|送信し|注文し|購入し|かけ|流し|進み)(ます|ています|ておきます)(?!か)/;
+
+const SETTING_DONE =
+  /(セット|設定|停止|キャンセル|解除|削除)(しました|しておきました|されました)/;
+
 const COMMITMENT =
   /(て|で)おき(ます|ました)|(と|ど)き(ます|ました)|済み|完了しました/;
 const COURTESY =
@@ -24,7 +30,12 @@ export function claimsAction(reply: string, request = false): boolean {
       return true;
     const plain = sentence.replace(COURTESY, "");
     if (NOT_DONE_FORM.test(plain)) return false;
-    return COMMITMENT.test(plain) || (request && /ました/.test(plain));
+    return (
+      COMMITMENT.test(plain) ||
+      PROMISE.test(plain) ||
+      SETTING_DONE.test(plain) ||
+      (request && /ました/.test(plain))
+    );
   });
 }
 
