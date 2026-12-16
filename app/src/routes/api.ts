@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import { endsConversation } from "../services/social.ts";
 import type { Weather } from "../services/weather.ts";
 import type { Sensors } from "../services/sensors.ts";
 import { chat, type ChatOptions, type Provider } from "../services/llm.ts";
@@ -177,7 +176,7 @@ export function createApiRoutes(deps: ApiDeps): Hono {
       const response = turn.reply;
       deps.broadcast({ type: "status", data: { phase: "speaking", response } });
       const skipFollowup =
-        audioPlayer.getPlaybackState() === "playing" || endsConversation(text);
+        audioPlayer.getPlaybackState() === "playing" || turn.ends;
       return c.json({ transcription: text, response, skipFollowup });
     } catch (e) {
       console.error("voice error:", e);

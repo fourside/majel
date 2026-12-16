@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+
+const CLOSING = "わかりました。また何かあれば呼んでくださいね。";
 import {
   asksCapabilities,
   capabilityReply,
   endsConversation,
+  offersSomething,
   socialReply,
 } from "./social.ts";
 
@@ -19,7 +22,7 @@ test("social > a greeting, thanks or goodbye on its own gets a fixed reply, even
     ["サンキュー", "どういたしまして。"],
     ["おやすみなさい", "おやすみなさい。"],
     ["バイバイ", "またね。"],
-    ["うん、大丈夫", "はい。"],
+    ["うん、大丈夫", CLOSING],
     ["うんありがとう", "どういたしまして。"],
     ["じゃあおやすみ", "おやすみなさい。"],
     ["あありがとう", "どういたしまして。"],
@@ -31,8 +34,8 @@ test("social > a greeting, thanks or goodbye on its own gets a fixed reply, even
     ["ありがとね", "どういたしまして。"],
     ["メイジェル、ありがとう", "どういたしまして。"],
     ["メージェルありがとう", "どういたしまして。"],
-    ["いえ、大丈夫です", "はい。"],
-    ["えっと、もういいや", "はい。"],
+    ["いえ、大丈夫です", CLOSING],
+    ["えっと、もういいや", CLOSING],
     ["ありがとう、おやすみ", "どういたしまして。おやすみなさい。"],
     ["ありがとう、ありがとう", "どういたしまして。"],
   ] as const) {
@@ -96,4 +99,69 @@ test("social > the capability reply names every tool domain the mode allows and 
     capabilityReply("read-only"),
     "天気、時刻、部屋の温度や湿度をお答えできます。",
   );
+});
+
+test("social > declining after 「ほかに何かできることはありますか？」 ends with a closing, not a bare 「はい。」", () => {
+  const offer =
+    "すみません、その操作はできません。ほかに何かできることはありますか？";
+  for (const text of [
+    "大丈夫です",
+    "いえ、大丈夫です",
+    "今は大丈夫",
+    "特にないです",
+    "ないよ",
+    "いいえ",
+    "結構です",
+    "大丈夫だよ",
+  ]) {
+    assert.equal(socialReply(text, offer), CLOSING, text);
+    assert.equal(endsConversation(text, offer), true, text);
+  }
+});
+
+test("social > an acknowledgement ends the conversation after a report or an anything-else question", () => {
+  for (const previous of [
+    "タイマーを3分にセットしました。",
+    "ほかに何かありますか？",
+    "",
+  ])
+    for (const text of [
+      "OK",
+      "オッケー",
+      "了解",
+      "わかった",
+      "わかりました",
+      "ＯＫ",
+    ]) {
+      assert.equal(
+        socialReply(text, previous),
+        CLOSING,
+        `${previous} / ${text}`,
+      );
+      assert.equal(
+        endsConversation(text, previous),
+        true,
+        `${previous} / ${text}`,
+      );
+    }
+});
+
+test("social > after MAJEL offers to do something, 「OK」 accepts it and goes on; 「大丈夫です」 still declines", () => {
+  const offer = "3分のタイマーをセットしましょうか？";
+  for (const text of ["OK", "オッケー", "了解", "わかった"]) {
+    assert.equal(socialReply(text, offer), null, text);
+    assert.equal(endsConversation(text, offer), false, text);
+  }
+  assert.equal(socialReply("大丈夫です", offer), CLOSING);
+  assert.equal(endsConversation("大丈夫です", offer), true);
+});
+
+test("offersSomething > a closing question about anything else is not an offer to act", () => {
+  assert.equal(offersSomething("タイマーをセットしましょうか？"), true);
+  assert.equal(offersSomething("何分のタイマーにしますか？"), true);
+  assert.equal(offersSomething("ほかに何かありますか？"), false);
+  assert.equal(offersSomething("他にできることはありますか？"), false);
+  assert.equal(offersSomething("何かお手伝いできることはありますか？"), false);
+  assert.equal(offersSomething("タイマーを3分にセットしました。"), false);
+  assert.equal(offersSomething(""), false);
 });
