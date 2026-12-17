@@ -10,7 +10,7 @@ everything else from the main runs; then split into the regression sets (*-reg) 
 Then: node ../scripts/llm-bench/eval/compare.ts --base lfm3-qadq40 OUT/l0-reg-audited.jsonl OUT/glm-reg-audited.jsonl"""
 
 READ_ONLY_SPLITS = {"holdout-p6", "holdout-p7"}
-MODELS = {"l0": "L0", "glm": "GLM"}
+MODELS = {"l0": "L0", "glm": "GLM", "gemma": "Gemma"}
 
 
 def rows(path):
