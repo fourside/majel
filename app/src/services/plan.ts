@@ -122,13 +122,14 @@ export function plan(
   a: Analysis,
   mode: Mode,
   router: boolean,
+  previousReply = "",
 ): Plan {
   const unavailable = unavailableDomains(a, mode);
   if (unavailable.length > 0 && unavailable.length === a.domains.size)
     return { kind: "unavailable" };
   const scope = scopeOf(a, mode);
   if (!router) return { kind: "unrouted", scope };
-  const social = socialReply(utterance);
+  const social = socialReply(utterance, previousReply);
   if (social) return { kind: "social", reply: social };
   if (a.domains.size === 0 && asksCapabilities(utterance))
     return { kind: "social", reply: capabilityReply(mode) };

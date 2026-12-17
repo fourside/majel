@@ -2719,3 +2719,40 @@ test("chat > a promise about an alarm that ran nothing is answered as not done (
   );
   assert.match(reply, /できませんでした/);
 });
+
+test("chat > 「大丈夫です」 after 「ほかに何か…ありますか？」 closes the conversation politely; 「オッケー」 after an offer goes on to the model", async () => {
+  const closing = "わかりました。また何かあれば呼んでくださいね。";
+  const after = async (previousReply: string, text: string) => {
+    const { start, seen } = fakeProvider([{ text: previousReply, calls: [] }]);
+    const provider = { kind: "external" as const, start };
+    const first = await chat(
+      NEW_CONVERSATION,
+      "暇だなあ",
+      home(noTools),
+      provider,
+      { router: true },
+    );
+    assert.equal(first.reply, previousReply);
+    const conversation = record(NEW_CONVERSATION, first.kept);
+    const turn = await chat(conversation, text, home(noTools), provider, {
+      router: true,
+    });
+    return { turn, asked: seen.requests.length };
+  };
+
+  const declined = await after(
+    "お話ならいつでもどうぞ。ほかに何かできることはありますか？",
+    "大丈夫です",
+  );
+  assert.equal(declined.turn.reply, closing);
+  assert.equal(declined.turn.ends, true);
+
+  const accepted = await after(
+    "3分のタイマーをセットしましょうか？",
+    "オッケー",
+  );
+  assert.notEqual(accepted.turn.reply, closing);
+  assert.equal(accepted.turn.ends, false);
+  assert.equal(accepted.asked, 2);
+  assert.equal(declined.asked, 1);
+});

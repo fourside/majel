@@ -22,10 +22,11 @@ export interface Heard {
   readonly utterance: string;
   readonly analysis: Analysis;
   readonly previousUtterance: string;
+  readonly previousReply: string;
   readonly [heard]: true;
 }
 
-export type Exchange = Omit<Heard, "previousUtterance"> & {
+export type Exchange = Omit<Heard, "previousUtterance" | "previousReply"> & {
   readonly reply: string;
   readonly outcome: Outcome;
   readonly attempts: readonly Attempt[];
@@ -109,6 +110,7 @@ export function hear(
     utterance,
     analysis: analyze(utterance, previousOf(last)),
     previousUtterance: last?.utterance ?? "",
+    previousReply: last?.reply ?? "",
   } as Heard;
 }
 

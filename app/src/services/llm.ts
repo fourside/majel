@@ -89,7 +89,7 @@ import {
 } from "./turn-result.ts";
 import { type MemoryAccess, MemoryStore, memoryAccess } from "./memory.ts";
 import { groundingText, type LocalOnlyContext } from "./local-llm.ts";
-import { capabilityWords } from "./social.ts";
+import { capabilityWords, endsConversation } from "./social.ts";
 import {
   firstRound,
   isRejected,
@@ -354,6 +354,7 @@ export interface ChatOptions {
 export interface ChatResult {
   reply: string;
   kept: Kept;
+  ends: boolean;
 }
 
 const JAPANESE = /[぀-ヿ一-鿿]/;
@@ -406,6 +407,7 @@ export async function chat(
     analysis,
     capabilities.mode,
     opts.router ?? false,
+    heard.previousReply,
   );
   const allowed = allowedBy(planned);
   emit({
@@ -436,16 +438,18 @@ export async function chat(
     now(),
   );
   emit({ type: "outcome", kind: exchange.outcome });
+  const ends = endsConversation(utterance, heard.previousReply);
   const ms = Math.round(performance.now() - t0);
   if (opts.abandoned?.aborted) {
     log.info(`Abandoned (${ms}ms)`);
-    return { reply: exchange.reply, kept: { kind: "nothing" } };
+    return { reply: exchange.reply, kept: { kind: "nothing" }, ends };
   }
   log.info(`Response (${ms}ms): ${exchange.reply}`);
   if (memory && memory.version() !== memoryVersion)
-    return { reply: exchange.reply, kept: { kind: "nothing" } };
+    return { reply: exchange.reply, kept: { kind: "nothing" }, ends };
   return {
     reply: exchange.reply,
+    ends,
     kept: { kind: "exchange", memoryVersion, exchange },
   };
 }
