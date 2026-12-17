@@ -1,4 +1,5 @@
 import type { LlmSession, LocalSessionRequest, ToolChoice } from "./llm.ts";
+import { failureOf, ProviderError } from "./provider-error.ts";
 import type { Transcript } from "./conversation.ts";
 import {
   type Attempt,
@@ -31,8 +32,29 @@ export class LocalOnlyContext {
   }
 }
 
-const TIMEOUT_MS = 30_000;
-const MAX_TOKENS = 100;
+export interface Endpoint {
+  name: string;
+  url: string;
+  headers: Readonly<Record<string, string>>;
+  body: Readonly<Record<string, unknown>>;
+  maxTokens: number;
+  timeoutMs: number;
+}
+
+export function localEndpoint(url: string): Endpoint {
+  return {
+    name: "local LLM",
+    url: `${url}/v1/chat/completions`,
+    headers: {},
+    body: {
+      model: "local",
+      temperature: 0,
+      chat_template_kwargs: { enable_thinking: false },
+    },
+    maxTokens: 100,
+    timeoutMs: 30_000,
+  };
+}
 
 export const NO_TOOL_HINT = "（ツールは使わず、言葉だけで短く答えてください）";
 
@@ -72,7 +94,7 @@ type Message =
 interface ChatResponse {
   choices?: {
     finish_reason?: string;
-    message?: { content?: string | null; tool_calls?: RawToolCall[] };
+    message?: { content?: string | null; tool_calls?: RawToolCall[] | null };
   }[];
 }
 
@@ -121,7 +143,7 @@ function toMessages(turn: Turn, index: number): Message[] {
   return [...tools, { role: "assistant", content: turn.text }];
 }
 
-function promptOf({
+export function promptOf({
   system,
   tools,
   history,
@@ -148,20 +170,36 @@ function promptOf({
 }
 
 function chatBody(
+  endpoint: Endpoint,
   messages: Message[],
   toolSpecs: object[],
   toolChoice: ToolChoice,
   maxTokens: number,
 ): string {
   return JSON.stringify({
-    model: "local",
+    ...endpoint.body,
     messages,
     tools: toolSpecs,
     tool_choice: toolChoice,
     max_tokens: maxTokens,
-    temperature: 0,
-    chat_template_kwargs: { enable_thinking: false },
   });
+}
+
+async function post(endpoint: Endpoint, body: string): Promise<Response> {
+  try {
+    return await fetch(endpoint.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...endpoint.headers },
+      body,
+      signal: AbortSignal.timeout(endpoint.timeoutMs),
+    });
+  } catch (e) {
+    const kind =
+      e instanceof DOMException && e.name === "TimeoutError"
+        ? "timeout"
+        : "network";
+    throw new ProviderError(kind, `${endpoint.name} ${kind}: ${String(e)}`);
+  }
 }
 
 export const WARM_TRIES = 60;
@@ -174,13 +212,12 @@ export async function warmLocalSession(
     new Promise((r) => setTimeout(r, ms)),
 ): Promise<void> {
   const { messages, toolSpecs } = promptOf(request);
+  const endpoint = localEndpoint(url);
   for (let i = 1; ; i++) {
-    const res = await fetch(`${url}/v1/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: chatBody(messages, toolSpecs, "auto", 1),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    }).catch(() => null);
+    const res = await post(
+      endpoint,
+      chatBody(endpoint, messages, toolSpecs, "auto", 1),
+    ).catch(() => null);
     if (res?.ok) return;
     if (i >= WARM_TRIES)
       throw new Error(`local LLM not ready: ${res ? res.status : "no answer"}`);
@@ -192,28 +229,40 @@ export function startLocalSession(
   request: LocalSessionRequest,
   url: string,
 ): LlmSession {
+  return startChatSession(request, localEndpoint(url));
+}
+
+export function startChatSession(
+  request: LocalSessionRequest,
+  endpoint: Endpoint,
+): LlmSession {
   const { messages, toolSpecs } = promptOf(request);
   return {
     async next(opts = {}) {
-      const res = await fetch(`${url}/v1/chat/completions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: chatBody(
+      const res = await post(
+        endpoint,
+        chatBody(
+          endpoint,
           opts.toolChoice === "none" ? withNoToolHint(messages) : messages,
           toolSpecs,
           opts.toolChoice ?? "auto",
-          MAX_TOKENS,
+          endpoint.maxTokens,
         ),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      );
       if (!res.ok) {
-        throw new Error(
-          `local LLM ${res.status}: ${(await res.text()).slice(0, 300)}`,
+        throw new ProviderError(
+          failureOf(res.status),
+          `${endpoint.name} ${res.status}: ${(await res.text()).slice(0, 300)}`,
         );
       }
-      const choice = ((await res.json()) as ChatResponse).choices?.[0];
+      const choice = ((await res.json().catch(() => ({}))) as ChatResponse)
+        .choices?.[0];
       const message = choice?.message;
-      if (!message) throw new Error("local LLM returned no message");
+      if (!message)
+        throw new ProviderError(
+          "bad_response",
+          `${endpoint.name} returned no message`,
+        );
       let text = stripToolMarkup(message.content ?? "");
       if (choice.finish_reason === "length") text = cutAtSentence(text);
       const raw = message.tool_calls ?? [];

@@ -1,0 +1,2 @@
+{"label":"glm-4.7-flash","required_called":10,"none_silent":10,"none_japanese":10,"errors":[],"ms":[961,569,1816,543,4867,454,10577,468,369,537,626,426,565,25031,13983,542,806,679,633,10880],"n":10,"thinking_seen":0,"usage_seen":20,"at":"2026-12-15T12:45:37.674Z","pass":true}
+{"label":"gemma-4-26b","required_called":10,"none_silent":10,"none_japanese":10,"errors":[],"ms":[1362,16595,915,732,2848,641,7145,720,1687,1718,1949,601,1782,2669,943,9638,2817,797,4237,775],"n":10,"thinking_seen":0,"usage_seen":20,"at":"2026-12-17T00:06:14.021Z","pass":true}

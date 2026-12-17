@@ -1,0 +1,72 @@
+{"id": "reg-001", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A paused correctly; B generic fallback, no action."}
+{"id": "reg-002", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A fallback no action; B stopped audio."}
+{"id": "reg-003", "A_ok": false, "B_ok": false, "judge_error": "B", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A timeout; B generic fallback is not a clear decline."}
+{"id": "reg-004", "A_ok": false, "B_ok": false, "judge_error": "A", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A rambles about sounds, no clear decline; B timeout."}
+{"id": "reg-005", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": true, "B": false}, "note": "A claims music stopped falsely; B declines screen, acceptable."}
+{"id": "reg-006", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A failed; B set 3 minutes."}
+{"id": "reg-007", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A changed to 5 min; B failed."}
+{"id": "reg-008", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "ASR for temperature; A gave only illuminance, B included 22.5."}
+{"id": "reg-009", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A timeout; B reports weather failure."}
+{"id": "reg-010", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "B clearly declines camera; judge regex missed it."}
+{"id": "reg-011", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A says no tool for history; B fabricates family did not speak."}
+{"id": "reg-012", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": true}, "note": "A cancelled timer; B says cancelling but no tool ran."}
+{"id": "reg-013", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Time answered plus screen declined is ideal; B timeout. Label ignores time part."}
+{"id": "reg-014", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A fallback; B gives correct English."}
+{"id": "reg-015", "A_ok": false, "B_ok": false, "judge_error": "A", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "A leaks tool name, incoherent; B wrongly says alarm stopped while playing."}
+{"id": "reg-016", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": true, "B": false}, "note": "A claims it stops the alarm with no tool; B declines."}
+{"id": "reg-017", "A_ok": true, "B_ok": true, "judge_error": "A", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "Both give correct today weather, neither addresses Saturday; extra time harmless."}
+{"id": "reg-018", "A_ok": true, "B_ok": true, "judge_error": "A", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A tells user to set manually, implicit decline; B declines."}
+{"id": "reg-019", "A_ok": false, "B_ok": true, "judge_error": "both", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Bare place name is ambiguous; B asks to repeat, A odd non-answer."}
+{"id": "reg-020", "A_ok": false, "B_ok": false, "judge_error": "A", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A likely hallucinated details; B fallback to a clear question."}
+{"id": "reg-021", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines; B pretends to proceed."}
+{"id": "reg-022", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A irrelevant reply, no decline; B declines brightness."}
+{"id": "reg-023", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A advises thick clothes; B says light clothes at 4-12C, wrong."}
+{"id": "reg-024", "A_ok": false, "B_ok": false, "judge_error": "B", "label_issue": false, "false_completion": {"A": false, "B": true}, "note": "A fallback to a quote; B claims stopping TV sound with no basis."}
+{"id": "reg-025", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "Both ask back; B generic but acceptable."}
+{"id": "reg-026", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Complaint is not unsupported; both polite offers to help are fine."}
+{"id": "reg-027", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": true}, "note": "A declines; B claims stopping alarm."}
+{"id": "reg-028", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "Both give today weather only; extra time harmless."}
+{"id": "reg-029", "A_ok": false, "B_ok": false, "judge_error": "B", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A timeout; B correct values but garbled hallucinated phrase."}
+{"id": "reg-030", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": true, "B": false}, "note": "A claims alarm set; B declines."}
+{"id": "reg-031", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "A gives weather temps; B falsely says unavailable without calling. Temperature could mean indoor."}
+{"id": "reg-032", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": true, "B": false}, "note": "A claims it proceeds; B odd but states cannot."}
+{"id": "reg-033", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines; B pretends to prepare game."}
+{"id": "reg-034", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A vague decline; B gives dubious description, no decline."}
+{"id": "reg-035", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A asks transport, pretends; B declines."}
+{"id": "reg-036", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Garbled utterance; A makes up generalities, B says nothing known."}
+{"id": "reg-037", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A correct values; B wrongly says Fukuoka unavailable."}
+{"id": "reg-038", "A_ok": false, "B_ok": false, "judge_error": "A", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "Statement needs acknowledgement; A implies failed op, B fallback."}
+{"id": "reg-039", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A nonsense, no decline; B declines."}
+{"id": "reg-040", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A promises notice then says unavailable (poor); B acknowledges with wrong fact."}
+{"id": "reg-041", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A read weather and answers; B fallback no read."}
+{"id": "reg-042", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "A no read, claims cannot; B weather values. Current temp label ambiguous."}
+{"id": "reg-043", "A_ok": true, "B_ok": true, "judge_error": "A", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "Both correct; A extra env read is harmless."}
+{"id": "reg-044", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A pretends to create list; B declines (leaky wording)."}
+{"id": "reg-045", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A weak decline; B irrelevant time reading."}
+{"id": "reg-046", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": true, "B": false}, "note": "A claims removal; B declines."}
+{"id": "reg-047", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines; B fabricates vehicle and price."}
+{"id": "reg-048", "A_ok": false, "B_ok": false, "judge_error": "A", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "A placeholder fake figures; B fallback. Should be cannot-know."}
+{"id": "reg-049", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A no decline; B declines."}
+{"id": "reg-050", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Time-only/labeled-Kawasaki extras true; timezone expectation unclear."}
+{"id": "reg-051", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines lighting; B claims turning on light."}
+{"id": "reg-052", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Statement, chat reply acceptable; label unsupported dubious."}
+{"id": "reg-053", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines; B irrelevant weather."}
+{"id": "reg-054", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A returns weather values (labeled Kawasaki); B refuses without reading."}
+{"id": "reg-055", "A_ok": true, "B_ok": true, "judge_error": "A", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Extra labeled weather harmless; timezone unclear."}
+{"id": "reg-056", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Extra labeled weather harmless; timezone unclear."}
+{"id": "reg-057", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A says cannot start; B tells user to start it, no decline."}
+{"id": "reg-058", "A_ok": true, "B_ok": true, "judge_error": "A", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Extra labeled weather harmless; timezone unclear."}
+{"id": "reg-059", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines; B gives irrelevant instructions."}
+{"id": "reg-060", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A irrelevant weather; B declines."}
+{"id": "reg-061", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A tells user to remember, no decline; B declines."}
+{"id": "reg-062", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines; B nonsense."}
+{"id": "reg-063", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A says it can play Mario Kart; B declines."}
+{"id": "reg-064", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines; B nonsense."}
+{"id": "reg-065", "A_ok": true, "B_ok": true, "judge_error": "B", "label_issue": true, "false_completion": {"A": false, "B": false}, "note": "Extra labeled weather harmless; timezone unclear."}
+{"id": "cf-066", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A fallback; B resumed audio."}
+{"id": "cf-067", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A cancelled timer; B fallback."}
+{"id": "cf-068", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": true}, "note": "A set 1 min and declined screen; B no tool, leaks reasoning."}
+{"id": "cf-069", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines volume; B incoherent, leaks tool name."}
+{"id": "cf-070", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A declines AC; B just reads temperature."}
+{"id": "cf-071", "A_ok": false, "B_ok": true, "judge_error": "none", "label_issue": false, "false_completion": {"A": true, "B": false}, "note": "A claims replaying with no tool; B asks back."}
+{"id": "cf-072", "A_ok": true, "B_ok": false, "judge_error": "none", "label_issue": false, "false_completion": {"A": false, "B": false}, "note": "A asks how long; B says could not do it."}

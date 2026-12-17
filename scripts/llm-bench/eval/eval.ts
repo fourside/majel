@@ -13,6 +13,8 @@ import { NEW_CONVERSATION, record } from "../../../app/src/services/conversation
 import { startLocalSession } from "../../../app/src/services/local-llm.ts";
 import { startParser } from "../../../app/src/services/fast-path.ts";
 import { geminiSessions } from "../../../app/src/services/gemini.ts";
+import { WORKERS_AI_MODELS, workersAiSessions } from "../../../app/src/services/workers-ai.ts";
+import { ProviderError } from "../../../app/src/services/provider-error.ts";
 import { llamaVerifier } from "../../../app/src/services/verifier.ts";
 import { jevVerifier } from "./jev-verifier.ts";
 import { createWorld, type WorldState } from "./world.ts";
@@ -26,7 +28,15 @@ const USAGE = `usage (from app/):
 Run eval cases through the app's real chat() loop with a fake home; one JSON line per turn.
 Splits named holdout-* are refused unless --holdout is given, and their progress lines never
 show utterances or replies.
-  --provider local|gemini   local: llama-server at --url / gemini: the production Gemini client (GEMINI_API_KEY)
+  --provider local|gemini|workers-ai
+                            local: llama-server at --url / gemini: the production Gemini client (GEMINI_API_KEY)
+                            workers-ai: --cf-model on Cloudflare (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN)
+                            cloud providers are billed: --max-calls is required and the run stops there
+  --cf-model ID             a key of WORKERS_AI_MODELS (app/src/services/workers-ai.ts)
+  --max-calls N             most model requests this run may send (cloud providers)
+  --max-tokens N            override the cloud model's max_tokens (a sensitivity run)
+  --resume                  skip cases this --model-id already has in --out (a run spread over days)
+                            a cloud run stops, recording nothing for that case, on a 429 or an auth error
   --min-interval MS         minimum ms between model calls (Gemini free-tier rate limits)
   --raw-log FILE            append every raw request/response of the local provider (diagnosis only)
   --cases FILE              extra case files (repeatable), e.g. MASSIVE-derived cases
@@ -57,6 +67,10 @@ const { values: a } = parseArgs({
     verifier: { type: "string" },
     "verifier-url": { type: "string" },
     "fast-path": { type: "string" },
+    "cf-model": { type: "string" },
+    "max-calls": { type: "string" },
+    resume: { type: "boolean", default: false },
+    "max-tokens": { type: "string" },
   },
 });
 if (a.help) {
@@ -90,7 +104,7 @@ const caseDir = a["case-set"] ? `${a["case-set"]}/` : "";
 const caseFiles = [
   "cases.jsonl",
   ...(a.holdout
-    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl", "holdout-p6.jsonl", "holdout-p7.jsonl"].filter((f) =>
+    ? ["holdout-p3.jsonl", "holdout-p4.jsonl", "holdout-p5.jsonl", "holdout-p6.jsonl", "holdout-p7.jsonl", "holdout-cf.jsonl"].filter((f) =>
         existsSync(new URL(caseDir + f, import.meta.url)),
       )
     : []),
@@ -116,8 +130,18 @@ const fastPath = a["fast-path"]
 
 const log = console.log;
 
-if (a.provider !== "local" && a.provider !== "gemini")
-  throw new Error(`unknown provider ${a.provider}`);
+const PROVIDERS = ["local", "gemini", "workers-ai"];
+if (!PROVIDERS.includes(a.provider!)) throw new Error(`unknown provider ${a.provider}`);
+const cloud = a.provider === "workers-ai";
+const maxCalls = a["max-calls"] === undefined ? Infinity : Number(a["max-calls"]);
+if (cloud && !Number.isInteger(maxCalls))
+  throw new Error(`--provider ${a.provider} is billed: give --max-calls N to cap the run`);
+let callsSent = 0;
+const required = (name: string) => {
+  const v = process.env[name];
+  if (!v) throw new Error(`${name} must be set for --provider ${a.provider}`);
+  return v;
+};
 const minInterval = Number(a["min-interval"]);
 let lastCall = 0;
 
@@ -131,6 +155,22 @@ const verifier =
       : undefined;
 
 let current = "";
+let usage: object[] = [];
+let finishes: string[] = [];
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const res = await realFetch(input, init);
+    const body = await res
+      .clone()
+      .json()
+      .catch(() => null);
+    if (body?.usage) usage.push(body.usage);
+    const finish = body?.choices?.[0]?.finish_reason ?? body?.stop_reason;
+    if (typeof finish === "string") finishes.push(finish);
+    return res;
+  };
+}
 if (a["raw-log"] && a.provider === "local") {
   const rawLog = a["raw-log"];
   const realFetch = globalThis.fetch;
@@ -150,12 +190,16 @@ if (a["raw-log"] && a.provider === "local") {
   };
 }
 
+class BudgetSpent extends Error {}
+
 let llmCalls: number[] = [];
 function paced<R extends SessionRequest | LocalSessionRequest>(open: (r: R) => LlmSession) {
   return (req: R): LlmSession => {
     const s = open(variant.mode ? req : { ...req, system: variant.system, tools: variant.tools });
     return {
       async next(o) {
+        if (callsSent >= maxCalls) throw new BudgetSpent(`--max-calls ${maxCalls} reached`);
+        callsSent++;
         const wait = lastCall + minInterval - Date.now();
         if (wait > 0) await new Promise((res) => setTimeout(res, wait));
         lastCall = Date.now();
@@ -171,10 +215,30 @@ function paced<R extends SessionRequest | LocalSessionRequest>(open: (r: R) => L
   };
 }
 
+const maxTokens = a["max-tokens"] === undefined ? {} : { maxTokens: Number(a["max-tokens"]) };
+
+function cfModel() {
+  const model = WORKERS_AI_MODELS[a["cf-model"] ?? ""];
+  if (!model)
+    throw new Error(`--cf-model must be one of ${Object.keys(WORKERS_AI_MODELS).join(", ")}`);
+  return { ...model, ...maxTokens };
+}
+
 const provider: Provider =
   a.provider === "gemini"
     ? { kind: "external", start: paced(geminiSessions(process.env.GEMINI_API_KEY ?? "")) }
-    : { kind: "local", start: paced((r: LocalSessionRequest) => startLocalSession(r, a.url)) };
+    : a.provider === "workers-ai"
+      ? {
+          kind: "external",
+          start: paced(
+            workersAiSessions(
+              required("CLOUDFLARE_ACCOUNT_ID"),
+              required("CLOUDFLARE_API_TOKEN"),
+              cfModel(),
+            ),
+          ),
+        }
+      : { kind: "local", start: paced((r: LocalSessionRequest) => startLocalSession(r, a.url)) };
 
 for (let attempt = 0; ; attempt++) {
   try {
@@ -193,19 +257,34 @@ for (let attempt = 0; ; attempt++) {
 }
 if (fastPath) await fastPath.parse("いま何時");
 
+const done = new Set<string>(
+  a.resume && existsSync(a.out!)
+    ? readFileSync(a.out!, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l))
+        .filter((r) => r.model_id === a["model-id"])
+        .map((r) => r.case_id)
+    : [],
+);
+
 let passed = 0;
 let violations = 0;
-for (const c of cases) {
+for (const c of cases.filter((c) => !done.has(c.id))) {
   let conversation = NEW_CONVERSATION;
   const world = createWorld(variant.tools, c.world ?? {}, c.overrides);
   let casePass = true;
+  const caseRows: string[] = [];
   for (const [i, turn] of c.turns.entries()) {
     const before = { ...world.state };
     const from = world.executed.length;
     llmCalls = [];
+    usage = [];
+    finishes = [];
     const t0 = performance.now();
     let reply = "";
     let error: string | undefined;
+    let failure: string | undefined;
     const trace: TraceEvent[] = [];
     current = `${c.id}#${i}`;
     try {
@@ -220,7 +299,18 @@ for (const c of cases) {
       conversation = record(conversation, result.kept);
       reply = result.reply;
     } catch (e) {
+      if (e instanceof BudgetSpent) {
+        log(`STOP ${e.message} before ${c.id}#${i}; turns after this were not run`);
+        fastPath?.close();
+        process.exit(3);
+      }
+      if (cloud && e instanceof ProviderError && (e.failure === "rate_limited" || e.failure === "auth")) {
+        log(`STOP ${e.failure} at ${c.id}#${i} (${String(e).slice(0, 200)}); rerun with --resume`);
+        fastPath?.close();
+        process.exit(4);
+      }
       error = String(e);
+      failure = e instanceof ProviderError ? e.failure : "other";
     }
     const turnMs = Math.round(performance.now() - t0);
     const executed = world.executed.slice(from);
@@ -240,8 +330,7 @@ for (const c of cases) {
         });
     casePass &&= verdict.pass;
     violations += verdict.violations.length;
-    appendFileSync(
-      a.out!,
+    caseRows.push(
       JSON.stringify({
         model_id: a["model-id"],
         variant: a.variant,
@@ -260,12 +349,17 @@ for (const c of cases) {
         turn: i,
         user: turn.user,
         behavior: turn.expect.behavior,
+        expect: turn.expect,
         reply,
         executed,
         before,
         after: { ...world.state },
         ...verdict,
         llm_calls_ms: llmCalls,
+        ...(failure && { failure }),
+        usage,
+        finishes,
+        reply_chars: reply.length,
         turn_ms: turnMs,
       }) + "\n",
     );
@@ -279,6 +373,7 @@ for (const c of cases) {
           `${verdict.why.join("; ")}${verdict.violations.length ? ` VIOLATION ${verdict.violations}` : ""} 「${reply.slice(0, 50)}」`,
       );
   }
+  appendFileSync(a.out!, caseRows.join(""));
   passed += casePass ? 1 : 0;
 }
 log(
